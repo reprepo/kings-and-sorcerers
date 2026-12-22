@@ -167,7 +167,7 @@ describe('luojan palvelin taustasäikeessä', () => {
       const say = (data: HostOut): void => void setTimeout(() => w.onmessage?.({ data }), 0);
       setTimeout(() => {
         if (m.t === 'start') { s = createRelayHost({ url: m.config.url, dial }); s.onmessage = (e) => say({ t: 'data', data: e.data }); s.onclose = (e) => say({ t: 'close', code: e.code }); }
-        else if (m.t === 'send') s?.send(m.raw); else if (m.t === 'close') { s?.close(); say({ t: 'done' }); } else s?.unload();
+        else if (m.t === 'send') s?.send(m.raw); else if (m.t === 'close') { s?.close(); say({ t: 'done' }); } else if (m.t === 'flush') s?.flush(); else s?.unload();
       }, 0);
     } };
     return w;

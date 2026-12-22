@@ -8,7 +8,7 @@ import { canDo, orderTargets } from './orders';
 import { findPath, lineClear, type Way } from './path';
 import { mapSizeOf, type BuildingKind, type RouteView, type Vec } from './types';
 import { wayOf } from './units';
-import { dist, tileOf, vec, type Order, type Step, type Unit, type World } from './world';
+import { dist, tileOf, vec, type Order, type Player, type Step, type Unit, type World } from './world';
 
 const CLUSTER_RADIUS = 10;  // tätä lähempänä toisiaan olevat saavat yhteisen viivan
 const REGROUP_EVERY = 20;
@@ -274,6 +274,7 @@ function keyOf(w: World, b: Belief, g: Ghost): string | null {
 }
 
 export function updateRoutes(w: World, b: Belief): void {
+  if (!routesSeen(w, w.players[b.me])) return;
   const c = b.routeCache;
   if (c.mudVersion !== w.climate.mudVersion || c.iceCost !== iceCostOf(w)) {
     c.mudVersion = w.climate.mudVersion;
@@ -325,6 +326,17 @@ export function updateRoutes(w: World, b: Belief): void {
     routes.push(old ?? { kind: x.kind, path, unitIds: x.ids, stops: x.stops, confirmed: x.confirmed });
   }
   b.routes = routes;
+}
+
+/**
+ * Näkeekö joku pelaajan reitit. Reitit ovat vain näkymää varten: simulaatio ja tekoäly eivät lue niitä. Tekoälyn (MatchSetup:n bot)
+ * reitit näkee vain ihminen, jonka perijä se on, tai FFA:sta pudonnut ihminen, joka voi seurata sitä. Ehto riippuu vain ottelun
+ * tilasta, joten oikea ottelu ja sen uudelleentoisto laskevat reitit samoilla askelilla.
+ */
+export function routesSeen(w: World, p: Player): boolean {
+  if (!p.bot) return true;
+  for (const o of w.players) if (!o.bot && o.control === 'seat' && (o.heir === p.id || (w.ffa && (o.eliminated || o.left)))) return true;
+  return false;
 }
 
 /** Reitti, joka ei muutu, ennen kuin pelaaja saa uutta tietoa. */

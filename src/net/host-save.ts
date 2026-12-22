@@ -1,6 +1,7 @@
 // Huoneen luojan ottelun tallennus selaimeen, jotta vahingossa suljettu sivu voi palata samaan otteluun (server/journal.ts).
 // Tallennus on IndexedDB:ssä, koska luojan palvelin pyörii Web Workerissa, jossa localStoragea ei ole. Syötteet kirjoitetaan
-// sekunnin välein paloina, ja jokaisen palan kanssa samassa tapahtumassa askel, johon asti kirjaus on ehjä.
+// joka askeleen jälkeen paloina, ja jokaisen palan kanssa samassa tapahtumassa askel, johon asti kirjaus on ehjä. Kesken olevan
+// kirjoituksen aikana kertyneet askeleet kirjoitetaan yhtenä palana sen valmistuttua, joten kirjoituksia ei kasaannu jonoon.
 import type { ClockState, Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
 import { HOST_RETURN_MS } from './protocol';
 import type { OnlineServer } from './servers';
@@ -9,7 +10,7 @@ declare const __PELI_VERSIO__: string | undefined;
 /** Pelin versio. Kirjaus toistuu samana vain samalla koodilla, joten toisen version tallennusta ei palauteta. */
 export const BUILD: string = typeof __PELI_VERSIO__ === 'string' ? __PELI_VERSIO__ : 'kehitys';
 
-const FLUSH_MS = 1_000;
+const FLUSH_MS = 1_000;          // tallennus myös ilman askelia (tauko, odotus), jotta aika ja kello pysyvät tuoreina
 const TOUCH_MS = 30_000;       // palautuksen aikana tallennuksen aika uudistetaan näin usein, jottei se vanhene kesken pitkän toiston
 const MAX_ENTRIES = 200_000; // tätä pidempää kirjausta ei säilytetä (noin 20 Mt), eikä luoja voi silloin palata
 
@@ -52,10 +53,12 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
   let pending: JournalEntry[] = [], seq = 0, count = 0, ok = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let chain: Promise<void> = Promise.resolve();
+  let writing = false, again = false; // kirjoitus on kesken / sen aikana pyydettiin uutta
   const stop = (): void => {
     ok = false;
     touch = null;
     pending = [];
+    writing = again = false;
     if (timer) { clearInterval(timer); timer = null; }
   };
   /** Kirjoitukset järjestyksessä. Epäonnistunut kirjoitus lopettaa tallennuksen: puutteellinen kirjaus ei kelpaa. */
@@ -67,14 +70,25 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     });
   };
   let touch: (() => void) | null = null; // palautus on kesken: tallennus säilyy ennallaan, vain aika uudistuu
+  /**
+   * Kirjoittaa kertyneet syötteet ja tilan. Jos edellinen kirjoitus on vielä kesken, tämä tehdään sen valmistuttua
+   * silloisella tilalla: tallennus on aina yhden tapahtuman verran ehjä, eikä hidas levy kasaa kirjoituksia jonoon.
+   */
   const flush = (): void => {
     if (ok && touch && !state) { touch(); return; }
     if (!ok || !record || !state) return;
+    if (writing) { again = true; return; }
     const st = state(), entries = pending, rec = record;
     pending = [];
     const chunk = entries.length > 0 ? { seq: seq++, entries } : null;
     const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, ...(st.clock ? { clock: st.clock } : {}), seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
-    queue(() => db.write(meta, chunk));
+    writing = true;
+    queue(async () => {
+      if (!ok) return; // tallennus lopetettiin ennen vuoroa
+      await db.write(meta, chunk);
+      writing = false;
+      if (again) { again = false; flush(); }
+    });
   };
   const tick = (): void => { if (timer) clearInterval(timer); timer = setInterval(flush, flushMs); };
   return {

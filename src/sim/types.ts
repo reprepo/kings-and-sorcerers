@@ -549,7 +549,8 @@ export interface MatchSetup {
   mapKind?: MapKind; // oletus 'classic'. 'archipelago' vaatii vähintään suuren kartan eikä salli harjoitusvihollista (control: 'script').
   teamSpawn?: TeamSpawnMode; // 2 vs. 2 -sijoittelu: 'sides' (tiimit omilla puolillaan) tai 'random' (kaikki satunnaisesti)
   ffa?: boolean; // true = kaikki kaikkia vastaan -ottelu (enintään 6 pelaajaa)
-  players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string }[]; // paikka listassa on pelaajan numero
+  // paikka listassa on pelaajan numero. bot = tekoäly pelaa paikkaa: sen reittejä ei lasketa, ellei joku ihminen voi nähdä sen näkymää.
+  players: { faction: Faction; team: Team; control: 'seat' | 'script'; color?: number; name?: string; bot?: boolean }[];
   forgedStart?: boolean; // alussa palaavan scoutin piirros on väärennetty
   seasons?: boolean;     // vuodenajat päällä (oletus true)
   dayNight?: boolean;    // päivä ja yö päällä (oletus true)

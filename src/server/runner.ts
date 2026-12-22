@@ -34,8 +34,11 @@ const REPLAY_STATUS_MS = 250;   // edistyminen kerrotaan pelaajille näin usein
 export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void }
 /** Ottelun uudelleenrakennus kirjauksesta (journal.ts). done(ok) kutsutaan, kun ottelu on kiinni kirjatussa askeleessa. */
 export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; clock?: ClockState; done?: (ok: boolean) => void; sliceMs?: number }
-/** clockChanged = tauko alkoi tai päättyi, joten kellon tila kannattaa tallentaa heti. log = jokainen simulaatioon vaikuttava syöte kirjattavaksi. restore = ottelu toistetaan ensin kirjauksesta. */
-export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; clockChanged?: () => void; restore?: RunnerRestore }
+/**
+ * clockChanged = tauko alkoi tai päättyi, joten kellon tila kannattaa tallentaa heti. log = jokainen simulaatioon vaikuttava syöte
+ * kirjattavaksi. stepped = ottelu eteni (ei toiston aikana), joten kirjaus kannattaa tallentaa. restore = ottelu toistetaan ensin kirjauksesta.
+ */
+export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; clockChanged?: () => void; stepped?: () => void; restore?: RunnerRestore }
 export interface RunnerPort {
   send(seat: number, data: string | Uint8Array): void;
   /** Lähettämättä olevat tavut. */
@@ -71,6 +74,7 @@ export class Runner {
   private readonly spectatorAllowed: SpectatorSettings;
   private readonly log: ((e: JournalEntry) => void) | null;
   private readonly clockChanged: (() => void) | null;
+  private readonly stepped: (() => void) | null;
   /** null = ottelu kulkee. Muuten ottelua toistetaan kirjauksesta, ja luku on edistyminen 0..1. */
   private restoring: number | null = null;
   private replaying = false;        // toistoa ajetaan juuri nyt (ei muiden viestien välissä)
@@ -84,6 +88,7 @@ export class Runner {
     this.spectatorAllowed = !this.ffa ? { omniscient: false, own: true, follow: false } : meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
     this.log = meta.log ?? null;
     this.clockChanged = meta.clockChanged ?? null;
+    this.stepped = meta.stepped ?? null;
     const clock = meta.restore?.clock;
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
@@ -122,8 +127,10 @@ export class Runner {
     if (this.done) return;
     if (this.halted) this.next = now + this.stepMs;
     else {
-      for (let n = 0; n < CATCH_UP && this.next <= now && !this.done; n++) { this.step(); this.next += this.stepMs; }
+      let steps = 0;
+      for (; steps < CATCH_UP && this.next <= now && !this.done; steps++) { this.step(); this.next += this.stepMs; }
       if (this.next <= now) this.next = now + this.stepMs; // kone ei ehdi: peli hidastuu, mutta viive ei kasaudu
+      if (steps > 0 && !this.done) this.stepped?.();
     }
     this.schedule();
   }
@@ -431,6 +438,7 @@ export class Runner {
     this.markEliminated(s, reason, s.id);
     this.checkEliminations();
     for (const o of this.seats) if (o !== s) this.sendView(o);
+    if (this.restoring === null) this.stepped?.(); // luovutus talteen heti, myös tauolla
     this.restart();
   }
 

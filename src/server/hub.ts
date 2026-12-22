@@ -365,6 +365,7 @@ class Room {
         players: active.map((a, i) => ({
           faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
+          ...(a.occ.kind === 'ai' ? { bot: true } : {}), // tekoälyn reittejä ei lasketa turhaan
         })),
       },
       players: active.map((a, i) => ({ team: a.team, human: a.occ.kind === 'human', name: names[i]!, faction: a.occ.faction, color: a.lobbySeat })),
@@ -449,7 +450,8 @@ class Room {
       },
     }, { ...TIMING, ...this.hub.options.timing }, {
       ffa: record.ffa, spectator: { ...record.spectator },
-      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush() } : {}),
+      // Kirjaus tallentuu joka askeleen jälkeen, joten luojan sivun kaatuessa menetetään enintään viimeinen askel.
+      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush(), stepped: () => journal.flush() } : {}),
       ...(restore ? { restore } : {}),
     });
     if (!restore) journal?.begin(record, () => this.journalState());
