@@ -1,6 +1,6 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isShip } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isScout, isShip } from '../sim/data';
 import { STATS, TOWERS, canAttack, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, FerryDuty, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
@@ -148,9 +148,9 @@ export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean
 /** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat ja hallitut jäävät pois. */
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind) && !u.thrall).map((u) => u.id);
 
-/** Yhteydessä olevat, joilla ei ole tehtävää. */
+/** Yhteydessä olevat, joilla ei ole tehtävää. scout = kaikki tiedustelijat, myös lentävä ja purjehtiva. */
 export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
-  own.filter((u) => u.kind === kind && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
+  own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
 
 /** Seuraava joutilas nykyisen valinnan jälkeen. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
@@ -356,7 +356,7 @@ export interface Summary {
 /** Tulitilat napin palkin järjestyksessä vasemmalta: punainen, keltainen, vihreä. Nappi kiertää tässä järjestyksessä. */
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
-  'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
+  'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'scoutPlane', 'scoutShip', 'messenger', 'pigeon', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'riders', 'shuttle', 'unload', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 

@@ -10,7 +10,7 @@ import { KING_NAMES_KEY } from './hotkeys';
 import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
-import { FACTION_NAMES, FACTION_TRAITS } from './names';
+import { FACTION_NAMES, FACTION_ORDER, FACTION_TRAITS } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
 import { moveFocusByArrow, PagedList, Pages } from './pages';
@@ -88,8 +88,8 @@ function keys(): readonly HelpRow[] {
       ['G, S', 'tykkitorni: ammu kohtaan, palaa ampumaan itse'],
       ['T', 'ilmakuljetus: pura kyydissä olevat (oikea klikkaus omaan ilmakuljetukseen: nouse kyytiin)', 'classic'],
       ['T', 'kuljetus: pura kyydissä olevat (oikea klikkaus omaan kuljetukseen: nouse kyytiin; laiva rannassa)', 'archipelago'],
-      ['T, H, A, B, F, I, S, M', 'telakka: kuljetus-, hävittäjä-, ilmatorjunta-, taistelu- ja lippulaiva, tulilaiva (Brute), sukellusvene (Noble), miinalaiva', 'archipelago'],
-      ['H (laivat)', 'palaa telakalle, kun valmis; sukellusvene tuo piirroksensa', 'archipelago'],
+      ['T, H, A, B, F, I, S, M, O', 'telakka: kuljetus-, hävittäjä-, ilmatorjunta-, taistelu- ja lippulaiva, tulilaiva (Brute), sukellusvene (Noble), miinalaiva, tiedustelulaiva', 'archipelago'],
+      ['H (laivat)', 'palaa telakalle, kun valmis; sukellusvene ja tiedustelulaiva tuovat piirroksensa', 'archipelago'],
       ['F1–F5', 'kuningas, komentajat, kaikki sotilaat, vapaa työläinen, vapaa tiedustelija'],
       ['Ctrl + 1–9', 'tallenna valinta ryhmään (korvaa vanhan)'],
       ['Shift + 1–9', 'lisää valinta ryhmään'],
@@ -132,8 +132,8 @@ function keys(): readonly HelpRow[] {
       ['G, S', 'cannon tower: attack ground, back to automatic fire'],
       ['T', 'air transport: unload passengers (right-click your air transport to board)', 'classic'],
       ['T', 'transport: unload passengers (right-click your transport to board; ships at the shore)', 'archipelago'],
-      ['T, H, A, B, F, I, S, M', 'shipyard: transport, fighter, anti-air, battle and flag ship, fire ship (Brute), submarine (Noble), minelayer', 'archipelago'],
-      ['H (ships)', 'return to shipyard when done; a submarine brings back its map', 'archipelago'],
+      ['T, H, A, B, F, I, S, M, O', 'shipyard: transport, fighter, anti-air, battle and flag ship, fire ship (Brute), submarine (Noble), minelayer, scout ship', 'archipelago'],
+      ['H (ships)', 'return to shipyard when done; submarines and scout ships bring back their map', 'archipelago'],
       ['F1–F5', 'king, commanders, all soldiers, idle worker, idle scout'],
       ['Ctrl + 1–9', 'save selection to group (overwrites)'],
       ['Shift + 1–9', 'add selection to group'],
@@ -236,7 +236,7 @@ export class FactionPicker {
   constructor(onpick: (f: Faction) => void) {
     this.el = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     const cards = factionCards();
-    for (const f of ['brute', 'noble'] as const) {
+    for (const f of FACTION_ORDER) {
       const c = cards[f];
       const b = h('button', { type: 'button', class: 'puoli', title: FACTION_TRAITS[f], onclick: () => onpick(f) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
@@ -397,7 +397,7 @@ export class TutorialChooser {
       picker.append(b);
     }
     const factions = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
-    for (const f of ['noble', 'brute'] as const) {
+    for (const f of FACTION_ORDER) {
       const units = h('span'), pictures = h('span');
       const btn = h('button', { type: 'button', class: 'puoli', onclick: () => onstart(f, this.current) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), units), pictures);

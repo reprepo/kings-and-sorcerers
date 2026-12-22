@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inkBoxFillPath, inkBoxPath, inkStroke } from '../src/ui/ink';
+import { inkBoxFillPath, inkBoxPath, inkOvalPath, inkStroke } from '../src/ui/ink';
 
 describe('musteella piirretty laatikko', () => {
   it('on neljä erillistä vetoa ja sama siemen antaa saman viivan', () => {
@@ -38,5 +38,24 @@ describe('kynän veto', () => {
     const d = inkStroke([[0, 0], [10, 4], [20, 0]], 2, 9);
     expect(d).toMatch(/^M[\d.\- L]+Z$/);
     expect(inkStroke([[0, 0], [10, 4], [20, 0]], 2, 9)).toBe(d);
+  });
+});
+
+describe('valinnan ympärille piirretty rengas', () => {
+  const points = (d: string): [number, number][] => {
+    const n = d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    return n.flatMap((x, i): [number, number][] => (i % 2 ? [] : [[x, n[i + 1]!]]));
+  };
+  it('pysyy alueellaan ja kiertää tekstin, oli teksti lyhyt tai pitkä', () => {
+    for (const text of [8, 40, 74, 150, 240]) for (const height of [15, 18]) for (let seed = 1; seed < 80; seed++) {
+      // Nappi: tekstin sivuilla 6 px ja ylhäällä 2 px, rengas ulottuu siitä 4 px sivuille ja 5 px ylös.
+      const w = text + 12 + 8, h = Math.max(28, height + 4) + 10;
+      for (const [x, y] of points(inkOvalPath(w, h, seed, 2.6, [text, height]))) {
+        expect(x).toBeGreaterThanOrEqual(0); expect(x).toBeLessThanOrEqual(w);
+        expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(h);
+        const onText = Math.abs(x - w / 2) < text / 2 && Math.abs(y - h / 2) < height / 2 - 2;
+        expect(onText, `teksti ${text}x${height}, siemen ${seed}`).toBe(false);
+      }
+    }
   });
 });

@@ -10,7 +10,7 @@ import { mineBlocks } from './features';
 import { U } from './ground';
 import type { LightField } from './light';
 import { dashedCircle } from './orders';
-import { hash } from './pen';
+import { hash, TEXT_FONT } from './pen';
 import type { Overlay } from './renderer';
 import { Stamps } from './stamps';
 
@@ -96,7 +96,7 @@ const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 const lit = (light: LightField, p: Vec): number => clamp(light.at(p.x, p.y) / 0.45 + 0.35);
 
 /** Liittolaisen rakennus kummittelee: väreissä vaalennettu kuva, ja koko kuva on läpikuultava. */
-const ALLY_ALPHA = 0.7;
+const ALLY_ALPHA = 0.82;
 
 function dress(s: Sprite, art: Art, name: ArtName, width?: number, winter = false, pale = false): void {
   const p = pale ? art.pale(name, winter) : winter ? art.winter(name) : art.get(name);
@@ -436,7 +436,7 @@ export class BuildingLayer {
       const pill = new Graphics();
       const label = new Text({
         text: '',
-        style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: 22, fontWeight: '600', fill: '#fbf1d8' },
+        style: { fontFamily: TEXT_FONT, fontSize: 22, fontWeight: '600', fill: '#fbf1d8' },
       });
       label.anchor.set(0.5, 0.5);
       hud.addChild(barBack, barFill, pill, label);

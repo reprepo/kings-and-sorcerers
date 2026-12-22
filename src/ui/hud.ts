@@ -11,6 +11,7 @@ import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { GLOBAL_KEYS, withKey } from './hotkeys';
 import { icon, unitPicture } from './icons';
+import { KingList } from './king-list';
 import { formatTime } from './logic';
 import { FACTION_HELP, FACTION_NAMES, FACTION_TRAITS } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
@@ -183,6 +184,7 @@ export class Hud {
   private aimSign: HTMLElement;
   private aimCancelBtn: HTMLButtonElement;
   private allyBox: HTMLElement;
+  private kings = new KingList();
   /** Rivi kullekin liittolaiselle: nimi ja lahjoitusnapit. Rivit tehdään uudelleen vain, kun liittolaiset vaihtuvat. */
   private allyRows: AllyRow[] = [];
   private allyKey = '';
@@ -248,7 +250,7 @@ export class Hud {
     this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava koti-nappi' });
     this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu });
     this.top = h('header', { class: 'pergamentti revittu ylapalkki' },
-      this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.factionControl.el, this.varatBox, this.kings.el, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
     this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti revittu piilota-ui-nappi' });
@@ -314,6 +316,7 @@ export class Hud {
 
   addTutorialPanel(el: HTMLElement): void {
     this.goalBox.before(el);
+    this.kings.hidden = true;
   }
 
   isUiHidden(): boolean { return this.uiHidden; }
@@ -355,6 +358,7 @@ export class Hud {
     if (specLive) this.updateSpectatorBar(view);
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) this.updateAllies(view.allies?.length ? view.allies : [view.ally], r);
+    this.kings.update(view);
     this.updateGoal(view);
     show(this.factionControl.el, !view.spectating); // katsoja näkee toisen pelaajan varat, joten oma puoli niiden vieressä johtaisi harhaan
     if (view.spectating) show(this.goalBox, false); // katsojalla ei ole omia tavoitteita
@@ -366,7 +370,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
-      if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
+      if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell' || e.msg?.k === 'enemyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
       if (e.msg?.k === 'kingAttacked') this.sayCenter(formatLogMsg(e.msg), 4000); // kuninkaan kuolema ratkaisee ottelun
       if ((e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked') && e.at) this.act.alarm?.(e.at);
       if (e.tone === 'bad') this.onlineTabs?.warned();
@@ -556,7 +560,7 @@ export class Hud {
     const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
     let mask = 0;
     for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
-    const key = `${innerWidth}|${getLang()}|${this.top.textContent?.length ?? 0}|${mask}|${thralls ? thralls.offsetWidth : 0}`;
+    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
     // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
@@ -581,7 +585,7 @@ export class Hud {
   private fitKey = '';
   private off = new AbortController();
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }
-  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); this.off.abort(); }
+  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); this.kings.destroy(); this.off.abort(); }
   setPaused(on: boolean): void {
     this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
