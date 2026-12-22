@@ -243,4 +243,19 @@ describe('autolautta', () => {
     bird.hp = 0; bird.dead = true;
     a.until(() => us.every((u) => u.current?.kind !== 'board'), 10 * TPS);
   }, 120_000);
+
+  it('kaukaisen lautan kaappaus tai uppoaminen ei näy matkustajista ennen kuin omistaja kuulee siitä', () => {
+    for (const fate of ['thrall', 'sunk'] as const) {
+      const a = setup();
+      const m = a.put(0, 'messenger', 25.5, 16.5);
+      const ship = a.put(0, 'transportShip', 38.5, 36.5), us = squad(a, 2);
+      a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+      a.run(5);
+      m.stunUntil = a.w.tick + 1000 * TPS; // käsky ei ehdi perille
+      if (fate === 'sunk') { ship.hp = 0; ship.dead = true; } else ship.owner = 1;
+      a.run(10 * TPS);
+      expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
+      a.until(() => us.every((u) => u.current?.kind !== 'board'), 240 * TPS); // lähetti on myöhässä
+    }
+  }, 120_000);
 });

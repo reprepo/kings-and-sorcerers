@@ -16,7 +16,7 @@
 import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize } from './data';
 import { follow, halt, holdPost, plan } from './movement';
 import { computeRegions, shoreAt, seaAt, isSea, type Regions } from './regions';
-import { T, TPS, idx, inMap, mapSizeOf, type UnitKind, type Vec } from './types';
+import { T, TPS, idx, inMap, mapSizeOf, type PlayerId, type UnitKind, type Vec } from './types';
 import { flies } from './units';
 import { dist, vec, type Unit, type World } from './world';
 
@@ -163,17 +163,21 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
 /** Step.ferry, kun lautta ei tule: sen käsky katosi viejänsä mukana. */
 const NO_FERRY = -1;
 /** Lautan käskyn viejä ei palannut ajoissa: matkustajat eivät jää rantaan odottamaan vaan jatkavat käskyään ilman lauttaa. */
-export function giveUpFerry(w: World, carrierId: number): void {
+export function giveUpFerry(w: World, owner: PlayerId, carrierId: number): void {
   const c = w.byId.get(carrierId);
-  if (!c) return;
   const lost = <S extends { kind: string; targetId: number; ferry?: number }>(s: S): S =>
-    (s.kind === 'board' && s.targetId === c.id && s.ferry !== undefined && !c.received.has(s.ferry) ? { ...s, ferry: NO_FERRY } : s);
+    (s.kind === 'board' && s.targetId === carrierId && s.ferry !== undefined && !c?.received.has(s.ferry) ? { ...s, ferry: NO_FERRY } : s);
   for (const u of w.units) {
-    if (u.dead || u.owner !== c.owner) continue;
+    if (u.dead || u.owner !== owner) continue;
     if (u.current) u.current = lost(u.current);
     if (u.queue.length > 0) u.queue = u.queue.map(lost);
   }
 }
+
+/** Onko lautan käsky omistajan tiedon mukaan yhä viejällään. Silloin matkustaja odottaa, vaikka kaukainen lautta olisi uponnut tai
+ *  otettu hallintaan: muuten joukkojen lähtö rannasta paljastaisi sen omistajalle. */
+export const ferryPending = (w: World, u: Unit, carrierId: number, seq: number): boolean =>
+  seq !== NO_FERRY && !!w.players[u.owner]?.belief?.pending.some((p) => p.order.seq === seq && p.unitIds.includes(carrierId));
 
 /** Lautan tila matkustajan kannalta: wait = lautta ei ole vielä noutorannassa, open = odottaa siellä, gone = lähti tai lautta peruttiin. */
 export type FerryCall = 'wait' | 'open' | 'gone';

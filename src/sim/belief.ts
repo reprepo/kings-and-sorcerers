@@ -1175,13 +1175,13 @@ export function knownFoodUsed(w: World, b: Belief): number {
 }
 
 /** Käskyn viejä katosi: kadonneen käskyn lauttoja ei jäädä odottamaan. */
-const giveUpFerries = (w: World, ids: readonly number[]): void => { for (const id of ids) if (isCarrier(w.byId.get(id)?.kind ?? 'worker')) giveUpFerry(w, id); };
+const giveUpFerries = (w: World, b: Belief, ids: readonly number[]): void => { for (const id of ids) giveUpFerry(w, b.me, id); };
 
 /** Kuolemasta kuullaan vain, jos se tapahtui yhteyden sisällä. */
 function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
   for (const u of w.fallen) {
     if (!contact.has(u.id)) continue;
-    if (u.kind === 'pigeon') for (const e of b.expected) if (e.courierId === u.id) giveUpFerries(w, e.unitIds);
+    if (u.kind === 'pigeon') for (const e of b.expected) if (e.courierId === u.id) giveUpFerries(w, b, e.unitIds);
     if (u.kind === 'pigeon') b.expected = b.expected.filter((e) => e.courierId !== u.id); // kuolema nähtiin, joten paluuta ei enää odoteta
     b.ghosts.delete(u.id);
     if (u.raised) continue; // luurangon hajoaminen ei ole uutinen
@@ -1730,7 +1730,7 @@ function noticeLate(w: World, b: Belief): void {
   if (late.length === 0) return;
   b.expected = b.expected.filter((e) => w.tick < e.dueAt);
   for (const e of late) {
-    giveUpFerries(w, e.unitIds);
+    giveUpFerries(w, b, e.unitIds);
     // Muuten kaukana kaatuneen armeijan ruoka jäisi varatuksi, jos lähetitkin kaatuvat samaan paikkaan.
     // Viestikyyhky on voitu ampua alas, joten sen katoaminen ei kerro joukoista mitään.
     if (!e.pigeon) for (const id of e.unitIds) { const g = b.ghosts.get(id); if (g && !g.live && g.seenAt <= e.sentAt) g.lost = true; }
