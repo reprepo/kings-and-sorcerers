@@ -77,7 +77,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
   | Nuolet (A) | Lumber mill | +10 % vahinkoa jousimiehelle ja kentaurille | 80 / 60, 150 / 110, 240 / 170 | 35, 50, 65 |
 
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
-- **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
+- **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran, poistuu sitten tornin valikosta ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
 
   | Kehitys | Kulta / puu | Aika | Avaa |
   |---|---|---|---|
