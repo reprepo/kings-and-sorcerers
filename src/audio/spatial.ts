@@ -15,7 +15,8 @@ export interface SpatialMix {
   pan: number;  // -0.85..0.85 (vasen..oikea)
 }
 
-export type SoundPriority = 'low' | 'normal' | 'high';
+/** alert = varoitus: soi aina, vaikka taistelu täyttäisi äänten enimmäismäärän. */
+export type SoundPriority = 'low' | 'normal' | 'high' | 'alert';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -58,6 +59,11 @@ export function spatialize(pos: Vec, cam: CameraView): SpatialMix {
   return { gain, pan };
 }
 
+/** Näkyykö piste kameran ruudulla. */
+export const onScreen = (p: Vec, cam: CameraView): boolean => Math.abs(p.x - cam.x) <= cam.halfW && Math.abs(p.y - cam.y) <= cam.halfH;
+/** Varoituksen suunta: ruudun ulkopuolelta tuleva kuuluu selvästi omalta puoleltaan, vaikka se olisi kartan toisella laidalla. */
+export const panTo = (p: Vec, cam: CameraView): number => clamp((p.x - cam.x) / (Math.max(6, cam.halfW) * 1.6), -0.7, 0.7);
+
 /** Rajoittaa saman äänilajin tiheyttä ja kokonaisäänimäärää, jottei taistelu puuroudu. */
 export class SoundLimiter {
   private lastByKey = new Map<string, number>();
@@ -72,6 +78,8 @@ export class SoundLimiter {
   allow(key: string, nowMs: number, cooldownMs: number, priority: SoundPriority = 'normal'): boolean {
     const prev = this.lastByKey.get(key);
     if (prev !== undefined && nowMs - prev < cooldownMs) return false;
+
+    if (priority === 'alert') { this.lastByKey.set(key, nowMs); return true; }
 
     const cutoff = nowMs - this.windowMs;
     while (this.recent.length > 0 && this.recent[0]! < cutoff) this.recent.shift();

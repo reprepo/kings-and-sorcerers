@@ -1,0 +1,90 @@
+// Hyökkäysvaroitukset: tärkeä erottuu, suunta kuuluu, eikä sama taistelu toista varoitusta tiheään.
+import { describe, expect, it } from 'vitest';
+import { ALARM_AGAIN, ALARM_GAP, Alarms, type Threat } from '../src/audio/alarms';
+import { ALERTS, type PlayOptions, type SfxName } from '../src/audio/sfx';
+import { SoundLimiter, type CameraView } from '../src/audio/spatial';
+import { WorldAudioTracker } from '../src/audio/world-tracker';
+import { arena } from './arena';
+
+const CAM: CameraView = { x: 40, y: 40, halfW: 16, halfH: 10, zoom: 32 };
+const unit = (x: number, y = 40): Threat => ({ alarm: 'underAttack', at: { x, y } });
+const farm = (x: number, y = 40): Threat => ({ alarm: 'baseAttacked', at: { x, y } });
+const king = (x: number, y = 40): Threat => ({ alarm: 'kingAttacked', at: { x, y } });
+
+describe('varoituksen valinta', () => {
+  it('minuutin yhtäjaksoinen taistelu samassa paikassa varoittaa vain kahdesti', () => {
+    const a = new Alarms();
+    let n = 0;
+    for (let t = 0; t < 1200; t++) if (a.pick([unit(41 + (t % 5))], t, CAM)) n++;
+    expect(n).toBe(2);
+  });
+
+  it('toinen paikka varoittaa pian, ja tärkeämpi kohde heti', () => {
+    const a = new Alarms();
+    expect(a.pick([unit(41)], 0, CAM)?.alarm).toBe('underAttack');
+    expect(a.pick([unit(80)], ALARM_GAP - 1, CAM)).toBeNull();
+    expect(a.pick([unit(80)], ALARM_GAP, CAM)?.alarm).toBe('underAttack');
+    expect(a.pick([farm(41)], ALARM_GAP + 1, CAM)?.alarm).toBe('baseAttacked');
+    expect(a.pick([king(41)], ALARM_GAP + 2, CAM)?.alarm).toBe('kingAttacked');
+    // Kuninkaan jälkeen saman paikan vähäisemmät varoitukset ovat hiljaa, kuningas toistuu useimmin.
+    expect(a.pick([unit(42), farm(42)], ALARM_GAP * 2 + 2, CAM)).toBeNull();
+    expect(a.pick([king(41)], ALARM_GAP + 2 + ALARM_AGAIN.kingAttacked, CAM)?.alarm).toBe('kingAttacked');
+  });
+
+  it('ruudulla näkyvä kuuluu hillitysti, ja muualta tuleva täysillä oikeasta suunnasta', () => {
+    const seen = new Alarms().pick([unit(42)], 0, CAM)!, left = new Alarms().pick([unit(42), unit(5)], 0, CAM)!, right = new Alarms().pick([farm(90)], 0, CAM)!;
+    expect(seen.opts.gain).toBeLessThan(0.7);
+    expect(left.opts).toEqual({ gain: 1, pan: -0.7 }); // näkymätön kohde menee näkyvän edelle
+    expect(right.opts).toEqual({ gain: 1, pan: 0.7 });
+    expect(new Alarms().pick([king(42)], 0, CAM)!.opts.gain).toBe(1);
+  });
+
+  it('varoitus soi, vaikka taistelun äänet täyttäisivät rajoittimen', () => {
+    const l = new SoundLimiter();
+    for (let i = 0; i < 40; i++) l.allow(`x${i}`, 0, 0, 'high');
+    expect(l.allow('trainComplete', 1, 0, 'high')).toBe(false);
+    expect(l.allow('underAttack', 1, 2000, 'alert')).toBe(true);
+    expect(l.allow('underAttack', 1000, 2000, 'alert')).toBe(false);
+  });
+});
+
+describe('ottelussa', () => {
+  const listen = () => {
+    const heard: { name: SfxName; opts?: PlayOptions }[] = [], a = arena();
+    const t = new WorldAudioTracker({ play: (name, opts) => { heard.push({ name, opts }); }, playWorld: () => {} });
+    const tick = (): SfxName[] => { heard.length = 0; a.run(1); t.update(a.view(), CAM); return heard.map((h) => h.name).filter((n) => n in ALERTS || n === 'noticeBad'); };
+    tick();
+    return { a, tick };
+  };
+
+  it('kuninkaalla, rakennuksella ja joukolla on oma varoituksensa', () => {
+    const one = listen();
+    one.a.me.king.hp -= 5;
+    expect(one.tick()).toEqual(['kingAttacked']);
+    const two = listen(), barn = two.a.raise('farm', 24, 15);
+    two.tick();
+    barn.hp -= 5;
+    expect(two.tick()).toEqual(['baseAttacked']);
+    const three = listen(), man = three.a.put(0, 'swordsman', 18.5, 18.5);
+    three.tick();
+    man.hp -= 5;
+    expect(three.tick()).toEqual(['underAttack']);
+  });
+
+  it('lähelle tuleva vihollinen kuuluu vartijan kutsuna', () => {
+    const { a, tick } = listen(), foe = a.put(1, 'swordsman', 21.5, 21.5);
+    foe.stance = 'dontAttack'; foe.rooted = true;
+    const names = [...tick(), ...tick()];
+    expect(names).toContain('enemySpotted');
+    expect(names).not.toContain('noticeBad');
+  });
+
+  it('oman rakennuksen tuhoutuminen kuuluu omana äänenään', () => {
+    const heard: SfxName[] = [], a = arena(), t = new WorldAudioTracker({ play: (n) => { heard.push(n); }, playWorld: () => {} });
+    t.update(a.view(), CAM);
+    a.run(1);
+    const v = a.view();
+    t.update({ ...v, log: [...v.log, { id: 9999, tick: v.tick, text: 'Maatila tuhoutui', tone: 'bad', at: { x: 80, y: 40 }, msg: { k: 'buildingDestroyed', what: 'farm' } }] }, CAM);
+    expect(heard).toEqual(['buildingLost']);
+  });
+});

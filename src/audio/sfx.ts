@@ -94,7 +94,16 @@ export type SfxName =
   | 'iceThaw'
   | 'dawn'
   | 'dusk'
-  | 'underAttack';
+  | 'underAttack'    // omaa joukkoa lyödään
+  | 'baseAttacked'   // omaa rakennusta lyödään
+  | 'kingAttacked'   // kuningasta lyödään
+  | 'enemySpotted'   // vihollisia näkyvissä lähellä
+  | 'buildingLost';  // oma rakennus tuhoutui
+
+/** Varoitukset ja niiden kesto sekunteina. Ne soivat omaa reittiään, ja muut äänet vaimenevat niiden ajaksi. */
+export const ALERTS: Partial<Record<SfxName, number>> = { underAttack: 1, baseAttacked: 1.4, kingAttacked: 1.5, enemySpotted: 0.7, buildingLost: 1.1 };
+/** Muiden äänten voimakkuus varoituksen aikana. */
+const ALERT_DUCK = 0.4;
 
 export interface PlayOptions {
   gain?: number;  // 0..1.5 kerroin
@@ -107,6 +116,7 @@ const jitter = (amount: number): number => 1 + (Math.random() * 2 - 1) * amount;
 export class SfxSynth {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private world: GainNode | null = null; // kaikki muut äänet kuin varoitukset
   private noiseBuf: AudioBuffer | null = null;
   private pinkBuf: AudioBuffer | null = null;
   private volume = 0.75;
@@ -126,7 +136,7 @@ export class SfxSynth {
   play(name: SfxName, opts: PlayOptions = {}): void {
     if (this.muted || this.volume <= 0.001) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.master) return;
+    if (!ctx || !this.master || !this.world) return;
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => { /* ei voi vielä soittaa */ });
       return;
@@ -136,6 +146,12 @@ export class SfxSynth {
     if (gainMul <= 0.005) return;
 
     const now = ctx.currentTime;
+    const alert = ALERTS[name], out = alert ? this.master : this.world;
+    if (alert) {
+      this.world.gain.cancelScheduledValues(now);
+      this.world.gain.setTargetAtTime(ALERT_DUCK, now, 0.03);
+      this.world.gain.setTargetAtTime(1, now + alert, 0.25);
+    }
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(Math.min(1.4, gainMul), now);
 
@@ -143,9 +159,9 @@ export class SfxSynth {
       const panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, opts.pan)), now);
       bus.connect(panner);
-      panner.connect(this.master);
+      panner.connect(out);
     } else {
-      bus.connect(this.master);
+      bus.connect(out);
     }
 
     const p = opts.pitch ?? 1;
@@ -157,6 +173,7 @@ export class SfxSynth {
       void this.ctx.close().catch(() => { /* jo suljettu */ });
       this.ctx = null;
       this.master = null;
+      this.world = null;
       this.noiseBuf = null;
       this.pinkBuf = null;
     }
@@ -179,6 +196,8 @@ export class SfxSynth {
       comp.connect(ctx.destination);
       this.ctx = ctx;
       this.master = master;
+      this.world = ctx.createGain();
+      this.world.connect(master);
       this.noiseBuf = this.makeNoise(ctx, 1.5, false);
       this.pinkBuf = this.makeNoise(ctx, 1.5, true);
       this.applyMaster();
@@ -286,6 +305,28 @@ export class SfxSynth {
     flt.connect(dest);
     this.osc(ctx, flt, 'sawtooth', freq * 0.996, freq, t, dur, peak * 0.42, 0.04);
     this.osc(ctx, flt, 'triangle', freq, freq, t, dur, peak * 0.65, 0.03);
+  }
+
+  /** Kirkas sotatorvi: enemmän yläsäveliä kuin hornNotessa, joten se kuuluu iskujen ja räjähdysten läpi. */
+  private brassNote(ctx: AudioContext, dest: AudioNode, freq: number, t: number, dur: number, peak: number): void {
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(freq * 3, t);
+    flt.frequency.linearRampToValueAtTime(freq * 7, t + Math.min(0.06, dur * 0.3));
+    flt.frequency.exponentialRampToValueAtTime(freq * 3, t + dur);
+    flt.Q.value = 0.9;
+    flt.connect(dest);
+    this.osc(ctx, flt, 'sawtooth', freq * 0.985, freq, t, dur, peak * 0.5, 0.018);
+    this.osc(ctx, flt, 'sawtooth', freq * 1.005, freq * 1.005, t, dur, peak * 0.3, 0.022);
+    this.osc(ctx, flt, 'triangle', freq, freq, t, dur, peak * 0.5, 0.015);
+  }
+
+  /** Hätäkellon lyönti: epäharmoniset osasävelet, ylimmät vaimenevat ensin. */
+  private bellStroke(ctx: AudioContext, dest: AudioNode, freq: number, t: number, peak: number): void {
+    for (const [ratio, level, dur] of [[0.5, 0.35, 0.8], [1, 1, 0.65], [1.19, 0.5, 0.5], [1.5, 0.35, 0.4], [2, 0.6, 0.32], [2.74, 0.35, 0.18], [3.76, 0.2, 0.1]] as const) {
+      this.osc(ctx, dest, 'sine', freq * ratio, freq * ratio, t, dur, peak * level * 0.45, 0.002);
+    }
+    this.noise(ctx, dest, false, 'bandpass', freq * 4, freq * 3, 1.5, t, 0.03, peak * 0.4, 0.001);
   }
 
   private render(ctx: AudioContext, dest: AudioNode, name: SfxName, t: number, pitch: number): void {
@@ -1032,15 +1073,37 @@ export class SfxSynth {
         break;
       }
       case 'underAttack': {
-        // Vakava, selvästi erottuva hyökkäysvaroitus: matala sotatorven kvintti/mollikutsu + syvä sotarumpu
-        this.osc(ctx, dest, 'sine', 112 * pitch, 44 * pitch, t, 0.24, 0.42, 0.004);
-        this.noise(ctx, dest, true, 'lowpass', 380 * pitch, 110 * pitch, 1.0, t, 0.2, 0.26, 0.004);
-        this.osc(ctx, dest, 'sine', 102 * pitch, 40 * pitch, t + 0.22, 0.34, 0.46, 0.004);
-        this.noise(ctx, dest, true, 'lowpass', 360 * pitch, 95 * pitch, 1.0, t + 0.22, 0.28, 0.28, 0.004);
-        this.hornNote(ctx, dest, 220.0 * pitch, t + 0.02, 0.24, 0.26);   // A3
-        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.02, 0.26, 0.22);  // D3
-        this.hornNote(ctx, dest, 174.61 * pitch, t + 0.24, 0.48, 0.28);  // F3
-        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.24, 0.52, 0.24);  // D3
+        // Sotatorven nopea hälytyskutsu (kaksi lyhyttä, yksi pitkä) ja sotarumpu
+        for (const [f, dt, d] of [[440, 0, 0.13], [440, 0.17, 0.13], [587.33, 0.34, 0.5]] as const) this.brassNote(ctx, dest, f * pitch, t + dt, d, 0.3);
+        this.brassNote(ctx, dest, 440 * pitch, t + 0.34, 0.5, 0.14);
+        this.osc(ctx, dest, 'sine', 112 * pitch, 44 * pitch, t, 0.2, 0.34, 0.004);
+        this.osc(ctx, dest, 'sine', 102 * pitch, 40 * pitch, t + 0.34, 0.3, 0.38, 0.004);
+        break;
+      }
+      case 'baseAttacked': {
+        // Tukikohdan hätäkello: nopeita lyöntejä vuorotellen kahdella korkeudella
+        for (let i = 0; i < 5; i++) this.bellStroke(ctx, dest, (i % 2 ? 622.25 : 739.99) * pitch, t + i * 0.2, 0.34);
+        break;
+      }
+      case 'kingAttacked': {
+        // Kiireellisin varoitus: korkea torvi toistaa kutsun kahdesti, ja hätäkello lyö alle
+        for (const at of [0, 0.62]) {
+          for (const [f, dt, d] of [[659.25, 0, 0.11], [659.25, 0.14, 0.11], [880, 0.28, 0.3]] as const) this.brassNote(ctx, dest, f * pitch, t + at + dt, d, 0.32);
+          this.bellStroke(ctx, dest, 587.33 * pitch, t + at, 0.24);
+          this.osc(ctx, dest, 'sine', 118 * pitch, 42 * pitch, t + at, 0.28, 0.4, 0.004);
+        }
+        break;
+      }
+      case 'enemySpotted': {
+        // Vartijan kutsu: kaksi nousevaa torven ääntä, hillitympi kuin hyökkäys
+        this.brassNote(ctx, dest, 329.63 * pitch, t, 0.17, 0.22);
+        this.brassNote(ctx, dest, 493.88 * pitch, t + 0.2, 0.36, 0.24);
+        break;
+      }
+      case 'buildingLost': {
+        // Laskeva torvi ja kumea romahdus
+        for (const [f, dt, d] of [[440, 0, 0.22], [349.23, 0.24, 0.22], [261.63, 0.48, 0.6]] as const) this.brassNote(ctx, dest, f * pitch, t + dt, d, 0.24);
+        this.osc(ctx, dest, 'sine', 96 * pitch, 34 * pitch, t + 0.48, 0.5, 0.36, 0.006);
         break;
       }
     }

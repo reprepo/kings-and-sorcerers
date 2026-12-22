@@ -487,7 +487,7 @@ describe('ääniseuraaja, verkkoprotokolla ja koodekki', () => {
     hero.hp -= 15;
     a.run(1);
     tracker.update(a.view(), { ...CAM, x: 39.5, y: 15.5 });
-    expect(sink.names()).not.toContain('underAttack'); // 11 s jäähdytys estää toiston
+    expect(sink.names()).not.toContain('underAttack'); // sama taistelu hälyttää uudestaan vasta puolen minuutin päästä
   });
 
   it('ViewEncoder/ViewDecoder pakkaa ja purkaa ilmasto-, lumijälki-, muta- ja jäämurtumakentät täsmälleen', () => {
