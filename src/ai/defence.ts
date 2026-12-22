@@ -1,5 +1,5 @@
 // Puolustus: uhat kotona, kotijoukkojen käyttö ja kuninkaan turva.
-import { BUILDINGS, TRAINING } from '../sim/data';
+import { BUILDINGS } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, minute, order, powerOf, ready, type Foe, type Mind } from './mind';
@@ -133,14 +133,17 @@ export function lastStand(m: Mind, d: Defence): boolean {
 }
 
 const DRY = 5 * MINUTE, DRY_TEAM = 8 * MINUTE; // joukkuepelissä liittolainen voi vielä vahvistua tai lahjoittaa, joten odotetaan pidempään
+const DRY_GOLD = 200;
 /**
- * Kultaa ei ole tullut minuutteihin, eikä edes halvimpaan sotilaaseen ole varaa: uutta armeijaa ei enää tule.
+ * Kultaa ei ole tullut minuutteihin, ja jäljellä on vain muutaman sotilaan hinta, joka voi jäädä säästöön: uutta armeijaa ei enää tule.
  * Kaivosten kultaan ei luoteta: kaukaisten kaivosten määrä on vanhaa tietoa.
  * Maalla kaksinpelissä ja joukkuepelissä kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta.
  */
 export function lastPush(m: Mind, d: Defence): boolean {
-  const { resources: { gold }, ffa } = m.v, cheapest = Math.min(TRAINING.swordsman.cost.gold, TRAINING.spearman.cost.gold, TRAINING.archer.cost.gold);
-  const dry = !m.isles && !ffa && minute(m) > 12 && gold < cheapest && m.soldiers.length < 8;
+  const { resources: { gold }, ffa } = m.v;
+  // Kaukana kaatuneista ei kuulla, joten kauan näkemättömiä ei lasketa armeijaksi.
+  const army = m.soldiers.filter((u) => u.live || m.tick - u.seenAt < 3 * MINUTE).length;
+  const dry = !m.isles && !ffa && minute(m) > 12 && gold < DRY_GOLD && army < 8;
   if (!dry) { d.dryAt = -1; return false; }
   if (d.dryAt < 0 || gold > d.dryGold) d.dryAt = m.tick;
   d.dryGold = gold;
