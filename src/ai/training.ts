@@ -110,7 +110,8 @@ export function runTraining(m: Mind, t: Training): void {
   // tarpeeksi, sota-aluksia (fleet.ts) vain ylimääräisillä varoilla: maihinnousut ratkaisevat ottelun, eivät laivat.
   // Kun sota-alus olisi varojen puolesta ostettavissa mutta ruoka on täynnä, parakit pitävät sille tilaa (fleetKeep).
   // Samoin puuttuville kuljetuksille: täyden ruoan kanssa sotilaat veivät vapautuneen ruoan, eikä upotettujen tilalle saatu uusia.
-  let fleetKeep = m.isles && ready(m, 'shipyard').length > 0 ? shipsWanted(m) * foodOf('transportShip') : 0;
+  // Vaaran aikana ruokaa ei pidetä laivoille: kotia puolustavat sotilaat menevät edelle.
+  let fleetKeep = !danger && m.isles && ready(m, 'shipyard').length > 0 ? shipsWanted(m) * foodOf('transportShip') : 0;
   // Suuri armeija ja kertyvä kulta, mutta laivoja puuttuu: laiva menee uuden päärakennuksen varauksen edelle, ja sille säästetään
   // puuta. Ennen 200–360 puun varaus esti laivat koko loppuottelun, ja 130 sotilasta odotti kotona, vaikka vihollisella oli 11
   // (saari3, docs/VAIHE6.md, Saariston maihinnousut 2).

@@ -190,6 +190,10 @@ export function giveUpFerry(w: World, owner: PlayerId, carrierId: number): void 
 export const ferryPending = (w: World, u: Unit, carrierId: number, seq: number): boolean =>
   seq !== NO_FERRY && !!w.players[u.owner]?.belief?.pending.some((p) => p.order.seq === seq && p.unitIds.includes(carrierId));
 
+/** Odottaako lautan käsky kotonaan aamua kyyhkyn mukana (pigeons.ts). Omistaja tietää sen: kyyhky on hänen omassa rakennuksessaan. */
+export const ferryWaitsDawn = (w: World, owner: PlayerId, seq: number): boolean =>
+  w.units.some((p) => p.kind === 'pigeon' && p.owner === owner && !p.dead && p.courier !== null && p.courier.sentAt < 0 && p.courier.order.seq === seq);
+
 /** Lautan tila matkustajan kannalta: wait = lautta ei ole vielä noutorannassa, open = odottaa siellä, gone = lähti tai lautta peruttiin. */
 export type FerryCall = 'wait' | 'open' | 'gone';
 export function ferryCall(c: Unit, seq: number): FerryCall {
@@ -279,6 +283,7 @@ export const dutyOf = (u: Unit): FerryDuty | null =>
 export const SHUTTLE_WAIT = 15 * TPS;
 const UNLOAD_NEAR = 4;    // näin läheltä varastosaaren maata kuljetus purkaa ruumansa
 const CHECK_EVERY = 10;   // näin usein sukkulan työläisten tilanne tarkistetaan
+const DOCK_SLIP = 2;      // näin kauas laiturista joutunut sukkula palaa sinne ennen kuin ottaa kuormia vastaan
 
 const takes = (b: Building, what: Gather['kind']): boolean => b.done && b.hp > 0 && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill'));
 
@@ -288,9 +293,21 @@ export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kin
   return nearestBuilding(w, at, (b) => b.owner === owner && takes(b, what) && sameIsland(w.regions, at, centreOf(b)));
 }
 
-/** Tarvitseeko työläinen sukkulaa: se kerää saarella, jolla ei ole sen kuormalle varastoa. */
-const needsShuttle = (w: World, p: Unit): boolean =>
-  w.mapKind === 'archipelago' && p.gather !== null && !islandDrop(w, p.owner, p, p.carrying ?? p.gather.kind);
+/** Mitä työläinen kerää tai on menossa keräämään: keruu voi olla vasta jonossa (siirto ensin) tai alue, josta puuta ei ole
+ *  vielä valittu. undefined = ei kerää. Tuntematon laji on kultaa: sille kelpaa vain päärakennus. */
+function gatherAhead(p: Unit): Gather['kind'] | undefined {
+  if (p.gather) return p.carrying ?? p.gather.kind;
+  const step = p.current?.kind === 'gather' ? p.current : p.queue.find((s) => s.kind === 'gather');
+  if (!step && p.area?.kind !== 'gather') return undefined;
+  return p.carrying ?? step?.gather?.kind ?? 'gold';
+}
+
+/** Tarvitseeko työläinen sukkulaa: se kerää tai on menossa keräämään saarella, jolla ei ole sen kuormalle varastoa. */
+function needsShuttle(w: World, p: Unit): boolean {
+  if (w.mapKind !== 'archipelago' || p.kind !== 'worker') return false;
+  const what = gatherAhead(p);
+  return what !== undefined && !islandDrop(w, p.owner, p, what);
+}
 
 /** Lautta, joka sukkuloi tämän työläisen kuormia. null = ei mikään. */
 export function shuttleOf(w: World, u: Unit): Unit | null {
@@ -300,8 +317,13 @@ export function shuttleOf(w: World, u: Unit): Unit | null {
 
 /** Autolautta purki keräämään lähteneet työläiset saarelle, jolla ei ole varastoa: lautta jää niiden sukkulaksi. */
 export function startShuttle(w: World, c: Unit, landed: readonly Unit[]): void {
+  // Pelaajan lautalle jonoon antama käsky menee sukkuloinnin edelle. Lautan oman käskyn toistovaiheet (toisto päällä) eivät:
+  // ne veisivät sukkulan takaisin noutorantaan.
+  const seq = c.current?.seq;
+  if (c.queue.some((s) => s.seq !== seq)) return;
   const workers = landed.filter((p) => !p.dead && p.aboard === 0 && needsShuttle(w, p));
   if (workers.length === 0) return;
+  c.queue = [];
   const board = vec(workers.slice().sort((a, b) => dist(a, c) - dist(b, c) || a.id - b.id)[0]);
   c.shuttle = { workers: workers.map((p) => p.id), dock: vec(c), board: c.kind === 'airTransport' ? vec(c) : board, home: null, leg: 'dock', lastAt: w.tick, handed: 0 };
   halt(c);
@@ -364,7 +386,9 @@ export function shuttleStep(w: World, c: Unit): void {
   const loaded = !!c.loads && c.loads.gold + c.loads.wood > 0;
   if (s.workers.length === 0 && !loaded) { c.shuttle = null; halt(c); c.post = vec(c); return; } // kukaan ei enää tarvitse sitä
   if (s.leg === 'toDock') {
-    if (travel(w, c, s.dock)) { s.leg = 'dock'; s.lastAt = w.tick; }
+    if (!travel(w, c, s.dock)) return;
+    if (dist(c, s.dock) > DOCK_SLIP) s.dock = vec(c); // lähemmäs ei pääse: laituri on tässä
+    s.leg = 'dock'; s.lastAt = w.tick;
     return;
   }
   if (s.leg === 'home') {
@@ -375,6 +399,8 @@ export function shuttleStep(w: World, c: Unit): void {
     if (s.workers.length === 0) { c.shuttle = null; c.post = vec(c); }
     return;
   }
+  // Laiturista pois joutunut sukkula (asetuksen muutos, työntö) palaa sinne: muuten työläiset kantaisivat kuormia tyhjään rantaan.
+  if (dist(c, s.dock) > DOCK_SLIP) { s.leg = 'toDock'; return; }
   holdPost(w, c);
   if (!loaded || (s.workers.length > 0 && s.handed < s.workers.length && w.tick - s.lastAt < SHUTTLE_WAIT)) return;
   const home = homeBerth(w, c);

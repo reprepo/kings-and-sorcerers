@@ -172,6 +172,7 @@ export interface Voyage {
   seat: Map<number, number>;  // matkustaja → laiva
   plan: Map<number, string>;  // matkustaja → mitä se tekee maihin päästyään (QueueStep[] JSON-muodossa)
   fliers: number[];           // lentävät hyökkääjät, jotka lentävät perille itse
+  mini: number;               // maihinnousua johtava minikomentaja, 0 = ei ole (sotilaat hyökkäävät kohteeseen itse)
   pickup: Vec[];              // lastauspaikka (rantaruutu) laivaa kohti
   drop: Vec[];                // purkupaikka (rantaruutu) laivaa kohti
   failed: Vec[];              // purkupaikat, joissa purku ei onnistunut
@@ -398,6 +399,7 @@ export function embark(
   const length = Math.max(...loaded.map((s, i) => gap(s, pickup[i]))), walk = Math.max(...used.map((u) => gap(u, pickup[0])));
   const v: Voyage = {
     kind, phase: 'board', ships: loaded.map((s) => s.id), riders: used.map((u) => u.id), seat, plan, fliers: fliers.map((u) => u.id), pickup, drop, failed: [],
+    mini: kind === 'invade' ? used.find((u) => u.kind === 'minicommander')?.id ?? 0 : 0,
     isle: to.isle, goal: to.goal, site: to.site ?? null, back, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
   };
   hold(m, v.riders.concat(v.fliers));
@@ -418,12 +420,29 @@ function finishVoyage(m: Mind, nav: Naval, v: Voyage): void {
   nav.voyages = nav.voyages.filter((o) => o !== v);
 }
 
+/**
+ * Maihinnousun minikomentaja ei ole enää mukana (jäi rannalle tai kaatui): sotilaiden käsky oli vain kokoontua rantaan
+ * ja odottaa johtoa, joten ilman tätä aalto jäisi seisomaan vihollisen rantaan. Ne hyökkäävät kohteeseen itse, kuten
+ * maihinnousussa, jossa minikomentajaa ei ollut alun perinkään.
+ */
+function leaderless(m: Mind, v: Voyage, own: Map<number, OwnView>): void {
+  v.mini = 0;
+  const steps: QueueStep[] = [{ kind: 'attack', points: [v.goal] }], key = JSON.stringify(steps);
+  const troops = v.riders.map((id) => own.get(id)).filter((u): u is OwnView => u !== undefined && u.kind !== 'minicommander');
+  for (const u of troops) v.plan.set(u.id, key);
+  // Lastauksen aikana rannalla olevat saavat uuden jatkokäskyn nousunsa mukana, kyydissä olevat käskyn, joka alkaa maissa.
+  const now = v.phase === 'board' ? troops.filter((u) => u.aboard) : troops;
+  if (now.length > 0) m.game.command({ unitIds: now.map((u) => u.id), kind: 'attack', points: [v.goal] });
+  if (v.phase === 'board') for (const u of troops) { const sid = v.seat.get(u.id); if (!u.aboard && sid !== undefined) boardShip(m, [u], sid, key); }
+}
+
 function stepVoyage(m: Mind, nav: Naval, v: Voyage): void {
   const own = ownMap(m);
   // Uponneet laivat ja kaatuneet matkustajat pois.
   v.ships = v.ships.filter((id) => own.has(id));
   v.riders = v.riders.filter((id) => own.has(id));
   for (const [id, s] of v.seat) if (!own.has(id) || !own.has(s)) v.seat.delete(id);
+  if (v.mini && v.phase !== 'ashore' && !own.has(v.mini) && v.riders.length > 0) leaderless(m, v, own);
   if (v.riders.length === 0 || (v.ships.length === 0 && v.phase !== 'ashore')) { finishVoyage(m, nav, v); return; }
   if (v.phase === 'board') { stepBoard(m, nav, v, own); return; }
   if (v.phase === 'sail') { stepSail(m, nav, v, own); return; }
@@ -462,6 +481,7 @@ function stepBoard(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): v
 
 /** Lastatut laivat lähtevät kohteeseen ja palaavat purun jälkeen telakalle. Tyhjät laivat vapautuvat. */
 function sail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): void {
+  if (v.mini && !v.riders.includes(v.mini)) leaderless(m, v, own); // minikomentaja myöhästyi laivasta
   const loaded: number[] = [], lane = seaLane(m, v.drop[0]);
   let longest = 0;
   v.ships.forEach((sid, i) => {
@@ -513,7 +533,11 @@ export function seaLane(m: Mind, drop: Vec): (ship: Vec) => { points: Vec[]; len
   return (ship) => {
     const tiles = trace(field, openNear(sea, ship)).reverse(), points: Vec[] = [];
     for (let i = 9; i < tiles.length - 7; i += 9) points.push(pointOf(tiles[i]!, N));
-    return { points, length: tiles.length * 1.15 };
+    // Matka ruutuina: vinoaskel on 1,41 ruutua. Arvio 1,15 ruutua askelta kohti alitti vinon väylän pituuden viidenneksellä, ja
+    // ajoissa oleva laiva tulkittiin myöhästyneeksi (stepSail). Suoralla väylällä arvio pysyy ennallaan, ettei aikaraja kiristy.
+    let real = 0;
+    for (let i = 1; i < tiles.length; i++) real += tiles[i]! % N !== tiles[i - 1]! % N && Math.floor(tiles[i]! / N) !== Math.floor(tiles[i - 1]! / N) ? Math.SQRT2 : 1;
+    return { points, length: Math.max(tiles.length * 1.15, real) };
   };
 }
 

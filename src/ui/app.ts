@@ -5,7 +5,7 @@ import { LocalSession, type LocalBot } from './local';
 import type { Carry } from './local-controls';
 import { AudioEngine, type AudioSettings } from '../audio/engine';
 import { LobbyClient, type LobbyState, type RemoteGame } from '../net/client';
-import { findResumable } from '../net/host-save';
+import { findResumable, type SaveMeta } from '../net/host-save';
 import { pickResumable } from './resume';
 import { createOnline } from '../net/transport';
 import { Renderer } from '../render/renderer';
@@ -98,20 +98,31 @@ export class App {
     const code = codeFromHash(location.hash);
     // Huoneen luoja sulki sivun kesken ottelun: hän palaa samaan otteluun, ja muut odottavat. Toisen pelaajan välilehti
     // samassa selaimessa (oma paikka tallessa) ei ota luojan ottelua, eikä kaverin kutsu toiseen huoneeseen jää sen alle.
-    const saved = this.servers.restore ? await pickResumable(() => findResumable(), code) : null;
-    const mine = saved && (!this.lobby.canResume || this.lobby.seatToken === saved.token);
-    let link = saved && mine ? this.servers.restore?.(saved) ?? null : null;
-    if (saved && link) {
-      this.openOnline('');
-      // Jos yhteys katkeaa kesken palautuksen, uusi yritys avaa luojan palvelimen uudestaan samasta tallennuksesta.
-      this.lobby.restoreHost(saved.token, () => { const s = link ?? this.servers.restore!(saved)!; link = null; return s; });
-    } else if (this.lobby.resume()) this.openOnline('');
+    // Paikka luetaan ennen hakua: epäonnistunut paluu vieraana tyhjentää sen, eikä vieraan välilehti saa silloinkaan ottaa ottelua.
+    const seat = this.lobby.seatToken, mine = (s: SaveMeta): boolean => seat === null || seat === s.token;
+    const saved = this.servers.restore ? await pickResumable(() => findResumable(), code, {
+      // Tallennus löytyi vasta, kun alkuvalikko oli jo auki (hidas tallennuspaikka): otteluun palataan silti, ellei pelaaja
+      // ehtinyt jo aloittaa toista peliä tai mennä toiseen huoneeseen. Muut pelaajat odottavat luojaa.
+      late: (s) => { if (mine(s) && !this.match && !this.lobby.state.room && !this.lobby.state.game) this.returnTo(s); },
+    }) : null;
+    if (saved && mine(saved) && this.returnTo(saved)) return;
+    if (this.lobby.resume()) this.openOnline('');
     else if (code) this.openOnline(code);
     else {
       this.showcase.setFraming('menu');
       this.showcase.start(true);
       this.menu.focus();
     }
+  }
+
+  /** Huoneen luoja palaa tallennettuun otteluunsa. false = tällä palvelimella ei voi palata. */
+  private returnTo(saved: SaveMeta): boolean {
+    let link = this.servers.restore?.(saved) ?? null;
+    if (!link) return false;
+    this.openOnline('');
+    // Jos yhteys katkeaa kesken palautuksen, uusi yritys avaa luojan palvelimen uudestaan samasta tallennuksesta.
+    this.lobby.restoreHost(saved.token, () => { const s = link ?? this.servers.restore!(saved)!; link = null; return s; });
+    return true;
   }
 
   /** Yksinpeli asetusten kokoonpanolla. Uusinta ja uusi peli käyttävät samaa kokoonpanoa. */

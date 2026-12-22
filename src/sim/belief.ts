@@ -394,7 +394,11 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan.
-  if (plan) for (const { carrier, drop } of plan.redirects) deliver(w, b, makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b)), [carrier], !!given.pigeon);
+  if (plan) for (const { carrier, drop } of plan.redirects) {
+    const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
+    for (const s of order.steps) if (s.kind === 'unload') s.ferried = true; // lautan purku: keräämään menevien lautta jää sukkulaksi
+    deliver(w, b, order, [carrier], !!given.pigeon);
+  }
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat jatkavat käskyä ilman sitä. Yhteydessä olevat
   // saavat käskyn sellaisenaan heti, kaukaiset luopuvat lautasta saatuaan käskyn (lautta ei saanut omaansa).
   let told = false;
