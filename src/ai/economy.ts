@@ -114,6 +114,9 @@ function trainWorkers(m: Mind): void {
 const isFree = (m: Mind, u: OwnView): boolean =>
   u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.awaiting && (gap(u, m.home) < 40 || ready(m, 'main').some((b) => gap(u, centreOf(b)) < 40));
 
+/** Saaristossa puuta näin paljon ja kultaa alle 200: puunhakkaajat kaivokselle tai toiselle saarelle (shareWork). */
+const WOOD_GLUT = 3000;
+
 /** Puuta ja kultaa sen mukaan, kumpaa tarvitaan. Yksi työläinen kerrallaan vaihtaa työtä. */
 function shareWork(m: Mind, e: Economy): void {
   const { gold, wood } = m.v.resources, cutters = m.workers.filter((u) => u.job === 'wood'), diggers = m.workers.filter((u) => u.job === 'gold');
@@ -124,17 +127,28 @@ function shareWork(m: Mind, e: Economy): void {
   if (wood > 700 && gold < wood) share -= 0.12;
   if (wood > 1400 && gold < 600) share = 0.06;
   const want = Math.round(m.workers.length * share);
+  // Saaristossa puuta on kasassa, mutta kultaa ei (yleensä häviäjä, jonka kaivos on tyhjä): puu ei kelpaa mihinkään, joten
+  // puunhakkaajat siirtyvät kaivokselle. Ellei omalla saarella ole kaivoksessa tilaa, ne jäävät jouten, ja laivasto vie ne
+  // saarelle, jolla on (naval.ts, rehome). Ennen puuvarasto kasvoi häviäjällä 4 300:sta 8 400:aan (docs/VAIHE6.md).
+  const glut = m.isles !== null && wood > WOOD_GLUT && gold < 200;
+  if (glut && m.tick - e.movedAt >= 5 * SECOND) {
+    // Yksi kerrallaan kaivokselle (näkymän työläismäärä päivittyy vasta seuraavalla askeleella); ellei tilaa ole, kaikki seis.
+    const first = cutters.find((u) => u.live);
+    if (first && !sendToGold(m, first)) m.game.command({ unitIds: cutters.filter((u) => u.live).map((u) => u.id), kind: 'stop', points: [] });
+    if (cutters.length > 0) e.movedAt = m.tick;
+    cutters.length = 0;
+  }
   // Saaristossa kaivos on saaren oma ja täyttyy: kun kultaa ei saa, hakataan puuta, eikä jäädä seisomaan.
   const idle = new Set<number>();
   for (const u of free) {
-    const toWood = cutters.length < want || !m.mine;
+    const toWood = !glut && (cutters.length < want || !m.mine);
     const job = toWood ? (sendToWood(m, u) || sendToGold(m, u) ? 'wood' : null)
-      : sendToGold(m, u) ? 'gold' : m.isles && sendToWood(m, u) ? 'wood' : null;
+      : sendToGold(m, u) ? 'gold' : m.isles && !glut && sendToWood(m, u) ? 'wood' : null;
     if (!job) { if (m.isles) idle.add(isleOf(m, u)); continue; }
     (job === 'wood' ? cutters : diggers).push(u);
   }
   m.idleIsles = [...idle];
-  if (free.length > 0 || m.tick - e.movedAt < 5 * SECOND) return;
+  if (glut || free.length > 0 || m.tick - e.movedAt < 5 * SECOND) return;
   if (cutters.length < want && diggers.length > 1) { const u = diggers.find((o) => o.live && !o.carrying); if (u && sendToWood(m, u)) e.movedAt = m.tick; }
   else if (cutters.length > want + 1) { const u = cutters.find((o) => o.live && !o.carrying); if (u && sendToGold(m, u)) e.movedAt = m.tick; }
 }
