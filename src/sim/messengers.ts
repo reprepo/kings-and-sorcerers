@@ -104,6 +104,11 @@ export function chiefDispatchStep(w: World, u: Unit, onHanded: (courier: Unit, d
     if (!usable) {
       const ghost = b?.ghosts.get(d.messengerId);
       if (d.mLive || !ghost || ghost.missing || dist(u, d.lastAt) <= unitSight(w, u.kind, u)) {
+        // Pimeässä ollutta viestinviejää ei ollut paikallaan: se on kadonnut. Muuten haamu jäisi vapaaksi viestinviejäksi,
+        // jota kuningas kävisi hakemassa yhä uudelleen, eikä yksikään käsky lähtisi (FFA h4-f0).
+        if (!d.mLive && ghost && !ghost.live && !ghost.missing && (!m || m.dead || m.owner !== u.owner)) {
+          ghost.missing = true; ghost.lost = true; ghost.missingAt = w.tick; ghost.returnDueAt = 0;
+        }
         u.dispatches.shift();
         cancelDispatch(w, b, u, d);
         halt(u);

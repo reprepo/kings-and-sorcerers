@@ -484,3 +484,31 @@ Mittaus: iso Saaristo (166), siemenet `saari0..5`, raja 45 min, paikat vaihdeltu
 | Brute – Noble, tavallinen | 0–0–6 | 1–0–5 | 17,1 | 3,7 | 13 500 | 12 800 |
 
 Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 → 8 400): ennen jouten olleet hakkaavat nyt puuta, mutta ilman kultaa puulle ei ole käyttöä. Kulta kertyy yhä, kun ruoka on täynnä ja maihinnousut upotetaan matkalla; se on merisodan asia, ei talouden.
+
+## FFA h4-f0: haamuviestinviejä (22.12.2026)
+
+`h4-f0` (Noble/Brute/Noble vaikea, FFA, 166) jäi ratkaisematta vielä 75 minuutissa. Seuranta näytti syyn: p0:n molemmat viestinviejät kuolivat pimeässä noin 15. minuutilla, mutta toisen haamu jäi pelaajan tietoon vapaaksi viestinviejäksi. Kuningas kävi hakemassa sitä joka kaukokäskyllä, nouto peruttiin perillä, eikä yksikään käsky tai tilannekysely lähtenyt koskaan. Lokiin ei tullut "Ei vapaita viestinviejiä", ja tekoäly ei kouluttanut uutta, koska se laski haamun. Kysytyt joukot unohtuivat (`isGone`): 34. minuutin jälkeen tekoälyn mielestä sillä ei ollut sotilaita eikä työläisiä, vaikka 34 sotilasta seisoi jouten ympäri karttaa. Lopuksi kotikaivokset tyhjenivät 30. minuutilla, kaukaiselle kaivokselle lähteneet työläiset kuolivat, ja kultaa jäi 12. Ohjeen muut epäillyt syyt eivät pitäneet paikkaansa: `beaten` nousi vasta 62. minuutilla, kun tekoäly ei enää tuntenut omia joukkojaan, ja 15.–29. minuutilla kultaa oli viestinviejään (25) runsaasti (40–245).
+
+Korjaus (`sim/messengers.ts`, `chiefDispatchStep`): kun kuningas tai komentaja näkee pimeässä olleen viestinviejän viimeisen paikan eikä viestinviejää ole siellä (kuollut tai vaihtanut omistajaa), haamu merkitään kadonneeksi (`missing`, `lost`) kuten löytymätön joukko. Se poistuu minuutin päästä, kaukokäskystä tulee "Ei vapaita viestinviejiä", ja tekoäly kouluttaa uuden. Testit: `tests/messengers.test.ts` (haamu merkitään kadonneeksi, eikä kuningas hae sitä uudelleen) ja `tests/ai-ffa-end.test.ts` (h4-f0 ratkeaa 45 minuutissa).
+
+| Ottelu (75 min) | Ennen | Nyt |
+|---|---|---|
+| h4-f0 | ratkaisematta | p0, 36,1 min |
+| h4-f1 | p0, 61,0 min | p0, 70,8 min (ottelut ovat samat 45. minuuttiin asti) |
+| h4-af | p2, 29,7 min | p2, 29,7 min |
+
+Siemeniin sidotut testit: `ai-air` mitta5 → mitta6 (Noble aloittaa). mitta5:ssä Noble voittaa nyt 12. minuutilla ennen maihinlaskua. Vaikea – vaikea, mitta0–11 kummallakin aloittajalla, 24 min: maihinlasku nähtiin ennen ja jälkeen 7 ottelussa 24:stä (maihinlaskuja 81 ja 72), ja ratkenneita oli 9 ja 10. Tulos muuttui neljässä ottelussa (mitta3, mitta4 ja mitta5 Noble aloittaen, mitta10 Brute aloittaen).
+
+Mainin yhdistämisen jälkeen (fc6a037: autolautta, liittolaisten haamut, työläiset ja vakoojat lyövät käskystä) haamukorjaus toimii yhä (`tests/messengers.test.ts`), mutta h4-f0 ratkeaa vasta 46,1 minuutissa. Ottelu ei jumita: p0 voittaa, mutta odottaa 34.–40. minuutilla kotona tiedustelutietoa viimeisestä vihollisesta, jonka rakennuksia se ei ole nähnyt. Samalla asetelmalla, raja 60 min (h4-f1 75 min):
+
+| Siemen | Ennen yhdistämistä (25ca3b4) | Jälkeen |
+|---|---|---|
+| h4-f0 | p0, 36,1 | p0, 46,1 |
+| h4-f1 | p0, 70,8 | p0, 69,0 |
+| h4-af | p2, 29,7 | p2, 52,7 |
+| h4-f2 | ratkaisematta | ratkaisematta |
+| h4-f3 | ratkaisematta | ratkaisematta |
+| h4-f4 | p0, 46,7 | p0, 46,7 |
+| h4-f5 | p1, 36,0 | p1, 36,0 |
+
+60 minuutissa ratkesi ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina, joten kyse on siemenen tuloksen siirtymisestä. `tests/ai-ffa-end.test.ts` pitää siemenen h4-f0, koska se jäi jumiin, mutta raja nousi 45:stä 50 minuuttiin. h4-f2 ja h4-f3 jäävät ratkaisematta jo ennen yhdistämistä: FFA:n loppupeli on yhä hidas.
