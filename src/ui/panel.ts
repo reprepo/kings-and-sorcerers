@@ -23,12 +23,12 @@ const STATE_NAMES: Record<Activity, string> = localizedRecord(
   {
     idle: 'idle', moving: 'moving', fighting: 'fighting', blocked: 'blocked, awaiting orders',
     gold: 'gathering gold', wood: 'gathering wood', build: 'building', repair: 'repairing', dismantle: 'dismantling', follow: 'following',
-    riders: 'waiting for passengers', shuttle: "shuttling the workers' loads",
+    riders: 'waiting for passengers', shuttle: "shuttling the workers' loads", unload: 'unloading the hold',
   },
   {
     idle: 'paikallaan', moving: 'liikkuu', fighting: 'taistelee', blocked: 'este edessä, odottaa käskyä',
     gold: 'hakee kultaa', wood: 'hakee puuta', build: 'rakentaa', repair: 'korjaa', dismantle: 'purkaa', follow: 'seuraa',
-    riders: 'odottaa kyytiläisiä', shuttle: 'sukkuloi työläisten kuormia',
+    riders: 'odottaa kyytiläisiä', shuttle: 'sukkuloi työläisten kuormia', unload: 'purkaa kuormia',
   },
 );
 const TIGHT = 3; // tätä useampi laji näytetään kahdessa palstassa

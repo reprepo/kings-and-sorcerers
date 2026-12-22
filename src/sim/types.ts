@@ -135,8 +135,9 @@ export interface RallyPoint {
   targetId?: number;
 }
 export type Job = 'gold' | 'wood' | 'build' | 'repair' | 'dismantle';
-/** Autolautan tehtävä: riders = odottaa kyytiläisiä noutorannassa, shuttle = sukkuloi keräävien työläisten kuormia (ferry.ts). */
-export type FerryDuty = 'riders' | 'shuttle';
+/** Autolautan tehtävä: riders = odottaa kyytiläisiä noutorannassa, shuttle = sukkuloi keräävien työläisten kuormia, unload = purkaa
+ *  ruuman kuormia varastosaaren rannassa (ferry.ts). */
+export type FerryDuty = 'riders' | 'shuttle' | 'unload';
 /** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen.
  *  Säävelho: iceBridge, fog, mud ja headwind pisteeseen, lightning yhteen kohteeseen. Manaaja: kaikki kolme kaatuneeseen, joka on lähinnä pistettä. */
 export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'

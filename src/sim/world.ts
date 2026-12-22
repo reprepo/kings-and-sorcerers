@@ -51,7 +51,12 @@ export interface FerryState { seq: number; until: number; aboard: number; left: 
 /** Autolautan sukkulointi keräämään viedyille työläisille (ferry.ts). dock = lautan paikka keruusaaren rannassa, board = rannan
  *  kohta, jossa työläiset luovuttavat kuormansa, home = purkupaikka kotisaarella (matkalla sinne), leg = mitä lautta tekee nyt,
  *  lastAt = viimeisin luovutus tai saapuminen laituriin, handed = luovutuksia edellisen lähdön jälkeen. */
-export interface Shuttle { workers: number[]; dock: Vec; board: Vec; home: Vec | null; leg: 'toDock' | 'dock' | 'home'; lastAt: number; handed: number }
+/** Autolautan sukkulointi (ferry.ts). leg: toDock = palaa laituriin, dock = ottaa kuormia vastaan, home = vie kuormat kotisaaren
+ *  rantaan, unload = purkaa niitä kotisaaren rannassa (Hold.unload). */
+export interface Shuttle { workers: number[]; dock: Vec; board: Vec; home: Vec | null; leg: 'toDock' | 'dock' | 'home' | 'unload'; lastAt: number; handed: number }
+/** Kuljetuksen ruuman kuormat. unload = purku käynnissä varastosaaren rannassa: alkoi tikillä since paikassa at, ja kuormat
+ *  kirjataan tuloiksi aikaisintaan tikillä until (työläisen kävely rannasta varastoon, ferry.ts unloadHold). */
+export interface Hold { gold: number; wood: number; unload?: { since: number; until: number; at: Vec } }
 
 /** Käsky sellaisena kuin se lähtee kuninkaalta. */
 export interface Order {
@@ -356,7 +361,7 @@ export interface Unit {
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
-  loads: { gold: number; wood: number } | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
+  loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
