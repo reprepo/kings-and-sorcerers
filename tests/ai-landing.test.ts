@@ -111,4 +111,14 @@ describe('haamulaivat', () => {
     look(m); runTraining(m, createTraining(m));
     expect(s.trained.filter((t) => t.id === 51)).toEqual([]);
   });
+
+  it('vaaran aikana parakit kouluttavat puolustajia, vaikka laivoja puuttuu', () => {
+    const { s, m } = ghosts(18 * MIN);
+    s.view.buildings.find((b) => b.kind === 'shipyard')!.queue = [{ kind: 'transportShip' } as never];
+    s.view.resources = { ...s.view.resources, foodUsed: 147, foodCap: 150 };
+    look(m);
+    m.alarm = m.tick; // kotiin hyökätään juuri nyt
+    runTraining(m, createTraining(m));
+    expect(s.trained.filter((t) => t.id === 51).length).toBeGreaterThan(0);
+  });
 });
