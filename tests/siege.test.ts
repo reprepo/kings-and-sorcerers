@@ -45,7 +45,7 @@ describe('rakennusten kimppuun', () => {
     a.until(() => farm.hp <= 0, 3000);
     a.until(() => us.every((u) => !u.active), 200);
     expect(a.w.ground[0][idx(46, 40)]).toBe(T.GRASS);
-    expect(a.texts()).toContain('Vihollisen rakennus tuhoutui: maatila.');
+    expect(a.texts().filter((t) => t.includes('tuhoutui'))).toEqual([]); // vihollisen rakennuksen tuhosta ei kerrota
   });
 
   it('nimetty kohde: katapultti, jätti ja miekkamies käyvät ensin rakennuksen kimppuun eivätkä sen vieressä olevan joukon', () => {
