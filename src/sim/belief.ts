@@ -389,13 +389,18 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (plan) { // valittu kuljetus voi itse olla lautta: silloin se saa lautan käskyn
     const riding = new Set([...plan.trips.flatMap((t) => [t.carrier.id, ...t.riders.map((g) => g.id)]), ...plan.redirects.map((r) => r.carrier.id)]);
     group = group.filter((g) => !riding.has(g.id));
-    if (plan.stranded.length > 0) say(w, b, { k: 'noFreeCarrier' }, 'bad', plan.stranded[0], plan.stranded[0].id);
+    if (plan.stranded.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', plan.stranded[0]);
   }
   if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan.
   if (plan) for (const { carrier, drop } of plan.redirects) deliver(w, b, makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b)), [carrier], !!given.pigeon);
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat saavat käskyn sellaisenaan.
-  if (plan) for (const t of plan.trips) if (!sendFerry(w, b, given, steps, t)) {
+  if (plan) for (const t of plan.trips) {
+    if (sendFerry(w, b, given, steps, t)) {
+      if (t === plan.trips[0]) say(w, b, { k: t.air ? 'ferryComingAir' : 'ferryComing' }, 'info', t.pickup);
+      continue;
+    }
+    say(w, b, { k: 'ferryNoMessenger' }, 'bad', t.riders[0]);
     const riders = t.riders.map((r) => b.ghosts.get(r.id)!);
     deliver(w, b, makeOrder(w, b.me, spec, riders, planningMap(b)), riders, !!given.pigeon);
   }
@@ -467,7 +472,7 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
     const drop = ferryDrop(map, target, carrier);
     return drop ? [{ carrier, drop }] : [];
   });
-  return plan || redirects.length > 0 ? { trips: plan?.trips ?? [], stranded: plan?.stranded ?? [], redirects } : null;
+  return plan || redirects.length > 0 ? { trips: plan?.trips ?? [], stranded: plan?.stranded ?? [], noShore: plan?.noShore ?? false, redirects } : null;
 }
 
 /** Lautan ja sen matkustajien käskyt. Matkustajat nousevat lautan kyytiin ja tekevät maihin päästyään alkuperäiset vaiheet. */

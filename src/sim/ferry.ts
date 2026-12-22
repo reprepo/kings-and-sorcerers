@@ -33,8 +33,8 @@ export interface Carrier extends Rider { load?: number; own?: boolean }
 /** Yksi lautta: carrier hakee riders noutopaikasta pickup (kuljetuksen paikka) ja purkaa ne drop-kohdassa.
  *  board = mihin matkustajat kävelevät odottamaan, air = ilmakuljetus (matkustajat odottavat paikallaan). */
 export interface Trip { carrier: Rider; riders: Rider[]; pickup: Vec; board: Vec; drop: Vec; air: boolean }
-/** stranded = tarvitsisivat lautan, mutta vapaata kuljetusta ei ollut. */
-export interface FerryPlan { trips: Trip[]; stranded: Rider[] }
+/** stranded = tarvitsisivat lautan, mutta vapaata kuljetusta ei ollut. noShore = laiva olisi ollut, mutta kohdesaaren rantaa ei tunneta. */
+export interface FerryPlan { trips: Trip[]; stranded: Rider[]; noShore: boolean }
 
 /** Saaret ja meret pelaajan kartasta. Saarten välissä on aina vähintään 10 ruutua vettä, joten ne eivät yhdisty tuntemattoman kautta. */
 export function chartRegions(map: Uint8Array): Regions {
@@ -123,6 +123,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
   if (to === 0) return null;
   const want = group.filter((g) => needsFerry(g) && shoreAt(r, g) !== 0 && shoreAt(r, g) !== to);
   if (want.length === 0) return null;
+  let noShore = false;
   const trips: Trip[] = [], stranded: Rider[] = [], used = new Set<number>();
   for (const from of [...new Set(want.map((g) => shoreAt(r, g)))]) {
     let left = want.filter((g) => shoreAt(r, g) === from);
@@ -130,6 +131,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
     const near = (a: Carrier, b: Carrier): number => Number(!!b.own) - Number(!!a.own) || Number(chosen.has(b.id)) - Number(chosen.has(a.id)) || dist(a, mid) - dist(b, mid) || a.id - b.id;
     const ships = carriers.filter((c) => c.kind === 'transportShip').sort(near), planes = carriers.filter((c) => c.kind === 'airTransport').sort(near);
     const berths: Vec[] = [], drops: Vec[] = [];
+    let blind = false;
     for (const c of [...ships, ...planes]) {
       if (left.length === 0) break;
       if (used.has(c.id)) continue;
@@ -145,6 +147,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
         trip = { carrier: c, riders, pickup: board, board, drop, air: true };
       } else {
         const sea = seaAt(r, c), up = sea ? beach(r, map, from, sea, mid, berths) : null, down = up ? beach(r, map, to, sea, target, drops) : null;
+        if (up && !down && drops.length === 0) blind = true;
         if (!up || !down) continue;
         berths.push(up.water); drops.push(down.water);
         trip = { carrier: c, riders, pickup: up.water, board: up.land, drop: down.water, air: false };
@@ -153,9 +156,10 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
       left = left.filter((g) => !riders.includes(g));
       trips.push(trip);
     }
+    if (left.length > 0 && blind) noShore = true;
     stranded.push(...left);
   }
-  return { trips, stranded };
+  return { trips, stranded, noShore };
 }
 
 // ---- Simulaatio ----

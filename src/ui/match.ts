@@ -661,7 +661,7 @@ export class Match {
     if (this.net) this.net.rematch = new RematchBox(this.net.link, () => this.act.quit());
     const end = new EndScreen({
       ...text,
-      tick: this.view.tick, seed: this.game.seed, faction: this.view.faction,
+      tick: this.view.tick, seed: this.game.seed, faction: this.faction, // lähteneellä näkymä on liittolaisen
       note: this.local?.s.used ? tr('Devmode was used in this match.', 'Tässä ottelussa käytettiin devmodea.') : undefined,
       // Paikallisessa FFA:ssa pudonnut näkee lopun ruudun, vaikka muut jatkavat: totuus vasta ottelun päätyttyä.
       reveal: (this.net ? !this.net.link.game.canReveal : this.view.eliminated === true) ? null : () => {
@@ -718,8 +718,8 @@ export class Match {
         h('h1', {}, text.title),
         h('p', { class: 'johdanto' }, text.reason),
         getLang() === 'fi'
-          ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(this.view.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[this.view.faction]))
-          : h('p', {}, 'Duration ', h('strong', {}, formatTime(this.view.tick)), ', faction ', h('strong', {}, FACTION_NAMES[this.view.faction])),
+          ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(this.view.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[this.faction]))
+          : h('p', {}, 'Duration ', h('strong', {}, formatTime(this.view.tick)), ', faction ', h('strong', {}, FACTION_NAMES[this.faction])),
         h('div', { class: 'pino' }, ...(watchBtn ? [watchBtn] : []), leaveBtn),
       ));
     inkPlainButtons(el);
