@@ -139,10 +139,14 @@ export function beaches(m: Mind, isle: number, count: number, cost: (p: Vec) => 
   return out;
 }
 
-/** Purkupaikat, joilta pääsee kävellen kohteeseen (saarella voi olla vuoria ja metsää välissä). */
-export function landings(m: Mind, isle: number, count: number, goal: Vec, cost: (p: Vec) => number, also: ((p: Vec) => boolean) | null = null): Vec[] {
+/**
+ * Purkupaikat, joilta pääsee kävellen kohteeseen (saarella voi olla vuoria ja metsää välissä). siege = hyökkäys: jos kohteeseen
+ * ei pääse yhdeltäkään rannalta, kelpaa ranta, jolta pääsee sen lähelle (approach). Muille matkoille ei: pakeneva kuningas, uuden
+ * saaren työläiset ja kotiin tuotavat joukot jäisivät rannalle, jolta ei pääse perille.
+ */
+export function landings(m: Mind, isle: number, count: number, goal: Vec, cost: (p: Vec) => number, also: ((p: Vec) => boolean) | null = null, siege = false): Vec[] {
   const field = fieldFrom(m, 'maihin', goal), found = beaches(m, isle, count, cost, (p) => reaches(field, p) && (!also || also(p)));
-  if (found.length > 0) return found;
+  if (found.length > 0 || !siege) return found;
   const near = approach(m, isle, goal);
   return near ? beaches(m, isle, count, cost, (p) => reaches(near, p) && (!also || also(p))) : found;
 }
@@ -181,6 +185,7 @@ export interface Voyage {
   site: Vec | null;           // uuden päärakennuksen paikka
   back: Vec;                  // minne laivat palaavat purun jälkeen
   at: number; due: number;    // vaiheen alku ja aikaraja
+  sailed: number;             // kuinka kauan menomatka kesti (0 = ei vielä perillä): paluu vie suunnilleen saman
   idle: Map<number, number>;  // laiva → milloin se pysähtyi lasti kyydissä
   touch: Map<number, number>; // laiva → milloin sen ensimmäinen matkustaja nähtiin rannalla
   tries: number;
@@ -194,6 +199,7 @@ export interface Naval {
   failed: Map<number, number>;   // saari → montako valtausta siellä on epäonnistunut (päärakennusta ei syntynyt)
   nextSettle: number; nextRescue: number; watchAt: number; repairAt: number; askedAt: number;
   recalled: Map<number, number>; // pimeässä seisova laiva → milloin se kutsuttiin kotiin (recallShips)
+  homeBy: Map<number, number>;   // päättyneen matkan laiva → mihin mennessä sen pitäisi olla taas kotona (silentShips)
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
   waitFrom: number; waitSeen: number; // milloin valmis hyökkäysaalto alkoi odottaa laivoja ja milloin se viimeksi odotti
@@ -208,7 +214,7 @@ const fleets = new WeakMap<Mind, Naval>();
 export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
-    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(),
+    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(), homeBy: new Map(),
     nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {} },
   };
@@ -301,10 +307,14 @@ export function shipsWanted(m: Mind): number {
  * täyden ruoan maihinnousu lähti kahdella laivalla, vaikka kotona oli yli 80 sotilasta (docs/VAIHE6.md, Saariston maihinnousut 2).
  */
 function silentShips(m: Mind, nav: Naval): number {
-  const due = new Map<number, number>();
+  const due = new Map<number, number>(), all = ships(m);
+  // Matkansa päättäneet laivat ovat paluumatkalla pimeässä: ilman paluuaikaa jokainen onnistunutkin maihinnousu näytti hetken
+  // menettäneen laivansa, telakka teki korvaajan, ja laivoja kertyi tason rajan (Skill.ships) yli.
+  for (const [id, by] of nav.homeBy) { const u = all.find((s) => s.id === id); if (!u || u.live) nav.homeBy.delete(id); else due.set(id, by); }
   for (const v of nav.voyages) for (const id of v.ships) due.set(id, v.tries === 0 ? v.due : 0);
-  return ships(m).filter((u) => !u.live && m.tick - u.seenAt > MINUTE && m.tick > (due.get(u.id) ?? 0)).length;
+  return all.filter((u) => !u.live && m.tick - u.seenAt > MINUTE && m.tick > (due.get(u.id) ?? 0)).length;
 }
+const RETURN_SLACK = 1.3; // paluumatkan vara menomatkan kestoon nähden
 
 /**
  * Ruoka on täynnä tai armeija on suuri, ja kultaa kertyy (tavallinen ja vaikea): laivat rajoittavat, joten maihinnousuun lähtee
@@ -400,7 +410,7 @@ export function embark(
   const v: Voyage = {
     kind, phase: 'board', ships: loaded.map((s) => s.id), riders: used.map((u) => u.id), seat, plan, fliers: fliers.map((u) => u.id), pickup, drop, failed: [],
     mini: kind === 'invade' ? used.find((u) => u.kind === 'minicommander')?.id ?? 0 : 0,
-    isle: to.isle, goal: to.goal, site: to.site ?? null, back, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
+    isle: to.isle, goal: to.goal, site: to.site ?? null, back, sailed: 0, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
   };
   hold(m, v.riders.concat(v.fliers));
   nav.voyages.push(v);
@@ -416,6 +426,8 @@ function boardShip(m: Mind, us: readonly OwnView[], ship: number, then: string):
 }
 
 function finishVoyage(m: Mind, nav: Naval, v: Voyage): void {
+  // Laivat palaavat nyt telakalle pimeässä samaa reittiä: siihen asti niitä ei lasketa kadonneiksi (silentShips).
+  if (v.sailed > 0) for (const id of v.ships) nav.homeBy.set(id, m.tick + Math.round(v.sailed * RETURN_SLACK) + 30 * SECOND);
   release(m, v.riders.concat(v.fliers));
   nav.voyages = nav.voyages.filter((o) => o !== v);
 }
@@ -590,7 +602,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     v.tries++;
     if (m.tick > v.due) v.due = m.tick + 120 * SECOND;
     const next = v.tries <= 3 && v.kind !== 'evacuate' && v.kind !== 'rescue'
-      ? landings(m, v.isle, 1, v.site ? { x: v.site.x + 1.5, y: v.site.y + 1.5 } : v.goal, (p) => gap(p, v.goal) + gap(p, s) * 0.5, (p) => v.failed.every((f) => gap(f, p) > 6))[0]
+      ? landings(m, v.isle, 1, v.site ? { x: v.site.x + 1.5, y: v.site.y + 1.5 } : v.goal, (p) => gap(p, v.goal) + gap(p, s) * 0.5, (p) => v.failed.every((f) => gap(f, p) > 6), v.kind === 'invade')[0]
       : undefined;
     if (next) { v.drop[i] = next; unload(m, sid, [next], v.back); return; }
     // Kohteeseen ei päästä: joukot tuodaan takaisin lastauspaikalle.
@@ -600,7 +612,7 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     unload(m, sid, [v.drop[i]], null);
   });
   if (busy > 0) return;
-  v.phase = 'ashore'; v.at = m.tick; v.tries = 0;
+  v.phase = 'ashore'; v.sailed = m.tick - v.at; v.at = m.tick; v.tries = 0;
 }
 
 /** Paikka, jossa kartta oli väärässä: vaikea lähettää scoutin katsomaan (scouting.ts). */
@@ -797,10 +809,10 @@ const GROUP = 14; // näin lähellä ensimmäistä laivaa muut purkavat
 export function landingBeaches(m: Mind, isle: number, goal: Vec, count: number, from: Vec): Vec[] {
   const yards = [...m.foeBuildings.values()].filter((b) => b.kind === 'shipyard').map(centreOf);
   const risk = (p: Vec): number => towersNear(m, p, 10).length * 30 + foePower(m, foesNear(m, p, 9, 2 * MINUTE)) / 15 + (yards.some((c) => gap(c, p) < 12) ? 25 : 0);
-  const first = landings(m, isle, 1, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08)[0];
+  const first = landings(m, isle, 1, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08, null, true)[0];
   if (!first || count <= 1) return first ? [first] : [];
   const field = fieldFrom(m, 'purku', first);
-  return landings(m, isle, count, goal, (p) => (gap(p, first) > GROUP ? Infinity : gap(p, first) + risk(p) * 0.3), (p) => distanceTo(field, p) < GROUP * 1.6);
+  return landings(m, isle, count, goal, (p) => (gap(p, first) > GROUP ? Infinity : gap(p, first) + risk(p) * 0.3), (p) => distanceTo(field, p) < GROUP * 1.6, true);
 }
 
 /**
