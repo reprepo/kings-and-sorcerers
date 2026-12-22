@@ -261,6 +261,61 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Keskiosa vierittyy, jos tila loppuu: otsikko ja alimpana olevat toiminnot näkyvät aina. Sivuvara on piirrettyjen laatikoiden ylitykselle. */
 .vieritys { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; display: flex; flex-direction: column; gap: inherit; margin: 0 -14px; padding: 2px 14px; }
 .vieritys > * { flex: none; }
+.tiedot, .toimet { display: flex; flex-direction: column; gap: inherit; }
+.tiedot > *, .toimet > * { flex: none; }
+.toimet:not(:has(> :not([hidden]))) { display: none; }
+/* Paneeli, joka ei mahdu yhtenä palstana (panel-fit.ts). Kaksi palstaa: tiedot ja käskyt | rakentaminen, loitsut ja käytöstila.
+   Kolme palstaa: tiedot | rakentaminen ja loitsut | käytöstila ja käskyt. Pelkillä sotilailla rakentamisen palstaa ei ole.
+   Joustava rivi 1fr ottaa palstojen korkeuserot. Ryhmäpalkki väistää paneelin ja lokin väliin. */
+.hud { --palsta: 344px; }
+.kulma.leveys-2 { width: calc(2 * var(--palsta) + 54px); }
+.kulma.leveys-3 { width: 990px; }
+.kulma:is(.leveys-2, .leveys-3) > .paneeli { overflow: hidden auto; }
+.kulma:is(.leveys-2, .leveys-3) > .paneeli > .vieritys:has(> .tiedot) { display: contents; }
+.kulma:is(.leveys-2, .leveys-3) > .paneeli:has(> .vieritys > .tiedot) {
+  display: grid; align-items: start; gap: 6px 22px;
+  grid-template-columns: var(--palsta) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr auto;
+}
+.kulma:is(.leveys-2, .leveys-3) > .paneeli > header { grid-column: 1 / -1; align-items: center; }
+.kulma:is(.leveys-2, .leveys-3) .tiedot { grid-area: 2 / 1; }
+.kulma:is(.leveys-2, .leveys-3) .toimet { grid-area: 2 / 2 / 4 / 3; }
+.kulma:is(.leveys-2, .leveys-3) .taistelu { grid-area: 4 / 2; }
+.kulma:is(.leveys-2, .leveys-3) > .paneeli > .kaskyt { grid-area: 3 / 1 / 5 / 2; margin: 0; }
+.kulma.leveys-3 > .paneeli:has(> .vieritys > .tiedot) { grid-template-columns: var(--palsta) minmax(0, 1fr) minmax(0, 1fr); }
+.kulma.leveys-3 .tiedot, .kulma.leveys-3 .toimet { grid-row: 2 / 5; }
+.kulma.leveys-3 .taistelu { grid-area: 2 / 3; }
+.kulma.leveys-3 > .paneeli > .kaskyt { grid-area: 3 / 3 / 5 / 4; }
+/* Ei rakentamista eikä loitsuja */
+.kulma.leveys-2 .vieritys:not(:has(> .toimet > :not([hidden]))) > .taistelu { grid-area: 3 / 1; }
+.kulma.leveys-2 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 2 / 2 / 5 / 3; }
+.kulma.leveys-3 > .paneeli:has(> .vieritys > .toimet):not(:has(> .vieritys > .toimet > :not([hidden]))) { grid-template-columns: minmax(0, 1fr) var(--palsta); }
+.kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) > .taistelu { grid-area: 2 / 2; }
+.kulma.leveys-3 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 3 / 2 / 5 / 3; }
+.kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) .lajit.tiivis { grid-template-columns: repeat(3, 1fr); }
+/* Todella monta lajia: käskyt peräkkäin samoille riveille */
+.kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt { flex-flow: row wrap; }
+.kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt > div:not([hidden]) { display: contents; }
+.kulma.leveys-3 .paletti:not(.nimet) { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.kulma.leveys-3 .kaskyt .koti:not(.toisto) { flex-wrap: wrap; gap: 1px 6px; white-space: normal; }
+/* Lähes koko armeija matalassa ikkunassa: yhden lajin omat osat näkyvät, kun lajin valitsee luettelosta */
+.kulma.karsittu :is(.toimet :is(.ylennys, .valittu, .valeasu), .tiedot > .tila, .tiedot > .tilarivi, .kaskyt > .lajin-oma) { display: none !important; }
+.kulma.karsittu > .paneeli { --palsta: 384px; column-gap: 12px; }
+.kulma.karsittu .tiivis :is(.lajirivi, .laji) { min-height: 20px; line-height: 17px; }
+.kulma.karsittu .tiivis .laji { padding: 0 0 3px; border-width: 0; }
+.kulma.karsittu .tiivis .kuva { width: 18px; height: 18px; }
+.kulma.karsittu .loitsu { padding-block: 2px 5px; min-height: 0; }
+.kulma.karsittu .loitsut { row-gap: 3px; }
+.kulma.karsittu .kaskyt { gap: 2px 5px; }
+.kulma.karsittu .kaskyt button { min-height: 32px; }
+.kulma.leveys-3 .lajit.monta .statsit { display: none; }
+.kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt { flex-direction: row; }
+.kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt > div { flex: 1 1 auto; flex-wrap: nowrap; }
+.kulma:is(.leveys-2, .leveys-3) > .rakennus .valittu { min-height: 1.35em; }
+.kulma:is(.leveys-2, .leveys-3) > .rakennus .ylennys { display: flex; align-items: center; gap: 12px; }
+.kulma.leveys-2 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(4, 1fr); }
+.kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(6, 1fr); }
+.hud:has(> .kulma.leveys-2) > .ryhmapalkki { left: calc(2 * var(--palsta) + 78px); right: 364px; width: fit-content; max-width: none; margin-inline: auto; transform: none; flex-wrap: wrap; }
 .pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
 .pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 13px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
 /* Viisi nappia, kun minikomentajia on */
@@ -288,8 +343,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .tiivis .laji { min-width: 0; }
 .tiivis .laji > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tiivis .solut { display: none; }
-.tiivis .laji { font-size: 14px; padding: 1px 0; }
-.tiivis .kunto { min-width: 0; }
+.tiivis .laji { grid-area: 1 / 1; font-size: 14px; padding: 1px 0 3px; text-decoration: none; }
 .solut { display: flex; flex-wrap: wrap; gap: 2px; }
 /* Yksi pylväs joukkoa kohti, täyttö on kunto */
 .solut i { width: 9px; height: 20px; display: flex; align-items: flex-end; }
@@ -308,7 +362,11 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .lajipeite:has(> [hidden]) { display: none; }
 .lajipeite .peiteaika { display: block; min-width: 0; font-size: 12px; line-height: 14px; text-align: center; }
 .lajipeite .palkki { height: 6px; }
-.tiivis .lajikunto { flex-direction: column; align-items: flex-end; gap: 0; } /* kahdessa palstassa aika on prosentin alla */
+.tiivis .lajikunto { display: contents; } /* aika jää nimen viereen, kunto on palkki rivin alareunassa: nimet mahtuvat kokonaan */
+.tiivis .lajipeite { grid-area: 1 / 2; }
+.tiivis .kunto { grid-area: 1 / 1 / 2 / -1; align-self: end; min-width: 0; height: 3px; margin-left: 25px; overflow: hidden; color: transparent; pointer-events: none; border-radius: 2px;
+  background: linear-gradient(to right, #5d8a45 var(--osa, 100%), #3a281a40 0); }
+.tiivis .kunto.heikko { background: linear-gradient(to right, #b5402f var(--osa, 100%), #3a281a40 0); }
 /* Otsikon kuvake ja joukon arvot (panssari, vahinko, kantama, näkö) */
 .paneeli header h2 { display: flex; align-items: center; gap: 6px; }
 .otsikko-kuva { display: flex; }
@@ -1053,6 +1111,7 @@ input::placeholder { color: #75603f; }
 @media (min-width: 1700px) and (min-height: 900px) {
   html, body { font-size: 17px; }
   .kulma { width: 420px; }
+  .hud { --palsta: 392px; }
   .oikea { width: 400px; }
   .loki ol { height: 210px; font-size: 16px; }
   .lajirivi { grid-template-columns: minmax(156px, max-content) 1fr auto; }
@@ -1067,7 +1126,10 @@ input::placeholder { color: #75603f; }
   .paneeli > .kaskyt { padding-top: 6px; }
   .vieritys { padding-top: 0; padding-bottom: 0; }
   .kaskyt button { min-height: 36px; padding: 3px 7px; }
-  .taistelu { gap: 5px; padding-top: 5px; }
+  .kaskyt .koti:not(.toisto) { flex-direction: row; gap: 6px; }
+  .taistelu { gap: 5px; padding-top: 6px; }
+  .taistelu > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* nappi kertoo tilan itse */
+  .kulma { max-height: calc(100vh - var(--pk) - 36px); }
   .tiivis .lajirivi, .tiivis .laji { min-height: 22px; }
   .kulma .taika, .kulma .hallittu { gap: 4px; padding-top: 4px; }
   /* Valikot mahtuvat tiiviimmin */
@@ -1095,7 +1157,9 @@ input::placeholder { color: #75603f; }
   .sivuvalinta.rinnakkain { display: none; }
   .sivut.rinnakkain { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 40px; }
   .sivut.rinnakkain > .sivu { grid-area: auto; visibility: visible; }
-  .modaali-pelaa { max-width: 1800px; }
+  .modaali-pelaa, .kortti.huone { max-width: 1800px; }
+  .huone > .sivut.rinnakkain { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .huone-asetukset { grid-template-columns: 1fr; gap: 6px; }
   .modaali-pelaa .ottelu-ruudukko { grid-template-columns: 1fr; gap: 14px; align-content: start; }
 }
 
@@ -1108,7 +1172,7 @@ input::placeholder { color: #75603f; }
   .alku-kehys { padding: 22px 20px 20px; }
   .tausta-tieto { left: 12px; right: 12px; bottom: 12px; justify-content: center; flex-wrap: wrap; }
   .modaali-kortti { padding: 16px 18px 18px; }
-  .ottelu-ruudukko, .ottelu-sivu { grid-template-columns: 1fr; gap: 12px; }
+  .ottelu-ruudukko, .ottelu-sivu, .huone-asetukset { grid-template-columns: 1fr; gap: 12px; }
   .ottelu-lomake .karttakoko { flex-wrap: wrap; }
   .puolet { grid-template-columns: 1fr; }
 }
@@ -1224,7 +1288,7 @@ input::placeholder { color: #75603f; }
 .verkkonappi { margin-top: 8px; min-height: 38px; border-width: 2px; font-size: 16px; font-weight: 600; }
 .kortti.verkko { width: min(1080px, 100%); }
 .kortti.odotus { min-width: 420px; align-items: flex-start; }
-.puolikkaat { grid-template-columns: 1fr 1fr; }
+
 .verkko label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
 .verkko .takaisin { align-self: flex-start; }
 .nimirivi { display: grid; grid-template-columns: auto 300px; align-items: center; justify-content: start; gap: 12px; }
@@ -1255,6 +1319,11 @@ input.koodi::placeholder { opacity: .45; }
 .paikka.closed { border-style: dotted; background: none; }
 .paikka.closed .kuka { opacity: .62; }
 .paikka.closed .kuka strong { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.kortti.huone { max-width: 1200px; width: 100%; }
+.huone-asetukset { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; align-items: start; }
+.huone-asetukset .koodikentta { grid-template-columns: auto minmax(0, 1fr); }
+.puolen-otsikko { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
+.puolen-otsikko > .lisaa-paikka { font-size: 14px; padding: 3px 12px; }
 .paikat > .lisaa-paikka { align-self: flex-start; font-size: 14px; padding: 3px 12px; margin-bottom: 4px; }
 .kuka { flex: 1 1 110px; min-width: 0; line-height: 1.2; }
 .kuka strong, .kuka small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

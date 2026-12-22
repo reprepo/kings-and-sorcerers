@@ -1,0 +1,35 @@
+// Paneelin leveys: sisältö, joka ei mahdu matalaan ikkunaan yhtenä palstana, levitetään kahteen tai kolmeen palstaan
+// vierittämisen sijaan. Rakennusnapit näkyvät siis aina heti, kun kuningas tai työläinen valitaan.
+
+/** 1 = yksi palsta, 2 ja 3 = palstojen määrä, 4 = kolme palstaa ilman yksittäisten lajien omia osia. */
+export const PANEL_LEVELS = 4;
+
+export class PanelFit {
+  private key = '';
+  private content = '';
+  private level = 1;
+  /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .leveys-3, .karsittu). */
+  constructor(private corner: HTMLElement) {}
+
+  /** Mitataan vain, kun valinta, ikkuna tai sisältö muuttuu. Saman valinnan aikana paneeli vain levenee, jottei se
+   *  vaihda leveyttään kesken pelin. selection = mitä paneeli näyttää, box = näkyvä paneeli. */
+  update(box: HTMLElement | null, selection: string): void {
+    if (!box || !box.isConnected) return;
+    const key = `${selection}|${innerWidth}x${innerHeight}`;
+    const content = `${box.querySelectorAll('[hidden]').length}|${box.querySelectorAll('*').length}|${box.textContent?.length ?? 0}`;
+    if (key === this.key && content === this.content) return;
+    let level = key === this.key ? this.level : 1;
+    this.key = key; this.content = content;
+    this.set(level);
+    while (level < PANEL_LEVELS && this.overflows(box)) this.set(++level);
+    this.level = level;
+  }
+  private set(level: number): void {
+    this.corner.classList.toggle('leveys-2', level === 2);
+    this.corner.classList.toggle('leveys-3', level >= 3);
+    this.corner.classList.toggle('karsittu', level === 4);
+  }
+  private overflows(box: HTMLElement): boolean {
+    return [box, ...box.querySelectorAll<HTMLElement>(':scope > .vieritys')].some((e) => e.scrollHeight > e.clientHeight + 1);
+  }
+}
