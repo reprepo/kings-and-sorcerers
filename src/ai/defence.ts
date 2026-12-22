@@ -1,8 +1,8 @@
 // Puolustus: uhat kotona, kotijoukkojen käyttö ja kuninkaan turva.
 import { BUILDINGS } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
-import { MINUTE, SECOND, centreOf, clampPoint, fieldLimit, gap, least, middle, sum, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, minute, order, powerOf, ready, type Foe, type Mind } from './mind';
+import { MINUTE, SECOND, centreOf, clampPoint, explore, fieldLimit, gap, least, middle, pointOf, sum, tileAt, toward } from './geo';
+import { fieldFrom, foeBase, foeKing, foePower, foesNear, minute, order, powerOf, ready, thawWarning, type Foe, type Mind } from './mind';
 import { sameIsle } from './naval';
 import { AA_TOWER, airValueOf, flies, hitsAir, hitsGround, isArmed, isTower, towerValue, valueOf } from './stats';
 
@@ -97,6 +97,27 @@ export function guardKing(m: Mind, d: Defence, threat: Threat, brave: boolean): 
   if (gap(enemy, k) > 8 && mine > theirs * 0.6) return;
   if (cornered(m, k, close) && health > 0.15) { if (k.state !== 'fighting') order(m, [k], 'attack', [enemy]); return; }
   order(m, [k], 'move', [refuge(m, k, close, mine < theirs * 0.5)]);
+}
+
+const SHORE = 2; // näin lähellä jäätä kuningas ei ole sulamisvaroituksen aikana: reitin mutka veisi sen takaisin jäälle
+/**
+ * Jää sulaa parinkymmenen sekunnin päästä (oman näkymän varoitus), ja jäällä seisova kuningas hukkuisi: ottelu päättyisi siihen.
+ * Näin kävi vaikean ja tavallisen Saaristossa aina 22,8 minuutin kohdalla, saari0:ssa molemmille yhtä aikaa (docs/VAIHE6.md).
+ * Kuningas kävelee lähimpään kuivaan paikkaan. Kutsutaan taisteluajatuksen lopussa, jotta tämä käsky jää voimaan.
+ */
+export function offIce(m: Mind): void {
+  const k = m.king, N = m.mapSize;
+  if (!k || k.aboard || !thawWarning(m)) return;
+  const icy = (t: number, r: number): boolean => {
+    const x = t % N, y = (t - x) / N;
+    for (let b = Math.max(0, y - r); b <= Math.min(N - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(N - 1, x + r); a++) if (m.land[b * N + a] === T.ICE) return true;
+    return false;
+  };
+  if (!icy(tileAt(k, N), SHORE)) return;
+  const f = explore(m.land, k, null); // kävelykartta (m.walk) pitää Saariston jäätä vetenä
+  let best = -1;
+  for (let t = 0; t < f.cost.length; t++) if (f.cost[t]! < fieldLimit && (best < 0 || f.cost[t]! < f.cost[best]!) && m.land[t] !== T.BRIDGE && !icy(t, SHORE)) best = t;
+  if (best >= 0) order(m, [k], 'move', [pointOf(best, N)]);
 }
 
 /** Pakeneminen ei auta, kun nopeampia on jo iholla ja niitä on vähän. */
