@@ -51,6 +51,7 @@ export function seaPermissions(step: number, faction: Faction): TutorialPermissi
   if (from('transport')) p.push('transportShip');
   if (from('convoy')) p.push('fighterShip');
   if (from('special_ship')) {
+    p.push('scoutShip');
     b.push('knowledgeTower');
     if (faction === 'brute') p.push('explosives', 'fireShip'); else p.push('diving', 'submarine');
   }
@@ -61,7 +62,7 @@ export function seaPermissions(step: number, faction: Faction): TutorialPermissi
     if (faction === 'noble') p.push('explosives'); // Brute on kehittänyt ne jo tulilaivaa varten
     p.push(faction === 'brute' ? 'flyingWagon' : 'griffinRider');
   }
-  if (from('island_capture')) p.push('airTransport');
+  if (from('island_capture')) p.push('airTransport', 'scoutPlane');
   if (from('bombardment')) p.push('heavyShips', 'battleship', 'flagship', 'minelayer', 'castle');
   if (from('final_battle')) b.push('futuristicTech');
   return makePermissions(b, p, s, ALL_COMMANDS);
