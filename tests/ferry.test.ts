@@ -346,6 +346,43 @@ describe('autolautta', () => {
     a.until(() => us.every((u) => u.x > 27), 30 * TPS); // jatkavat käskyä kuten ilman lauttaa: rantaan
   }, 120_000);
 
+  it('lautta saapuu vasta matkustajien luovuttua: se palaa lähtöpaikkaansa, reitti näkyy ja pelaaja kuulee siitä kerran', () => {
+    const a = setup();
+    const start = { x: 33.5, y: 10.5 }, ship = a.put(0, 'transportShip', start.x, start.y), us = squad(a, 2);
+    a.run(2);
+    expect(a.own(ship)?.live).toBe(true);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    const by = us[0].current!.ferryBy!;
+    ship.stunUntil = by + 5 * TPS; // lautta myöhästyy määräajasta
+    a.until(() => us.every((u) => u.current?.kind !== 'board'), Math.max(0, by - a.w.tick) + 2 * TPS);
+    expect(said(a, 'ferryLate')).toBe(true);
+    expect(said(a, 'ferryEmpty')).toBe(false);
+    a.until(() => said(a, 'ferryEmpty'), 60 * TPS);
+    expect(ship.current?.kind).toBe('move');
+    expect(ship.current?.dest).toEqual(start);
+    a.run(1);
+    const mine = a.view().routes.find((r) => r.unitIds.includes(ship.id));
+    expect(mine?.stops.at(-1)?.at).toEqual(start);
+    a.until(() => gap(ship, start) < 1.5 && ship.current === null, 60 * TPS);
+    a.run(10 * TPS);
+    expect(a.b.log.filter((l) => l.msg?.k === 'ferryEmpty').length).toBe(1);
+    expect(us.every((u) => u.aboard === 0)).toBe(true);
+    expect(formatLogMsg({ k: 'ferryEmpty' }, 'fi')).toContain('kyytiläiset olivat jo lähteneet');
+  }, 120_000);
+
+  it('pelaajan uusi käsky korvaa lautan paluun lähtöpaikkaan', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 10.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    const by = us[0].current!.ferryBy!;
+    ship.stunUntil = by + 5 * TPS;
+    a.until(() => said(a, 'ferryEmpty'), Math.max(0, by - a.w.tick) + 60 * TPS);
+    const there = { x: 33.5, y: 50.5 };
+    a.command({ unitIds: [ship.id], points: [there] });
+    expect(ship.current?.dest).toEqual(there);
+    expect(ship.queue).toEqual([]);
+  }, 120_000);
+
   it('vain yksi viestinviejä, kun sekä lautta että joukot ovat kaukana: lautta ei lähde turhaan, ja joukot jatkavat ilman sitä', () => {
     const a = setup();
     a.put(0, 'messenger', 25.5, 16.5);

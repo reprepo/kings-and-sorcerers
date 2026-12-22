@@ -519,7 +519,10 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';
-  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id) };
+  // Paluu lähtöpaikkaan, jos kukaan ei tule kyytiin (ferry.ts, ferryHold). Saman käskyn vaihe: lautan uusi käsky korvaa sen.
+  const back = dist(carrier, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [vec(carrier)] }, [carrier], map, lift.seq).steps[0] : undefined;
+  if (back) back.id = `${lift.seq}.back`;
+  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), ...(back ? { back } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';
 }
 
@@ -1620,6 +1623,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
         : n.kind === 'noShore' ? { k: 'noShore' }
         : n.kind === 'ferryLate' ? { k: 'ferryLate' }
+        : n.kind === 'ferryEmpty' ? { k: 'ferryEmpty' }
         : n.kind === 'repair' ? { k: 'repairLack' }
         : n.kind === 'seaMineMax' ? { k: 'seaMineMax', max: SEA_MINE.max }
         : n.kind === 'seaMineGold' ? { k: 'seaMineGold', gold: SEA_MINE.gold }

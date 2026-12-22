@@ -5,6 +5,7 @@
 //   matkustaja kävelee omalle paikalleen rantaan ja odottaa.
 // - lautan käsky: move noutorantaan + unload (Step.riders) kohderantaan. Purkumatka alkaa, kun kaikki ovat kyydissä eikä
 //   kukaan ole enää tulossa, tai kun viimeisestä noususta (tai saapumisesta) on kulunut FERRY_WAIT. Purun jälkeen lautta jää rantaan.
+//   Jos kukaan ei tullut kyytiin (matkustajat luopuivat tai saivat muun käskyn), lautta palaa lähtöpaikkaansa (ferryEmpty).
 // - lautan uusi käsky perii lautan: matkustajat jatkavat alkuperäistä käskyään kuten ilman lauttaa (kävelevät rantaan), ja
 //   kyydissä jo olevat jäävät kyytiin pelaajan purettaviksi. Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
 // - matkustajien käsky lähtee ennen lautan käskyä. Jos sitä ei voi viedä kenellekään (ei viestinviejää), lauttaa ei kutsuta; jos
@@ -233,7 +234,8 @@ function coming(w: World, p: Unit, c: Unit, seq: number, riderSeq: number): bool
 
 /**
  * Lautta on noutorannassa (nykyinen vaihe on lautan purku). true = vaihe on hoidettu tältä askeleelta: lautta odottaa, tai
- * kukaan ei tullut kyytiin, jolloin purku ohitetaan ja lautta jää paikalleen. false = lähdetään purkamaan.
+ * kukaan ei tullut kyytiin, jolloin purku ohitetaan, omistaja kuulee siitä ja lautta palaa lähtöpaikkaansa (Step.riders.back),
+ * ellei sillä ole jonossa muuta. false = lähdetään purkamaan.
  */
 export function ferryHold(w: World, c: Unit): boolean {
   const s = c.current!, f = s.riders!;
@@ -258,6 +260,10 @@ export function ferryHold(w: World, c: Unit): boolean {
   halt(c);
   c.active = null;
   c.stepDone = true;
+  if (c.thrall === null) {
+    w.news.push({ kind: 'ferryEmpty', owner: c.owner, what: null, at: vec(c), unitId: c.id });
+    if (f.back && c.queue.length === 0) c.queue.unshift(f.back); // pelaajan uusi käsky korvaa paluun kuten minkä tahansa vaiheen
+  }
   return true;
 }
 

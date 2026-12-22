@@ -39,7 +39,8 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
-  riders?: { seq: number; ids: number[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts)
+  riders?: { seq: number; ids: number[]; back?: Step }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
+  //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
 }
@@ -375,7 +376,7 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'holdLost';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'ferryEmpty' | 'holdLost';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis

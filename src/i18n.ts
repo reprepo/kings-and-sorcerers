@@ -531,6 +531,7 @@ export type LogMsg =
   | { k: 'ferryNoShore' } | { k: 'ferryNoMessenger' } | { k: 'ferryComing' } | { k: 'ferryComingAir' }
   | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
   | { k: 'ferryLate' } // autolautta ei tullut ajoissa: joukot jatkavat ilman sitä
+  | { k: 'ferryEmpty' } // autolautta tuli noutorantaan, mutta kukaan ei tullut kyytiin: se palaa lähtöpaikkaansa
   | { k: 'holdLost'; gold: number; wood: number } // kuljetus tuhoutui, ja sen ruumassa olleet työläisten kuormat menetettiin
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
@@ -666,6 +667,8 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? 'Ilmakuljetus hakee joukot.' : 'An air transport will pick the units up.';
     case 'ferryLate':
       return fi ? 'Kuljetusalus ei tullut ajoissa: joukot jatkavat ilman sitä.' : 'The transport did not arrive in time: the units carry on without it.';
+    case 'ferryEmpty':
+      return fi ? 'Lautta saapui, mutta kyytiläiset olivat jo lähteneet; se palaa lähtöpaikkaansa.' : 'The transport arrived, but its passengers had already left; it is returning to where it started.';
     case 'holdLost':
       return fi ? `Kuljetus tuhoutui, ja ruuman kuormat menetettiin: ${holdText(m, 'fi')}.` : `A transport was lost with its hold: ${holdText(m, 'en')}.`;
     case 'kingOnlyMain':
