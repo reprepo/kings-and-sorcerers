@@ -96,7 +96,7 @@ const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 const lit = (light: LightField, p: Vec): number => clamp(light.at(p.x, p.y) / 0.45 + 0.35);
 
 /** Liittolaisen rakennus kummittelee: väreissä vaalennettu kuva, ja koko kuva on läpikuultava. */
-const ALLY_ALPHA = 0.7;
+const ALLY_ALPHA = 0.82;
 
 function dress(s: Sprite, art: Art, name: ArtName, width?: number, winter = false, pale = false): void {
   const p = pale ? art.pale(name, winter) : winter ? art.winter(name) : art.get(name);

@@ -42,7 +42,7 @@ const isSling = (kind: UnitKind, faction: Faction): boolean => kind === 'catapul
 const topOf = (kind: UnitKind, faction: Faction, rowing = false): number => (rowing ? ROW_TOP : isSling(kind, faction) ? 2.55 : TOP[kind]);
 /** Näkymättömän oman joukon peittävyys, reunuksen väri ja vahvuus. */
 const CLOAK = { body: 0.4, tint: 0x9fe0ff, edge: 1 } as const;
-const ALLY = { alpha: 0.7 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
+const ALLY = { alpha: 0.82 } as const; // liittolaisen kummitteleva vartalo; kuva vaalennetaan atlaksessa (Art.pale)
 const DARK = 0x35175c; // hallinnan violetti
 /** Näkymättömyyden aika: palkki kunnon alla, sama sininen kuin paneelissa (--vesi-sininen), ja sekunnit palkkien päällä, jos ne ovat luettavan kokoisia. */
 const CLOAK_TIME = { fill: 0x4f80b4, step: 0.21, text: 0.46, minPx: 9 } as const;

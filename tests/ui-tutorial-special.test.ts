@@ -119,11 +119,12 @@ describe('erikoisjoukkojen näppäimet noudattavat vaiheen lupia', () => {
   /** Ottelun käskyosa ilman piirtoa: vain ne kentät, joita näppäimet käyttävät. */
   async function bench(units: OwnView[], permissions: TutorialPermissions): Promise<Bench> {
     const { Match } = await import('../src/ui/match');
+    const { LineOrders } = await import('../src/ui/line-orders');
     const sent: CommandSpec[] = [], said: string[] = [];
     const none = (): void => { /* ei käytössä */ };
     const m = Object.assign(Object.create(Match.prototype) as object, {
       view: { own: units, buildings: [], spectating: false, climate: undefined, mapKind: 'classic' }, selected: new Set(units.map((u) => u.id)), chosen: [], collected: [], requested: new Map(), wallCrew: new Set(),
-      ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {},
+      ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {}, lineOrders: new LineOrders(),
       tutorialState: { permissions }, tutorial: null,
       game: { command: (s: CommandSpec) => sent.push(s) }, audio: { play: none }, hud: { say: (t: string) => said.push(t) }, refresh: none, reload: none,
     }) as unknown as { handleKey(k: string, shift: boolean): boolean; picking: { type: string; spell?: SpellKind } | null; aimMode: string | null };
