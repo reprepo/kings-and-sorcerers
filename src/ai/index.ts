@@ -135,5 +135,5 @@ function fight({ m, defence, war, air, naval, recruits }: Brain): void {
   runGriffins(m, recruits.griffins);
   runMages(m, recruits.mages, war);
   runMinelayer(m, recruits.minelayer);
-  offIce(m);
+  offIce(m, flying || sailing);
 }
