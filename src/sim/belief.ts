@@ -1260,7 +1260,7 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.lengt
 /** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona, sukellusvene vain oman telakan luona. */
 function collectSketches(w: World, b: Belief): void {
   for (const u of w.units) {
-    if (!mine(b, u) || !u.sketch) continue;
+    if (!u.sketch || !mine(b, u)) continue;
     if (!(u.kind === 'submarine' ? atYard(w, u) : atMain(w, u))) { b.away.add(u.id); continue; }
     if (u.thrall) continue;
     const back = b.away.has(u.id);
