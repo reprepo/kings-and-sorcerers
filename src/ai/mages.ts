@@ -136,7 +136,7 @@ function weather(m: Mind, g: Mages, u: OwnView, full: boolean): boolean {
   return false;
 }
 
-// ---- Jääsilta joen yli (vaikea, Classic) ----
+// ---- Jääsilta joen yli (vaikea, Manner) ----
 
 const SPAN = 4;            // leveämpää vettä ei ylitetä: silta on 5 ruutua pitkä
 const WORTH_IT = 25;       // näin monta ruutua matkan pitää lyhentyä

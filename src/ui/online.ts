@@ -56,7 +56,7 @@ export const speedName = (v: number): string => speedLabel(v);
 /** 5–6 pelaajaa vaatii suuren kartan: FFA:ssa varatut paikat, joukkueissa kaikki sulkemattomat (ne täytetään ennen alkua). */
 export const isLargeMapRequired = (r: RoomView): boolean =>
   (r.mode === 'ffa' ? r.seats.filter((s) => s.kind === 'human' || s.kind === 'ai').length : r.mode === 'teams' ? r.seats.filter((s) => s.kind !== 'closed').length : 0) >= 5;
-/** Huoneen karttatyyppi. Vanha palvelin ei lähetä sitä, jolloin kartta on klassinen. */
+/** Huoneen karttatyyppi. Vanha palvelin ei lähetä sitä, jolloin kartta on Manner. */
 export const mapKindOf = (r: RoomView): MapKind => r.mapKind ?? 'classic';
 export const isMapSizeAllowed = (r: RoomView, k: MapSizeKey): boolean =>
   (!isLargeMapRequired(r) || MAP_SIZES[k] >= LARGE_SPAWN_MIN) && mapKindFits(mapKindOf(r), MAP_SIZES[k]);

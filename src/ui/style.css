@@ -1342,7 +1342,7 @@ input.koodi::placeholder { opacity: .45; }
 .huone .karttakoko { flex-wrap: wrap; }
 .huone .karttakoko > button { flex: 1 1 auto; white-space: nowrap; }
 .huone .karttakoko > button:disabled { opacity: .42; cursor: not-allowed; }
-/* Karttatyyppi (Klassinen / Saaristo): estetty koko tai vastustaja näyttää syyn vihjeenä. */
+/* Karttatyyppi (Manner / Saaristo): estetty koko tai vastustaja näyttää syyn vihjeenä. */
 .karttatyyppi > button, .tutoriaalivalinta > button { flex: 1 1 0; white-space: nowrap; }
 .ottelu-lomake .karttakoko > button:disabled, .ottelu-lomake .ryhma > button:disabled { opacity: .42; cursor: not-allowed; }
 .karttatyyppi-huomio:empty { display: none; }

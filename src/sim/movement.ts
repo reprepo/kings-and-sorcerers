@@ -218,7 +218,7 @@ export const roughFor = (w: World, u: Unit, way: Way = wayOf(u)): Uint8Array | n
 const knownBlocked = (u: Unit, t: number): boolean => !openTo(wayOf(u), u.nav[t]);
 /**
  * Saariston saaret ja merialueet reitinhakuun: mahdoton matka toiselle saarelle tai merelle hylätään heti (path.ts, sameRegionGoal).
- * Classicissa jää ja sillat yhdistävät alueita, joten ei käytetä. Maa ja vesi eivät muutu, joten kartta voi olla tästä väärässä
+ * Mantereella jää ja sillat yhdistävät alueita, joten ei käytetä. Maa ja vesi eivät muutu, joten kartta voi olla tästä väärässä
  * vain väärennöksen takia: jos pelaajan piirrosta on väärennetty, hylkäys jätetään pois, jotta väärennetty salmi tai saari
  * johtaa joukot harhaan kuten ennenkin (haku tehdään silloin kokonaan pelaajan kartalla).
  */

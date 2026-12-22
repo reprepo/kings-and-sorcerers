@@ -21,7 +21,7 @@ type HelpRow = readonly [what: string, how: string, only?: MapKind];
 const forMap = (rows: readonly HelpRow[], map: MapKind): readonly [string, string][] =>
   rows.filter(([, , only]) => only === undefined || only === map).map(([what, how]) => [what, how]);
 
-/** Pelin ohje karttatyypin mukaan: Classicissa ei puhuta laivoista eikä saarista, Saaristossa on meri- ja ilmasodan osat. */
+/** Pelin ohje karttatyypin mukaan: Mantereella ei puhuta laivoista eikä saarista, Saaristossa on meri- ja ilmasodan osat. */
 export function helpSteps(map: MapKind = 'classic'): readonly [what: string, how: string][] {
   return forMap(allSteps(), map);
 }
@@ -192,7 +192,7 @@ let helpChoice: MapKind | null = null;
 export const helpMapChoice = (fallback: MapKind): MapKind => helpChoice ?? fallback;
 export const rememberHelpMap = (map: MapKind | null): void => { helpChoice = map; };
 
-/** Alkuvalikon ohje: Classic / Saaristo -valitsin ja valitun karttatyypin ohjeet. */
+/** Alkuvalikon ohje: Manner / Saaristo -valitsin ja valitun karttatyypin ohjeet. */
 export class HelpBrowser {
   readonly el: HTMLElement;
   private pages = new Pages(tr('Instructions', 'Ohjeet'), 'ohjesivut');
@@ -244,7 +244,7 @@ export class FactionPicker {
   set(f: Faction): void { for (const [k, b] of this.cards) setAttr(b, 'aria-pressed', String(k === f)); }
 }
 
-/** Karttatyypin valinta (Klassinen / Saaristo). */
+/** Karttatyypin valinta (Manner / Saaristo). */
 class MapKindPicker {
   readonly el: HTMLElement;
   private buttons = new Map<MapKind, HTMLButtonElement>();
@@ -780,7 +780,7 @@ export class StartMenu {
       playForm,
     );
 
-    // 2) Näin pelaat -modaali: Classic / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
+    // 2) Näin pelaat -modaali: Manner / Saaristo -valitsin, oletuksena ottelun asetusten karttatyyppi
     this.help = new HelpBrowser(this.help?.current ?? settings.mapKind, introText());
     this.helpCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const helpModal = h('div', {

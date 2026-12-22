@@ -9,7 +9,7 @@ import { SPEED, foodOf, isTower, towerValue } from './stats';
 
 type Phase = 'home' | 'march' | 'siege' | 'back';
 /**
- * Saaristo: matkat meren yli hoitaa laivasto (naval.ts). Classicissa War.sea puuttuu, eikä mikään alla muutu.
+ * Saaristo: matkat meren yli hoitaa laivasto (naval.ts). Mantereella War.sea puuttuu, eikä mikään alla muutu.
  * parted = pisteet ovat eri saarilla, tai jälkimmäisen saari ei ole tiedossa. cross = laivasto vie joukot kohteen saarelle:
  * 'took' = laivasto otti joukot (sota ei enää käske niitä), 'wait' = odotetaan laivoja, 'no' = sota jatkaa maitse.
  * strand = joukot ovat vieraalla saarella ja palaavat kotiin laivalla (true = laivasto otti ne).
@@ -42,7 +42,7 @@ const SPREAD = 9;
 
 export const forceOf = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => w.force.has(u.id));
 export const homeTroops = (m: Mind, w: War): OwnView[] => m.soldiers.filter((u) => !w.force.has(u.id) && u.live && u.state !== 'blocked' && gap(u, m.home) < 32 && onHome(m, w, u));
-/** Saaristossa kotijoukot ovat kotisaarella. Classicissa aina tosi. */
+/** Saaristossa kotijoukot ovat kotisaarella. Mantereella aina tosi. */
 const onHome = (m: Mind, w: War, u: Vec): boolean => !w.sea || !w.sea.parted(m, u, m.home);
 
 export function runWar(m: Mind, w: War, threatened: number): void {

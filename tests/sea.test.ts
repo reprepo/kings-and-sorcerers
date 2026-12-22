@@ -58,7 +58,7 @@ describe('telakka', () => {
     expect(missingFor(a.w, 0, 'shipyard')).toBeNull();
   });
 
-  it('rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten; Classic hylkää telakan', () => {
+  it('rakennetaan rantaan niin, että yksi sivu on kokonaan merta vasten; Manner hylkää telakan', () => {
     const a = isles();
     expect(canPlace(a.b, 'shipyard', { x: 42, y: 30 })).toBe('ok');   // itäsivu x = 45 on merta
     expect(canPlace(a.b, 'shipyard', { x: 57, y: 30 })).toBe('ok');   // länsisivu x = 56 on merta

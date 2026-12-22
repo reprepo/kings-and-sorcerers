@@ -1,4 +1,4 @@
-// Saaret tekoälyn omasta kartasta (SAARISTO_JA_ILMASOTA.md, luku 8). Vain Saaristossa: Classicissa Mind.isles on null.
+// Saaret tekoälyn omasta kartasta (SAARISTO_JA_ILMASOTA.md, luku 8). Vain Saaristossa: Mantereella Mind.isles on null.
 //
 // Tekoäly ei tiedä, mitä piirtämättömissä ruuduissa on. Saaristossa suurin osa kartasta on merta, joten tuntematon ruutu
 // lasketaan vedeksi, ellei se ole aivan tunnetun maan vieressä (enintään REACH ruutua). Saarten välissä on aina vähintään

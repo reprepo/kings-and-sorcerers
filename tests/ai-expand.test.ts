@@ -1,5 +1,5 @@
 // Tekoälyn laajentuminen: uudet päärakennukset arvokkaiden ja turvallisten kaivosten luo, laajennusten tornit ja puolustus,
-// sekä oikeat ottelut, joissa jokainen taso laajentuu Classicissa ja Saaristossa.
+// sekä oikeat ottelut, joissa jokainen taso laajentuu Mantereella ja Saaristossa.
 import { describe, expect, it } from 'vitest';
 import { createEconomy, expansionSite, runEconomy } from '../src/ai/economy';
 import { createAi, type Level } from '../src/ai/index';
@@ -21,7 +21,7 @@ function mine(v: GameView, x: number, y: number, gold = MINE_GOLD, size = 2): { 
 }
 
 /**
- * Classic-näyttämö: koti vasemmassa yläkulmassa (fortress 14..16), vihollisen päärakennus oikeassa alakulmassa,
+ * Manner-näyttämö: koti vasemmassa yläkulmassa (fortress 14..16), vihollisen päärakennus oikeassa alakulmassa,
  * kotikaivos vieressä. Työläisiä kotona ja sotilaita rallipaikalla.
  */
 function classic(minutes: number, more: (v: GameView) => void = () => {}): Stage {
@@ -120,7 +120,7 @@ describe('laajentuminen otteluissa', () => {
   // Luvut ovat mittauksesta (docs/VAIHE6.md, Laajentuminen): ennen muutosta vaikealla oli tässä ottelussa 14. minuutilla
   // 3 päärakennusta ja tavallisilla 2 ja 1.
   // Siemen mitta0 vaihtui mitta6:een 19.12. tasapainotuksessa; laajennusten keskiarvo kahdeksalla siemenellä ei laskenut.
-  it('Classic: vaikea tekee kolme laajennusta 14 minuutissa, ja tavallisetkin laajentuvat ennen 13. minuuttia', () => {
+  it('Manner: vaikea tekee kolme laajennusta 14 minuutissa, ja tavallisetkin laajentuvat ennen 13. minuuttia', () => {
     expect(play('mitta6', ['hard', 'normal'], 14, 'brute')[0]).toBeGreaterThanOrEqual(4);
     // mitta3: tallin jälkeen 2 ja 3, keskiarvo ennallaan (docs/VAIHE6.md, Talli). mitta0 vaihtui mitta6:een 21.12., kun pimeän kaivoksen
     // omat työläiset alkoivat näkyä: kahdeksan siemenen keskiarvo tavallisilla 2,44 -> 2,31 ja vaikealla 3,38 -> 3,75.
@@ -130,7 +130,7 @@ describe('laajentuminen otteluissa', () => {
   }, 600_000);
 
   // Helppo laajentuu maltillisemmin, mutta aiemmin kuin ennen (ennen 10,6 ja 11,3 minuuttia, nyt 8,9 ja 9,8).
-  it('Classic: helpot tekoälyt laajentuvat kumpikin ennen 11. minuuttia', () => {
+  it('Manner: helpot tekoälyt laajentuvat kumpikin ennen 11. minuuttia', () => {
     const easy = play('mitta2', ['easy', 'easy'], 11, 'noble');
     expect(easy[0]).toBeGreaterThanOrEqual(2);
     expect(easy[1]).toBeGreaterThanOrEqual(2);

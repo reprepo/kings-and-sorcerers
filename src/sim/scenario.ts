@@ -43,7 +43,7 @@ export const practice = (
 /** Sillan paikka niin, että near on annetun tukikohdan puolella. */
 const seenFromBase = (base: Vec, s: BridgeSite): BridgeSite => (dist(base, s.near) <= dist(base, s.far) ? s : { ...s, near: s.far, far: s.near });
 
-/** stage = alkuvalikon ensimmäisen klipin lavastus (vain klassinen kartta). */
+/** stage = alkuvalikon ensimmäisen klipin lavastus (vain Manner). */
 export function createScenario(setup: MatchSetup, stage?: Stage): Scenario {
   const mapKind = setup.mapKind ?? 'classic';
   const mapSize = setup.mapSize ?? MAP_SIZE;

@@ -231,7 +231,7 @@ function runFighters(m: Mind, a: Air, war: War): void {
 
 const RAID_WORTH: Partial<Record<BuildingKind, number>> = {
   farm: 5, lumberMill: 6, blacksmith: 4, stable: 4, knowledgeTower: 5, airComplex: 7, manaFountain: 5, workshop: 4, barracks: 4, main: 3, fortress: 2, futuristicTech: 6, scoutTower: 1,
-  shipyard: 6, // Saaristo: telakka meren takana (Classicissa telakoita ei ole)
+  shipyard: 6, // Saaristo: telakka meren takana (Mantereella telakoita ei ole)
 };
 
 /** Paras iskun kohde: arvokas ja heikosti suojattu rakennus, mieluiten työläisten keskellä. */

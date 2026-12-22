@@ -17,7 +17,7 @@ export const leaderFrom = (k: UnitKind | undefined): string =>
     ? (k === 'minicommander' ? 'komentajan' : k === 'flagship' ? 'lippulaivan' : 'kuninkaan')
     : (k === 'minicommander' ? 'commander' : k === 'flagship' ? 'flagship' : 'king');
 
-/** Ottelun karttatyyppi ohjeteksteille: Classicissa ohjeet eivät puhu laivoista. Match asettaa sen ennen paneelien luontia. */
+/** Ottelun karttatyyppi ohjeteksteille: Mantereella ohjeet eivät puhu laivoista. Match asettaa sen ennen paneelien luontia. */
 let helpMap: MapKind = 'classic';
 export const setHelpMap = (map: MapKind | undefined): void => { helpMap = map ?? 'classic'; };
 /** Ollaanko ohjeissa Saariston kartalla: laivoja koskevat lauseet näytetään vain siellä. */

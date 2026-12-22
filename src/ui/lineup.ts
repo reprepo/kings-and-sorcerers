@@ -132,7 +132,7 @@ export class LineupEditor {
 
   private bot(list: List, i: number, b: Bot, color: string | null): HTMLElement {
     const s = this.s, key = `${list}${i}`;
-    // Harjoitusvihollinen näkyy vain, kun se on sallittu (yksi vastustaja klassisella kartalla).
+    // Harjoitusvihollinen näkyy vain, kun se on sallittu (yksi vastustaja Mantereella).
     const levels = OPPONENT_LIST.filter((l) => l !== 'practice' || (list === 'enemies' && practiceAllowed(s)));
     const last = (list === 'enemies' || list === 'rivals') && s[list].length === 1;
     const remove = button('×', () => this.remove(list, i), { cls: 'poista-botti', help: tr('Remove', 'Poista') });

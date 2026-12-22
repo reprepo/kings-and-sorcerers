@@ -53,7 +53,7 @@ export function defend(m: Mind, d: Defence, threat: Threat, home: OwnView[], kin
   const brave = threat.ours + kingPower * 0.7 > threat.power * 0.7 || gap(threat.at, m.home) < 8;
   if (m.tick - d.orderedAt > (m.skill.focus ? 1.2 : 2.5) * SECOND) {
     d.orderedAt = m.tick;
-    // Saaristossa vain samalla saarella olevat: toiselle saarelle ei kävellä (sameIsle on Classicissa aina tosi).
+    // Saaristossa vain samalla saarella olevat: toiselle saarelle ei kävellä (sameIsle on Mantereella aina tosi).
     const free = home.filter((u) => u.live && u.state !== 'fighting' && (!threat.air || hitsAir(u.kind)) && (!m.isles || sameIsle(m, u, threat.at)));
     if (brave) order(m, gap(threat.at, m.home) >= 20 ? enough(m, home, free, threat) : free, 'attack', [threat.at], { returnHome: true });
     else order(m, free.filter((u) => gap(u, stand(m)) > 4), 'move', [stand(m)], { returnHome: false });

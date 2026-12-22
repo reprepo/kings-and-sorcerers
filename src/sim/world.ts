@@ -433,7 +433,7 @@ export interface World {
   readonly mapKind: MapKind;
   /** Saaret ja merialueet oikeasta maastosta ottelun alussa. Maan ja veden raja ei muutu, joten numerointi pysyy oikeana (regions.ts). */
   readonly regions: Regions;
-  /** Saariston saaret siinä järjestyksessä kuin kartta ne loi (archipelago.ts). Classicissa tyhjä. */
+  /** Saariston saaret siinä järjestyksessä kuin kartta ne loi (archipelago.ts). Mantereella tyhjä. */
   readonly islands: readonly IslandSpec[];
   readonly ffa: boolean;
   readonly colored: boolean; // näkyykö pelaajien tunnusvärit: FFA ja yli kahden pelaajan joukkueottelut
@@ -473,7 +473,7 @@ export const devRule = (w: World, rule: 'contact' | 'free' | 'fastBuild' | 'fast
 
 const ID_BLOCK = 1_000_000;
 
-/** Karttatyyppi ja Saariston saaret maailmaa luotaessa. Oletus on Classic ilman saaria. */
+/** Karttatyyppi ja Saariston saaret maailmaa luotaessa. Oletus on Manner ilman saaria. */
 export interface MapInfo { mapKind?: MapKind; islands?: readonly IslandSpec[] }
 
 /** Kuninkaat lisää kutsuja. */
@@ -593,7 +593,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   return u;
 }
 
-/** Soutaako tämä joukko vedessä tällä karttatyypillä: Saariston lähetti ja scout. Classicissa joet ylitetään silloilla. */
+/** Soutaako tämä joukko vedessä tällä karttatyypillä: Saariston lähetti ja scout. Mantereella joet ylitetään silloilla. */
 export const rowsOn = (map: MapKind, kind: UnitKind): boolean => map === 'archipelago' && canRow(kind);
 
 /** Onko yksikkö puolen vihollinen. Hallinnassa olevaa omaa ei epäillä, ennen kuin se on lyönyt. Kolmannelle puolelle se on vihollinen koko ajan. */

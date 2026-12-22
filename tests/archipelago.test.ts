@@ -47,7 +47,7 @@ describe('Saariston asetelma', () => {
     }
   });
 
-  it('näkymä ja paljastus kertovat karttatyypin, Classicissa kenttää ei ole', () => {
+  it('näkymä ja paljastus kertovat karttatyypin, Mantereella kenttää ei ole', () => {
     const m = createMatch(islands('näkymä'));
     expect(m.seat(0).view().mapKind).toBe('archipelago');
     m.resign(1);
@@ -132,7 +132,7 @@ describe('talvi Saaristossa', () => {
     }
   });
 
-  it('Classicissa joet jäätyvät kokonaan kuten ennenkin', () => {
+  it('Mantereella joet jäätyvät kokonaan kuten ennenkin', () => {
     const w = createScenario({ seed: 'joki', mapSize: MAP_SIZES.medium, startSeason: 'winter', players: [seat(0), seat(1)] }).world;
     const N = w.mapSize;
     for (let i = 0; i < N * N; i++) {

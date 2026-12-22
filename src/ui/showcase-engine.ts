@@ -10,7 +10,7 @@ import { isSoldier, randomSeed } from './logic';
 
 export type ShowcaseMode = 'full' | 'ink';
 /** Klipin aihe: any = kamera valitsee kiinnostavimman, muut ovat taustalla haettuja tapahtumia.
- *  raid = hyökkäys vastustajan tukikohtaan (Klassinen), landing = maihinnousu vihollisen saarelle,
+ *  raid = hyökkäys vastustajan tukikohtaan (Manner), landing = maihinnousu vihollisen saarelle,
  *  naval = meritaistelu, capture = uuden päärakennuksen rakentaminen saarelle (Saaristo). */
 export type ClipKind = 'any' | 'raid' | 'landing' | 'naval' | 'capture';
 
@@ -59,7 +59,7 @@ const INITIAL_WARM_SPAN = 20 * TPS; // enintään ~3000 askelta
 const NEXT_WARM_MIN = 130 * TPS;    // 2600 askelta (~2,1 min)
 const NEXT_WARM_SPAN = 190 * TPS;   // 2600..6400 askelta (~2,1..5,3 min)
 
-// Haettavat klipit: tapahtumaa etsitään vasta minimiajan jälkeen ja enintään kattoon asti (mittaukset: klassisen
+// Haettavat klipit: tapahtumaa etsitään vasta minimiajan jälkeen ja enintään kattoon asti (mittaukset: Mantereen
 // hyökkäykset alkavat noin 6–8 min, Saariston valtaukset noin 7–9 min ja maihinnousut noin 11–13 min kohdalla).
 const RAID_MIN = 4 * 60 * TPS;
 const RAID_CAP = 14 * 60 * TPS;
@@ -311,10 +311,10 @@ export function findClip(view: GameView, wanted: readonly ClipKind[]): ClipEvent
 
 // ---- Simuloidun kohtauksen elinkaari ----
 
-/** Klippijono: quick = klassisen kartan pikaklippi, raid = hyökkäys vastustajan tukikohtaan, isles = Saariston tapahtuma. */
+/** Klippijono: quick = Mantereen pikaklippi, raid = hyökkäys vastustajan tukikohtaan, isles = Saariston tapahtuma. */
 export type Lane = 'quick' | 'raid' | 'isles';
 export const LANES: readonly Lane[] = ['isles', 'raid', 'quick'];
-/** Noin puolet klipeistä on Saaristosta. Klassiset jakautuvat pikaklippeihin ja hyökkäyksiin. */
+/** Noin puolet klipeistä on Saaristosta. Mantereen klipit jakautuvat pikaklippeihin ja hyökkäyksiin. */
 const LANE_WEIGHTS: Readonly<Record<Lane, number>> = { isles: 0.5, raid: 0.25, quick: 0.25 };
 
 /** Arpoo halutun jonon painojen mukaan (r väliltä [0, 1)). */

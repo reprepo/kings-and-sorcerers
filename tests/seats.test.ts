@@ -158,7 +158,7 @@ describe('yksinpelin kokoonpano', () => {
     expect(lineupOf(ffa).map((p) => p.team)).toEqual([0, 1, 2]);
   });
 
-  it('korjaus: 5–6 pelaajaa vaihtaa kartan suureksi, harjoitusvihollinen vain yksin klassisella kartalla, rajat pitävät', () => {
+  it('korjaus: 5–6 pelaajaa vaihtaa kartan suureksi, harjoitusvihollinen vain yksin Mantereella, rajat pitävät', () => {
     const five = fixLineup(base({ mapSize: 'medium', enemies: [bot(), bot(), bot(), bot()] }));
     expect(five).toMatchObject({ sizeChanged: true, opponentChanged: false });
     expect(five.settings.mapSize).toBe('large');

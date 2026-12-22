@@ -99,7 +99,7 @@ export const shoreAt = (r: Regions, p: Vec): number => { const t = tileAt(r, p);
 /**
  * Voiko maata pitkin päästä pisteestä toiseen saarten puolesta. false = ei varmasti (eri saarilla).
  * true ei takaa reittiä: vuoret, metsät ja rakennukset voivat silti olla tiellä.
- * Classicissa talven jää yhdistää joen rannat, joten siellä tätä saa käyttää vain, kun jäätä ei ole.
+ * Mantereella talven jää yhdistää joen rannat, joten siellä tätä saa käyttää vain, kun jäätä ei ole.
  * Saaristossa jääreunus ei koskaan yhdistä saaria, joten tulos pätee myös talvella.
  */
 export function sameIsland(r: Regions, a: Vec, b: Vec): boolean {

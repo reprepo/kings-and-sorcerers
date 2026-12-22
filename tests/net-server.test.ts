@@ -235,7 +235,7 @@ describe('ottelu verkon yli', () => {
     expect(a.state.room!.mapSize).toBe('large');
     a.clearError();
     a.setMapKind('classic'); a.setMapSize('small');
-    await until(() => b.state.room!.mapKind === 'classic' && b.state.room!.mapSize === 'small', 'klassinen pieni');
+    await until(() => b.state.room!.mapKind === 'classic' && b.state.room!.mapSize === 'small', 'pieni Manner');
     a.setMapKind('archipelago');
     await until(() => b.state.room!.mapKind === 'archipelago' && b.state.room!.mapSize === 'large', 'saaristo suurena');
     await begin(a, b);
@@ -247,7 +247,7 @@ describe('ottelu verkon yli', () => {
     expect(a.state.game!.reveal().mapKind).toBe('archipelago');
   }, 20_000);
 
-  it('Classic-huoneen ottelu ei saa karttatyyppiä asetelmaan', async () => {
+  it('Manner-huoneen ottelu ei saa karttatyyppiä asetelmaan', async () => {
     const setups: MatchSetup[] = [];
     const h = await host({ createMatch: (setup) => { setups.push(setup); return createMatch(setup); } });
     const [a, b] = await pair(h);

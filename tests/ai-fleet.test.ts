@@ -1,6 +1,6 @@
 // Tekoäly merisodassa (SAARISTO_JA_ILMASOTA.md, luku 8, toinen vaihe): laivaston koostumus nähtyjen laivojen ja lentävien
 // mukaan, saattajat, rannan tyhjennys taistelulaivoilla, lippulaiva, tulilaiva, sukellusvene, kuljetusten jahti, piilossa
-// olevat sukellusveneet, toistettavuus, ajattelun nopeus ja Classicin koskemattomuus.
+// olevat sukellusveneet, toistettavuus, ajattelun nopeus ja Mantereen koskemattomuus.
 import { describe, expect, it } from 'vitest';
 import { anchorage, fleetGoal, shoreGate, warshipProduct } from '../src/ai/fleet';
 import { createAi, type Level } from '../src/ai/index';
@@ -313,8 +313,8 @@ describe('meren hallinta', () => {
   });
 });
 
-describe('Classic ja oikeat ottelut', () => {
-  it('Classicissa ei ole laivastoa: ei telakkaa, ei laivoja, ei laivaston käskyjä', () => {
+describe('Manner ja oikeat ottelut', () => {
+  it('Mantereella ei ole laivastoa: ei telakkaa, ei laivoja, ei laivaston käskyjä', () => {
     const s = stage((v) => { harbour(v, 20, { yard: false, ship: false }); v.buildings.push(building(70, 'barracks', 60, 60)); }, 'classic');
     const ai = createAi({ seed: 'classic', level: 'hard' });
     for (let i = 0; i < 60; i++) { s.view.tick++; ai.step(s.game); }

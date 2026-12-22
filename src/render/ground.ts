@@ -39,7 +39,7 @@ export class TerrainField {
   private kinds: Uint8Array;
   readonly shape: BufferImageSource;
   readonly kind: BufferImageSource;
-  /** Saaristossa meren syvyys (etäisyys maahan / DEPTH_MAX). Klassisella kartalla nolla eikä sitä lasketa. */
+  /** Saaristossa meren syvyys (etäisyys maahan / DEPTH_MAX). Mantereella nolla eikä sitä lasketa. */
   readonly depth: BufferImageSource;
   private depthTiles: Float32Array;
   private depthBytes: Uint8Array;
@@ -84,7 +84,7 @@ export class TerrainField {
     if (this.sea) this.measureDepth(0, 0, this.mapSize - 1, this.mapSize - 1);
   }
 
-  /** Saaristo: meren syvyys lasketaan ja pidetään ajan tasalla. Klassisella kartalla ei tehdä mitään. */
+  /** Saaristo: meren syvyys lasketaan ja pidetään ajan tasalla. Mantereella ei tehdä mitään. */
   setSea(on: boolean): void {
     if (on === this.sea) return;
     this.sea = on;
@@ -780,7 +780,7 @@ export class Ground {
     });
   }
 
-  /** Kevyt varjostin sivun ensimmäiseen klippiin: vain täysi valo, klassinen kartta, kesä tai syksy ja päivä. */
+  /** Kevyt varjostin sivun ensimmäiseen klippiin: vain täysi valo, Manner, kesä tai syksy ja päivä. */
   setSimple(on: boolean): void { this.simple = on; }
 
   /** Saaristo: meren syvyys, matalikot ja hiekkarannat piirretään. */

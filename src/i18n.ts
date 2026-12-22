@@ -416,16 +416,16 @@ export const CLIMATE_LABELS: Record<keyof typeof CLIMATE_LABELS_EN, string> = lo
 export const onOffLabel = (on: boolean, lang: Lang = currentLang): string =>
   (on ? tr('On', 'Päällä', lang) : tr('Off', 'Pois', lang));
 
-// ---- Karttatyyppi: Klassinen ja Saaristo ----
+// ---- Karttatyyppi: Manner ja Saaristo ----
 
-export const MAP_KIND_NAMES_EN: Record<MapKind, string> = { classic: 'Classic', archipelago: 'Archipelago' };
-export const MAP_KIND_NAMES_FI: Record<MapKind, string> = { classic: 'Klassinen', archipelago: 'Saaristo' };
+export const MAP_KIND_NAMES_EN: Record<MapKind, string> = { classic: 'Continent', archipelago: 'Archipelago' };
+export const MAP_KIND_NAMES_FI: Record<MapKind, string> = { classic: 'Manner', archipelago: 'Saaristo' };
 export const MAP_KIND_NAMES: Record<MapKind, string> = localizedRecord(MAP_KIND_NAMES_EN, MAP_KIND_NAMES_FI);
 export const mapKindName = (k: MapKind, lang: Lang = currentLang): string =>
   (lang === 'fi' ? MAP_KIND_NAMES_FI : MAP_KIND_NAMES_EN)[k];
 export const MAP_KIND_TEXTS_EN = {
   map: 'Map',
-  classicHelp: 'One continent with rivers and bridges.',
+  classicHelp: 'One landmass with rivers and bridges.',
   archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island.',
   sizeRule: 'Archipelago requires at least a large map.',
   practiceRule: 'The practice enemy is not available on Archipelago.',
@@ -434,7 +434,7 @@ export const MAP_KIND_TEXTS_EN = {
 } as const;
 export const MAP_KIND_TEXTS_FI = {
   map: 'Kartta',
-  classicHelp: 'Yksi manner, jossa on jokia ja siltoja.',
+  classicHelp: 'Yhtenäinen maa, jossa on jokia ja siltoja.',
   archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan.',
   sizeRule: 'Saaristo vaatii vähintään suuren kartan.',
   practiceRule: 'Harjoitusvihollinen ei ole käytettävissä Saaristossa.',

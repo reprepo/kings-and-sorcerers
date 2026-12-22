@@ -157,7 +157,7 @@ function shareWork(m: Mind, e: Economy): void {
 
 function sendToGold(m: Mind, u: OwnView): boolean {
   // Saaristossa työläinen kaivaa omalla saarellaan: toiselle saarelle ei kävellä.
-  // Classicissa ensin lähin kaivos, jonka luona on oma päärakennus (laajennuksen työläiset jäävät sinne).
+  // Mantereella ensin lähin kaivos, jonka luona on oma päärakennus (laajennuksen työläiset jäävät sinne).
   const target = m.isles ? nearestMine(m, u, Math.round(m.mapSize * 1.5), true, false, true) : servedMine(m, u) ?? nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
   if (!target) return false;
   m.game.command({ unitIds: [u.id], kind: 'gather', points: [target] });
