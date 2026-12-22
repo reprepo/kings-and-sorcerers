@@ -183,8 +183,9 @@ export interface CommandSpec {
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
    *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
    *  mine = miinalaiva laskee merimiinat pisteisiin järjestyksessä.
-   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
+   *  deliver = työläinen vie kantamansa kuorman varastoon: rakennukseen buildingId tai lähimpään. points[0] ja resource kertovat, mistä lähin haetaan näytettäväksi.
+   *  gather ja deliver koskevat vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'deliver' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
   /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, dismantle, follow, board tai yksikköloitsu.
    *  cast + pisteloitsu (POINT_SPELLS): yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
@@ -205,7 +206,7 @@ export interface CommandSpec {
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
-  buildingId?: number;     // assist, repair, dismantle ja promote
+  buildingId?: number;     // assist, repair, dismantle, promote ja deliver
   spell?: SpellKind;       // cast
   looks?: UnitKind;        // jos annettu, valejoukot alkavat näyttää tältä taistelujoukolta
   /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
@@ -222,13 +223,13 @@ export interface CommandSpec {
   line?: Vec[];
   /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
   areaRadius?: number;
-  /** Resurssilaji aluekeruussa (gather + areaRadius). */
+  /** Resurssilaji aluekeruussa (gather + areaRadius) ja kuorman viennissä (deliver). */
   resource?: 'gold' | 'wood';
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
+  & { kind: 'move' | 'attack' | 'gather' | 'deliver' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {

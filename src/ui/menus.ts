@@ -113,7 +113,7 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position"],
       ['Click the stance button', 'left: next stance, right: previous'],
-      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle'],
+      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle. G and W return the load when workers carry one'],
       ['X', 'construction site: cancel'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
       ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],

@@ -9,13 +9,14 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
+import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, returnsLoad, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { PanelFit } from './panel-fit';
 import { cargoText, holdLine, STANCE_UI } from './panel-text';
+import { gatherLabel, returnLabel } from './queue';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
 
@@ -193,6 +194,7 @@ export class Panel {
   private repairBtn: HTMLButtonElement;
   private attackHelp: string;
   private repairHelp = '';
+  private gatherHelp: string[] = [];
   private dismantleBtn: HTMLButtonElement;
   private hidden = h('p', { class: 'tila nakymaton' });
   private magic: MagicPanel;
@@ -264,6 +266,7 @@ export class Panel {
     this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.repairBtn.classList.add('korjaus');
     this.repairHelp = this.repairBtn.title;
+    this.gatherHelp = this.gathers.map((b) => b.title);
     // Pitkä painallus kosketusnäytöllä ja näppäimistön valikkonäppäin ovat selaimelle sama asia kuin oikea nappi.
     this.repairBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); act.toggleAutocast('repair'); });
     this.dismantleBtn = button(tr('Dismantle', 'Pura rakennus'), () => act.dismantle(), {
@@ -561,6 +564,13 @@ export class Panel {
     }
     this.gathers.forEach((b, idx) => {
       show(b, gather && (!tut || tut.commands.gather));
+      const what = idx === 0 ? 'gold' : 'wood', key = idx === 0 ? WORKER_KEYS.gatherGold : WORKER_KEYS.gatherWood;
+      const back = gather && returnsLoad(units, what); // kuorma olalla: sama nappi palauttaa sen
+      setButtonLabel(b, back ? returnLabel(what) : gatherLabel(what), key);
+      setAttr(b, 'title', back
+        ? `${what === 'gold' ? tr('Workers take the gold they carry to the nearest town hall.', 'Työläiset vievät kantamansa kullan lähimpään päärakennukseen.')
+          : tr('Workers take the wood they carry to the nearest town hall or lumber mill.', 'Työläiset vievät kantamansa puun lähimpään päärakennukseen tai sahalle.')} ${tr('Right-clicking the building does the same.', 'Saman tekee rakennuksen klikkaus oikealla napilla.')} ${tr('Shortcut', 'Pikanäppäin')} ${key.toUpperCase()}.`
+        : this.gatherHelp[idx]!);
       const isArea = (idx === 0 && areaMode === 'gatherGold') || (idx === 1 && areaMode === 'gatherWood');
       setAttr(b, 'aria-pressed', String(isArea));
       b.classList.toggle('alue', isArea);
