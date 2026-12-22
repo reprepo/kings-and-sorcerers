@@ -555,7 +555,7 @@ export type LogMsg =
   | { k: 'enemiesNearBase' }
   | { k: 'enemiesNearKing' }
   | { k: 'enemiesNearUnits' }
-  | { k: 'enemyBuildingDestroyed'; what: BuildingKind }
+  | { k: 'enemyKingFell'; name: string }
   | { k: 'wallBreached'; what: BuildingKind }
   | { k: 'researched'; research: UpgradeKind; level: number }
   | { k: 'learned'; research: ResearchKind }
@@ -770,10 +770,8 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? 'Joukkojesi lähellä näkyy vihollisia.' : 'Enemies spotted near your units.';
     case 'enemiesNearKing':
       return fi ? 'Kuninkaan lähellä näkyy vihollisia.' : 'Enemies spotted near your king.';
-    case 'enemyBuildingDestroyed':
-      return fi
-        ? `Vihollisen rakennus tuhoutui: ${buildingInline(m.what, 'fi')}.`
-        : `Enemy building destroyed: ${buildingInline(m.what, 'en')}.`;
+    case 'enemyKingFell':
+      return fi ? `Vihollisen kuningas kaatui: ${m.name}.` : `Enemy king has fallen: ${m.name}.`;
     case 'wallBreached':
       return fi ? `${buildingName(m.what, 'fi')} murtui.` : `${buildingName(m.what, 'en')} breached.`;
     case 'researched':
