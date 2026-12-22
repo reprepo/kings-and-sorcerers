@@ -1,7 +1,7 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
-import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reaches, sum, tileAt, toward, trace } from './geo';
+import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
 import { fieldFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
@@ -272,6 +272,12 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
       if (open.length > 0) tiles = trace(explore(old, from, risk), openNear(old, to));
     }
   }
+  let goal = to;
+  if (tiles.length === 0) {
+    // Kohdetta lähin vapaa ruutu voi olla metsän tai vuorten sulkema tasku: silloin mennään niin lähelle kuin pääsee, eikä jäädä kotiin.
+    const field = explore(land, from, risk), near = reachableNear(field, to, 12);
+    if (near >= 0) { tiles = trace(field, near); goal = pointOf(near, N); }
+  }
   const out: Vec[] = [], end = tiles.length - 6, wet = (i: number): boolean => m.land[tiles[i]] === T.BRIDGE || m.land[tiles[i]] === T.ICE || m.bridges.has(tiles[i]);
   // Välipiste noin 11 ruudun välein sekä aina juuri ennen siltaa ja sen jälkeen. Sillalle ei pysähdytä.
   for (let i = 1, since = 0; i < end; i++) {
@@ -279,7 +285,7 @@ function routeTo(m: Mind, w: War, from: Vec, to: Vec): Vec[] {
     const before = !wet(i) && i + 3 < tiles.length && wet(i + 3) && !wet(i + 2), after = !wet(i) && i > 4 && wet(i - 4) && !wet(i - 3);
     if (before || after || (since >= 11 && ![0, 1, 2, 3, 4].some((k) => wet(Math.min(i + k, tiles.length - 1)) || wet(Math.max(i - k, 0))))) { out.push(pointOf(tiles[i], N)); since = 0; }
   }
-  if (tiles.length > 0) out.push({ x: to.x, y: to.y });
+  if (tiles.length > 0) out.push({ x: goal.x, y: goal.y });
   return out;
 }
 

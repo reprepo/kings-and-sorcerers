@@ -736,7 +736,10 @@ export class Match {
 
   // ---- Verkko-ottelu ----
   private goOnline(link: NetLink): Online {
-    const { lobby, game } = link, chat = new ChatBox((t) => lobby.say(t), true);
+    const { lobby, game } = link, chat = new ChatBox((t) => {
+      if (t.trim().startsWith('/')) this.hud.say(tr('Commands only work in single-player. The message was not sent.', 'Komennot toimivat vain yksinpelissä. Viestiä ei lähetetty.'));
+      else lobby.say(t);
+    }, true);
     const sign = new NetSign({ resume: () => this.togglePause(), leave: () => this.act.quit() });
     const menu = new NetMenu({ speed: link.game.speed, ffa: !!this.view.ffa, team: this.view.ally !== null, audio: this.act.audio, language: this.act.language, map: this.view.mapKind ?? 'classic', kingNames: this.act.kingNames }, {
       close: () => this.openMenu(false),

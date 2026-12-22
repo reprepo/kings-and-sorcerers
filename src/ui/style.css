@@ -1514,9 +1514,9 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 /* Ryhmän vaihtoehdot yhteisessä musteella piirretyssä laatikossa; tilaa jätetään valinnan ympyrälle. */
 .mustevalikko .ryhma.valintalaatikko { position: relative; padding: 6px 7px; color: var(--muste); }
 .ryhma.valintalaatikko > .mustelaatikko { opacity: .85; }
-/* Lukittu ryhmä (huoneessa muut kuin luoja): sama näkymä haaleana, ei muokattavissa */
-.mustevalikko .ryhma.lukittu { opacity: .5; }
+/* Lukittu ryhmä (huoneessa muut kuin luoja): valinnat näkyvät selvästi, muut vaihtoehdot haaleina */
 .mustevalikko .ryhma.lukittu > button:disabled { opacity: 1; cursor: default; }
+.mustevalikko .ryhma.lukittu > button[aria-pressed="false"]:disabled { opacity: .55; }
 .mustevalikko .ryhma.lukittu > .valintamuste:hover { background: none; }
 .musteympyra {
   position: absolute;

@@ -141,7 +141,7 @@ class EntryCard {
     });
     this.el = h('div', { class: 'pergamentti revittu kortti verkko' },
       h('h1', {}, tr('Online', 'Verkkopeli')),
-      h('p', { class: 'johdanto' }, tr('Play against a friend online. One creates a room and the other joins with the code.', 'Pelaa kaveria vastaan verkossa. Toinen luo huoneen, ja toinen liittyy siihen koodilla.')),
+      h('p', { class: 'johdanto' }, tr('Play with friends online. One creates a room and the others join with the code.', 'Pelaa kavereiden kanssa verkossa. Yksi luo huoneen, ja muut liittyvät siihen koodilla.')),
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
       h('div', { class: 'nimirivi' }, h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
       h('h2', {}, tr('Choose your faction', 'Valitse puolesi')), this.faction.el,

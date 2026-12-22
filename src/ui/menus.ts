@@ -154,16 +154,19 @@ const list = (cls: string, rows: readonly (readonly [string, string])[]): HTMLEl
 const mapKindName = (map: MapKind): string => MAP_KIND_CHOICES.find((c) => c.value === map)?.label ?? map;
 
 /** Ottelun aikainen ohje: vain sen karttatyypin ohjeet, jolla pelataan. */
-export function helpSection(map: MapKind = 'classic'): HTMLElement {
+export function helpSection(map: MapKind = 'classic', online = false): HTMLElement {
   return h('section', { class: 'ohje', 'data-map': map },
     h('h2', {}, tr('How to play', 'Näin pelaat')),
     h('p', { class: 'selitys ohje-kartta' }, `${MAP_KIND_TEXTS.map}: ${mapKindName(map)}`),
     list('vaiheet', helpSteps(map)),
-    shortcuts(map));
+    shortcuts(map, online));
 }
-export function shortcuts(map: MapKind = 'classic'): HTMLElement {
-  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', helpKeys(map)));
+export function shortcuts(map: MapKind = 'classic', online = false): HTMLElement {
+  return h('details', {}, h('summary', {}, tr('Shortcuts', 'Pikanäppäimet')), list('ohjeet', online ? onlineKeys(map) : helpKeys(map)));
 }
+/** Verkossa ei ole komentoja, ja nopeus on huoneen asetus. */
+const onlineKeys = (map: MapKind): readonly [keys: string, what: string][] => helpKeys(map).map(([k, what]) =>
+  k === 'Enter' ? [k, tr('write a chat message', 'kirjoita viesti')] : k.startsWith('Pause, Esc') ? ['Pause, Esc', tr('pause, menu', 'tauko, valikko')] : [k, what]);
 
 /** Alkuvalikon ohjeen karttatyyppi tämän istunnon ajan: viimeksi ohjeesta tai ottelun asetuksista valittu. */
 let helpChoice: MapKind | null = null;

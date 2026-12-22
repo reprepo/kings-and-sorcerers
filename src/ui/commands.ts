@@ -5,7 +5,7 @@ import type { BuildingKind, GameView, UnitKind } from '../sim/types';
 import { STATS, isTrainable, hasMainGun } from '../sim/units';
 import { costText } from './picking';
 import { formatTime } from './logic';
-import { BUILDING_HELP, BUILDING_NAMES, KIND_NAMES, requiresText } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, KIND_NAMES, requiresResearchText, requiresText } from './names';
 import { SPEEDS } from './settings';
 
 export interface CommandHost {
@@ -93,7 +93,8 @@ function info(text: string): string {
     ...(g ? [`${tr('damage at land', 'vahinko maalle')} ${g.dmgMin}–${g.dmgMax}`, `${tr('range at land', 'kantama maalle')} ${g.range}`] : []),
     `${tr('sight', 'näkö')} ${s.sight}`,
   ];
-  return `${cap(KIND_NAMES[k][0])}: ${parts.join(', ')}.`;
+  const needs = [...(t?.requires?.length ? [requiresText(...t.requires)] : []), ...(t?.research ? [requiresResearchText(t.research)] : [])];
+  return `${cap(KIND_NAMES[k][0])}: ${[parts.join(', '), ...needs].join('. ')}.`;
 }
 function stats(v: GameView): string {
   const own = v.own.filter((u) => !u.thrall && !u.lost), r = v.resources;

@@ -1375,7 +1375,7 @@ export class TutorialDirector {
           [
             { id: 'fortress', done: fortDone, labelEn: 'Upgrade Town Hall to Fortress', labelFi: 'Päivitä päärakennus Linnoitukseksi' },
             { id: 'blacksmith', done: smithDone, labelEn: 'Build a Blacksmith (Tech tab)', labelFi: 'Rakenna sepän paja (Kehitys-välilehti)' },
-            { id: 'upgrade', done: upgDone, labelEn: 'Research Weapons or Armor', labelFi: 'Tutki ase- tai haarniskapäivitys' },
+            { id: 'upgrade', done: upgDone, labelEn: 'Research Weapons or Armor', labelFi: 'Kehitä ase- tai haarniskapäivitys' },
           ],
           spot,
           { tipEn: 'Blacksmith also unlocks the Stable, which trains Cavalry!', tipFi: 'Sepän paja avaa myös tallin, jossa koulutetaan ratsuväkeä!' },

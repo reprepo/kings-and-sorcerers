@@ -131,7 +131,7 @@ export class NetMenu {
           h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
           speedLine,
           this.resign, this.sure, this.quitBtn),
-        helpSection(o.map)));
+        helpSection(o.map, true)));
     this.el.replaceChildren(card);
     this.setSpectating(this.spectating);
     if (this.lastNet) this.update(this.lastNet);
