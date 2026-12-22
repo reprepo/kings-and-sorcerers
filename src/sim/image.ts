@@ -22,6 +22,8 @@ const enum V { number, ref, word, undefined, null, true, false, code }
 type Bag = Record<string, unknown>;
 /** Pelaajat ja heidän käsityksensä: ottelun paikka (game.ts) pitää niistä kiinni. */
 const PLAYERS = 'players', BELIEF = 'belief';
+/** Uuden olion kentistä enintään näin monta tulee JSON.parsesta (V8: vähintään 128 kentän JSON-oliosta tulee hidas). */
+const JSON_FIELDS = 120;
 
 const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null;
 const kindOf = (o: object): K => ArrayBuffer.isView(o) ? K.typed : Array.isArray(o) ? K.array : o instanceof Map ? K.map : o instanceof Set ? K.set : Object.isFrozen(o) ? K.frozen : K.object;
@@ -81,6 +83,17 @@ export function openImage(im: StateImage, roots: readonly object[]): void {
     for (const end = t + count; t < end; t++) if (im.tags[t]! <= V.word) u++;
   }
   const isBag = (i: number): boolean => im.kinds[i] === K.object || im.kinds[i] === K.frozen;
+  // Uusi tavallinen olio saa kenttänsä valmiiksi oikeassa järjestyksessä JSON.parsesta. Jos kentät lisättäisiin tyhjään olioon
+  // laskettuina avaimina, V8 tekisi noin 12 kentän jälkeen oliosta hitaan hajautustaulun, ja samoin JSON.parse vähintään 128 kentästä
+  // (joukoissa on 128 kenttää: askel hidastui luojan paluun jälkeen). Siksi JSON:ssa on enintään 120 kenttää, ja loput lisätään perään.
+  const blanks = new Map<number, string>();
+  const blank = (shape: number, keys: readonly string[]): object => {
+    let json = blanks.get(shape);
+    if (json === undefined) { json = `{${keys.slice(0, JSON_FIELDS).map((k) => `${JSON.stringify(k)}:0`).join(',')}}`; blanks.set(shape, json); }
+    const o = JSON.parse(json) as Bag;
+    for (let k = JSON_FIELDS; k < keys.length; k++) o[keys[k]!] = 0;
+    return o;
+  };
   /** Käy läpi olion kentät, joissa on toinen olio. */
   const links = (i: number, see: (key: string, to: number) => void): void => {
     const { keys } = im.shapes[im.sizes[i]!]!;
@@ -123,7 +136,7 @@ export function openImage(im: StateImage, roots: readonly object[]): void {
     const { keys, type } = im.shapes[im.sizes[i]!]!, proto = type ? protos.get(type) : Object.prototype;
     if (!proto) throw new Error(`Kuvassa on tuntematon luokka ${type}.`);
     for (let k = 0; k < keys.length; k++) if (im.tags[tagAt[i]! + k] === V.code) throw new Error(`Kuvassa on funktio kentässä ${keys[k]}.`);
-    made[i] = Object.create(proto) as object;
+    made[i] = type ? Object.create(proto) as object : blank(im.sizes[i]!, keys);
   }
   for (let i = 0; i < n; i++) {
     let t = tagAt[i]!, u = numAt[i]!;
