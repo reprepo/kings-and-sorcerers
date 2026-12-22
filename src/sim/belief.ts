@@ -30,7 +30,7 @@ import { hides } from './powder';
 import { poseOf } from './shield';
 import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { hitView, shotView } from './shots';
-import { STATS, TRAIL_TICKS, canHealPassively, flies, isArmed, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
+import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
 import { seenAreas, soaked, throughFog } from './weather';
 import { canStart, mineAt, mineByTile } from './workers';
@@ -776,7 +776,7 @@ function followTarget(b: Belief, targetId?: number): Vec | null {
 }
 
 /** Osallistuuko yksikkö oman kohteen tuhoamiseen: aseistettu ja muu kuin kohde itse. */
-const razes = (g: Ghost, one: QueueStep): boolean => isArmed(g.kind) && g.id !== one.targetId;
+const razes = (g: Ghost, one: QueueStep): boolean => canAttack(g.kind) && g.id !== one.targetId;
 
 /** Tuhottavan oman puolen kohteen paikka pelaajan tiedon mukaan, tai null, jos kohdetta ei tunneta. kept = sitä ei saa tuhota. */
 function ownTarget(w: World, b: Belief, targetId?: number): { at: Vec; kept: boolean } | null {

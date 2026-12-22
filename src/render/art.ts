@@ -66,7 +66,7 @@ type BaseArt =
   | `unit.${'fighter' | 'bomber' | 'pigeon'}.${Faction}.flap${number}.${'own' | 'enemy'}` | `unit.griffinRider.flap${number}.${'own' | 'enemy'}`
   | `unit.griffinRider.landed.${UnitLook}`
   // Laivat: kyydissä olevat näkyvät kannella (oma, liittolaisen ja vihollisen laiva), soutava lähetti tai scout veneessä (kaksi airojen asentoa), vana ja vesirengas.
-  | `unit.${CargoShip}.${Faction}.${Side}.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `wake.${number}` | 'ripple'
+  | `unit.${CargoShip}.${Faction}.${Side}.crew${number}` | `unit.${Rower}.${Faction}.row${0 | 1}.${UnitLook}` | `unit.scout.${Faction}.row${0 | 1}.pupil.${UnitLook}` | `wake.${number}` | 'ripple'
   // Sukelluksissa oleva sukellusvene omistajalle ja liittolaiselle
   | 'unit.submarine.dived'
   // Merimiina: oma, nähty vihollisen ja musteella muokkaustilassa.
@@ -266,6 +266,7 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   }
   for (const who of ['messenger', 'scout'] as const) for (const f of FACTIONS) for (const s of [0, 1] as const) {
     def(`unit.${who}.${f}.row${s}.${look}`, ROWBOAT.w, ROWBOAT.h, 1.4, ROWBOAT.ax, ROWBOAT.ay, ROWBOAT.tiles, (c) => drawRowboat(c, who, f, look, s));
+    if (who === 'scout') def(`unit.scout.${f}.row${s}.pupil.${look}`, ROWBOAT.w, ROWBOAT.h, 1.4, ROWBOAT.ax, ROWBOAT.ay, ROWBOAT.tiles, (c) => drawRowboat(c, who, f, look, s, true));
   }
 }
 for (const kind of CARGO_SHIPS) for (const f of FACTIONS) for (const side of SIDES) for (let n = 1; n <= CREW_LEVELS; n++) {

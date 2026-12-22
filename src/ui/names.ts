@@ -84,7 +84,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRec
 
 /** Joukkojen lyhyet kuvaukset koulutusvalikkoon, kun osoitat joukkoa. */
 const UNIT_HELP_EN: Record<TrainableKind, string> = {
-  worker: 'Gathers gold and wood, and builds.',
+  worker: 'Gathers gold and wood, builds, and attacks with an axe on order.',
   messenger: 'Delivers orders to distant units.',
   minicommander: 'Nearby units obey immediately.',
   swordsman: 'Tough melee fighter.',
@@ -93,7 +93,7 @@ const UNIT_HELP_EN: Record<TrainableKind, string> = {
   cavalry: 'Fast. Strong against archers.',
   scout: 'Fast rider who maps the terrain.',
   giant: 'Hits many at once, strong against buildings.',
-  spy: 'Maps the terrain unnoticed by the enemy.',
+  spy: 'Maps the terrain unnoticed. Stabs on order, which reveals it.',
   catapult: 'Fires from long range. Strong against buildings.',
   mole: 'Travels underground beneath units and walls.',
   decoy: 'Fools the enemy by looking like a real unit from afar.',
@@ -120,7 +120,7 @@ const UNIT_HELP_EN: Record<TrainableKind, string> = {
   apprentice: 'Cheap trickster who captures messengers.',
 };
 const UNIT_HELP_FI: Record<TrainableKind, string> = {
-  worker: 'Kerää kultaa ja puuta ja rakentaa.',
+  worker: 'Kerää kultaa ja puuta, rakentaa ja hyökkää käskystä kirveellä.',
   messenger: 'Vie käskyjä kaukaisille joukoille.',
   minicommander: 'Lähellä olevat joukot tottelevat heti.',
   swordsman: 'Kestävä lähitaistelija.',
@@ -129,7 +129,7 @@ const UNIT_HELP_FI: Record<TrainableKind, string> = {
   cavalry: 'Nopea. Vahva jousimiehiä vastaan.',
   scout: 'Nopea ratsastaja, joka piirtää karttaa.',
   giant: 'Osuu moneen kerralla, vahva rakennuksia vastaan.',
-  spy: 'Piirtää karttaa vihollisen huomaamatta.',
+  spy: 'Piirtää karttaa huomaamatta. Iskee käskystä, mutta paljastuu silloin.',
   catapult: 'Ampuu kauas. Vahva rakennuksia vastaan.',
   mole: 'Kulkee maan alla joukkojen ja muurien ali.',
   decoy: 'Huijaa vihollista näyttäen kaukaa oikealta joukolta.',

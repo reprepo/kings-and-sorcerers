@@ -70,7 +70,8 @@ describe('Saariston asetelma', () => {
     for (let i = 0; i < 40 && !e.unit; i++) stepScenario(s);
     const scout = e.unit!;
     expect(scout.kind).toBe('scout');
-    expect(shoreAt(w.regions, scout)).toBe(own);
+    expect(scout.rowing).toBe(true); // tulee mereltä, oppilas veneessä
+    expect(own).not.toBe(0);
     expect(scout.sketch!.terrain[tileOf(e.fake.near, N)]).not.toBe(T.UNKNOWN);
     expect(scout.sketch!.terrain[tileOf(e.fake.far, N)]).not.toBe(T.UNKNOWN);
     expect(e.deception.fakeBridgeTiles).toEqual([]);
@@ -78,6 +79,27 @@ describe('Saariston asetelma', () => {
     expect(chart[far2]).toBe(T.UNKNOWN);
     for (let i = 0; i < 60 * TPS && chart[far2] === T.UNKNOWN; i++) stepScenario(s);
     expect(chart[far2]).toBe(w.ground[0][far2]); // piirros on perillä, ja vastaranta näkyy pelaajan kartalla
+  });
+});
+
+describe('velhon oppilas saapuu scoutin veneessä', () => {
+  it.each(['summer', 'winter'] as const)('%s: oppilas istuu kyydissä rantaan asti, nousee maihin ja kävelee kotiin', (startSeason) => {
+    const s = createScenario({ ...islands('vene', 'huge'), startSeason }), w = s.world, p = w.players[0], N = w.mapSize, e = s.envoys[0];
+    finishBuilding(w, addBuilding(w, 0, 'main', Math.floor(p.base.x) - 1, Math.floor(p.base.y) - 1));
+    for (let i = 0; i < 40 && !e.unit; i++) stepScenario(s);
+    const scout = e.unit!, pupil = e.pupil!;
+    expect([pupil.aboard, scout.cargo]).toEqual([scout.id, [pupil.id]]);
+    for (let i = 0; i < 20 * TPS && pupil.aboard; i++) {
+      expect(w.ground[0][tileOf(scout, N)] === T.WATER).toBe(scout.rowing);
+      stepScenario(s);
+    }
+    expect([pupil.aboard, scout.cargo]).toEqual([0, []]);
+    for (let i = 0; i < 30 * TPS && pupil.safe; i++) {
+      expect(w.ground[0][tileOf(pupil, N)]).not.toBe(T.WATER); // ei koskaan vedessä ilman venettä
+      stepScenario(s);
+    }
+    expect(pupil.dead).toBe(false);
+    expect(Math.hypot(pupil.x - p.base.x, pupil.y - p.base.y)).toBeLessThan(10);
   });
 });
 

@@ -1,7 +1,7 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
 import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isShip } from '../sim/data';
-import { STATS, TOWERS, hasMainGun, isArmed } from '../sim/units';
+import { STATS, TOWERS, canAttack, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
@@ -12,7 +12,11 @@ export const isSoldier = (k: UnitKind): boolean => SOLDIERS.has(k);
 /** Kuningas, minikomentajat ja lippulaiva: joukot niiden lähellä tottelevat heti, ja lähetit lähtevät niiden luota. */
 export const isLeader = (k: UnitKind): boolean => k === 'commander' || k === 'minicommander' || k === 'flagship';
 /** Aseistetut: sotilaat, komentajat, velho ja laivat (kuljetuslaivalla on vain maatykki). Velho ja laivat eivät ole sotilaita: "kaikki sotilaat" ja asepäivitykset eivät koske niitä. */
-export { isArmed };
+export { canAttack, isArmed };
+/** Hyökkääkö joukko tavallisella klikkauksella viholliseen. Vakooja ei: harhaklikkaus paljastaisi sen, joten se hyökkää vain A-käskystä. */
+export const attacksOnClick = (k: UnitKind): boolean => isArmed(k) || k === 'worker';
+/** Vaikuttaako paikan pitäminen: kuljetuslaivan maatykki ei koskaan lähde perään. */
+export const canHold = (k: UnitKind): boolean => hasMainGun(k);
 /** Missä kohde on aseiden kannalta: lentävä, merellä (laiva tai soutaja) vai maassa. */
 export const targetLayer = (target: UnitKind, rowing = false, landed = false): 'air' | 'sea' | 'ground' => (landed ? 'ground' : AIRCRAFT.has(target) ? 'air' : isShip(target) || rowing ? 'sea' : 'ground');
 /** Osuuko joukko kohteeseen: sama sääntö kuin simulaatiossa (ase osuu vain omiin kerroksiinsa). Lentävään osuvat jousimiehet,
@@ -212,8 +216,9 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
     if (type === 'dismantle') return u.kind === 'worker' && !u.thrall;
-    if (type === 'attack') return hasMainGun(u.kind) || (isArmed(u.kind) && !main); // hauras kuljetuslaiva hyökkää vain ilman muita aseistettuja
-    if (type === 'stance' || type === 'hold') return isArmed(u.kind);
+    if (type === 'attack') return hasMainGun(u.kind) || u.kind === 'worker' || (canAttack(u.kind) && !main); // hauras kuljetuslaiva ja vakooja hyökkäävät vain ilman muita aseistettuja
+    if (type === 'stance') return isArmed(u.kind);
+    if (type === 'hold') return canHold(u.kind);
     if (type === 'ground') return canAttackGround(u.kind);
     if (type === 'fight') return true; // scoutit ja työläiset kulkevat mukana
     if (type === 'query') return !u.live;
@@ -385,7 +390,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     armed: armed.length,
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },
     fireState: fireStateOf(armed, requested),
-    hold: toggle(armed, 'hold'),
+    hold: toggle(armed.filter((u) => canHold(u.kind)), 'hold'),
     returnHome: toggle(units, 'returnHome'),
     repeat: toggle(units, 'repeat'),
     burrow: toggle(units.filter((u) => u.kind === 'mole'), 'burrow'),
@@ -414,7 +419,7 @@ export function nextStance(units: readonly OwnView[], requested: ReadonlyMap<num
 }
 /** Paikan pitäminen: pois vain, jos se on (tai on menossa) päälle kaikilla aseistetuilla. */
 export function nextHold(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
-  return !units.filter((u) => isArmed(u.kind)).every((u) => requested.get(u.id)?.hold ?? u.hold);
+  return !units.filter((u) => canHold(u.kind)).every((u) => requested.get(u.id)?.hold ?? u.hold);
 }
 export function nextReturnHome(units: readonly OwnView[], requested: ReadonlyMap<number, Requested>): boolean {
   return !units.every((u) => requested.get(u.id)?.returnHome ?? u.returnHome);
