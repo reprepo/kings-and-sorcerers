@@ -438,49 +438,59 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
   }
   found.sort((a, b) => a.c - b.c);
   let spare: Vec | null = null; // ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva
+  let tries = 0;
   for (const s of found) {
     if (m.game.canPlace(kind, { x: s.x, y: s.y }) !== 'ok') continue;
     if (!shutsIn(m, kind, s.x, s.y, size)) return { x: s.x, y: s.y };
     spare ??= { x: s.x, y: s.y };
+    if (++tries >= 40) break; // jokainen tarkistus käy koko saaren läpi
   }
   return spare;
 }
 
-const MUSTERS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain']);
-const POCKET_R = 9, POCKET_MAX = 12;
+const MUSTERS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain', 'airComplex']);
+const POCKET_MAX = 12;
 /**
- * Sulkisiko rakennus umpeen taskun, johon koulutetut joukot jäisivät: metsä, vesi ja muut rakennukset sulkevat muut sivut.
- * Tutkitaan rakennuksen ympäristö; reunalle asti ulottuva alue on auki. Pieni tasku haittaa vain, jos kouluttava rakennus on sen vieressä.
+ * Katkaisisiko rakennus kulun niin, että joukkoja jäisi umpeen: metsä, vesi ja muut rakennukset sulkevat muut sivut.
+ * Rakennuksen viereiset ruudut ovat nyt yhteydessä sen oman paikan kautta. Jos ne rakennuksen jälkeen jakautuvat erillisiin alueisiin,
+ * suurin on koti ja muut taskuja. Pieni tasku haittaa vain, jos kouluttava rakennus on sen vieressä.
  */
 export function shutsIn(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x: number, y: number, size: number): boolean {
-  const N = m.mapSize, x0 = x - POCKET_R, y0 = y - POCKET_R, W = size + POCKET_R * 2, seen = new Uint8Array(W * W);
-  const inside = (tx: number, ty: number): boolean => tx >= x && ty >= y && tx < x + size && ty < y + size;
-  const open = (tx: number, ty: number): boolean => {
-    if (!inMap(tx, ty, N) || inside(tx, ty)) return false;
-    const t = m.land[idx(tx, ty, N)];
-    return t === T.GRASS || t === T.BRIDGE || t === T.GATE || t === T.UNKNOWN;
-  };
-  const musters = m.v.buildings.filter((b) => MUSTERS.has(b.kind)).map((b) => ({ x: b.x, y: b.y, size: b.size }));
-  if (MUSTERS.has(kind)) musters.push({ x, y, size });
-  for (let sy = y - 1; sy <= y + size; sy++) for (let sx = x - 1; sx <= x + size; sx++) {
-    if (!open(sx, sy) || seen[(sy - y0) * W + sx - x0]) continue;
-    const stack = [[sx, sy]];
-    let count = 0, out = false, exit = false;
-    seen[(sy - y0) * W + sx - x0] = 1;
-    while (stack.length > 0) {
-      const [cx, cy] = stack.pop()!;
-      count++;
-      if (cx === x0 || cy === y0 || cx === x0 + W - 1 || cy === y0 + W - 1) out = true;
-      if (!exit) exit = musters.some((b) => cx >= b.x - 1 && cy >= b.y - 1 && cx <= b.x + b.size && cy <= b.y + b.size);
-      for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
-        if (nx < x0 || ny < y0 || nx >= x0 + W || ny >= y0 + W || seen[(ny - y0) * W + nx - x0] || !open(nx, ny)) continue;
-        seen[(ny - y0) * W + nx - x0] = 1;
-        stack.push([nx, ny]);
-      }
-    }
-    if (!out && (exit || count > POCKET_MAX)) return true;
+  const N = m.mapSize, sides: number[] = [];
+  const open = (t: number): boolean => { const k = m.land[t]!; return k === T.GRASS || k === T.BRIDGE || k === T.GATE || k === T.UNKNOWN; };
+  for (let k = 0; k < size; k++) for (const [sx, sy] of [[x + k, y - 1], [x + k, y + size], [x - 1, y + k], [x + size, y + k]] as const) if (inMap(sx, sy, N) && open(idx(sx, sy, N))) sides.push(idx(sx, sy, N));
+  if (sides.length < 2 && !MUSTERS.has(kind)) return false;
+  const area = new Int16Array(N * N), stack: number[] = [], found: { count: number; exit: boolean }[] = [];
+  for (let ty = y; ty < y + size; ty++) for (let tx = x; tx < x + size; tx++) if (inMap(tx, ty, N)) area[idx(tx, ty, N)] = -1;
+  const doors = new Set<number>(); // kouluttavien rakennusten viereiset ruudut
+  const musters: { x: number; y: number; size: number }[] = m.v.buildings.filter((b) => MUSTERS.has(b.kind));
+  for (const b of MUSTERS.has(kind) ? [...musters, { x, y, size }] : musters) {
+    for (let ty = b.y - 1; ty <= b.y + b.size; ty++) for (let tx = b.x - 1; tx <= b.x + b.size; tx++) if (inMap(tx, ty, N)) doors.add(idx(tx, ty, N));
   }
-  return false;
+  const isSide = new Set(sides);
+  let left = isSide.size; // kun ensimmäinen alue on tavoittanut kaikki reunat, mikään ei jäänyt umpeen: leveyshaku huomaa sen heti
+  for (const start of sides) {
+    if (area[start] !== 0) continue;
+    const id = found.length + 1;
+    let count = 0, exit = false;
+    area[start] = id;
+    stack.length = 0;
+    stack.push(start);
+    for (let head = 0; head < stack.length; head++) {
+      const t = stack[head]!, tx = t % N;
+      count++;
+      if (isSide.has(t) && --left === 0 && found.length === 0) return false;
+      if (!exit && doors.has(t)) exit = true;
+      if (tx > 0 && area[t - 1] === 0 && open(t - 1)) { area[t - 1] = id; stack.push(t - 1); }
+      if (tx < N - 1 && area[t + 1] === 0 && open(t + 1)) { area[t + 1] = id; stack.push(t + 1); }
+      if (t >= N && area[t - N] === 0 && open(t - N)) { area[t - N] = id; stack.push(t - N); }
+      if (t + N < N * N && area[t + N] === 0 && open(t + N)) { area[t + N] = id; stack.push(t + N); }
+    }
+    found.push({ count, exit });
+  }
+  if (found.length < 2) return false;
+  const home = found.reduce((a, b) => (b.count > a.count ? b : a));
+  return found.some((p) => p !== home && (p.exit || p.count > POCKET_MAX));
 }
 
 /** Kaivos ja pisteet sen ja jokaisen päärakennuksen välillä. Lasketaan kerran paikkahakua kohti, ei jokaiselle ruudulle. */

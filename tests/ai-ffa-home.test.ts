@@ -21,9 +21,9 @@ it('FFA: tekoäly ei unohda viimeisen elossa olevan vihollisen tukikohtaa', () =
   const w = (made.last as Scenario).world;
   const ais = sides.map(([, level], i) => createAi({ seed: `${seed}/${i}`, level }));
   while (!match.over && match.tick < 32 * 60 * TPS) { ais.forEach((ai, i) => ai.step(match.seat(i as PlayerId))); match.step(); }
+  // Ottelu ratkeaa nykyään: 22.12. pelaaja 0 löytää ja voittaa molemmat (22 min). Silloin ketään ei ole unohdettu.
+  if (match.over) { expect(w.players.map((p) => p.king.dead)).toEqual([false, true, true]); return; }
   expect(w.players[2].eliminated).toBe(true);
-  // 22.12.: pelaaja 0 löytää viimeisen vihollisen, tuhoaa sen tukikohdan ja voittaa 28 minuutissa. Silloin mitään ei ole unohtunut.
-  if (match.over) { expect(w.players[0].king.dead).toBe(false); expect(w.players[1].king.dead).toBe(true); return; }
   const home = w.buildings.find((b) => b.owner === 1 && isMain(b.kind) && b.done)!; // p1:n kotipäärakennus, yhä pystyssä
   expect(home).toBeDefined();
   const m = (ais[0].memory as { brain: Brain }).brain.m;

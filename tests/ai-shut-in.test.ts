@@ -29,3 +29,14 @@ it('pieni tasku ilman kouluttavaa rakennusta ei haittaa, mutta kasarmia ei raken
   expect(shutsIn(scene(nook), 'farm', 21, 23, 3)).toBe(false);
   expect(shutsIn(scene(nook), 'barracks', 21, 23, 3)).toBe(true);
 });
+it('iso irti jäävä alue huomataan, ja saaren muu osa on koti', () => {
+  // Metsä jakaa kartan rivillä 30, ja ainoa aukko on kahden ruudun levyinen.
+  const s = scene([]), land = s.land;
+  for (let x = 0; x < N; x++) if (x !== 30 && x !== 31) land[idx(x, 30, N)] = T.FOREST;
+  expect(shutsIn(s, 'farm', 30, 29, 2)).toBe(true);
+  expect(shutsIn(s, 'farm', 30, 26, 2)).toBe(false);
+});
+it('ilmatukikohta ei saa sulkea edes pientä taskua viereensä', () => {
+  const nook = ['#####', '#...#', '#...#', '#...#', '#...#'];
+  expect(shutsIn(scene(nook), 'airComplex', 21, 23, 3)).toBe(true);
+});
