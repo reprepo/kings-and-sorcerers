@@ -204,6 +204,21 @@ describe('kuninkaan kuljetus', () => {
   });
 });
 
+describe('pimeässä oleva laiva', () => {
+  it('ei kelpaa uuteen matkaan: sen tieto on vanha (voi olla upotettu tai paluumatkalla), joten matkustajat jäisivät rantaan', () => {
+    // Laiva 301 on kotia lähempänä, mutta pimeässä (live = false): valtausmatka ottaa laiturissa olevan laivan 300.
+    const s = stage((v) => {
+      harbour(v, 9);
+      v.own.push(unit(v, 301, 'transportShip', { x: 60.5, y: 74.5, hp: 400, maxHp: 400, cargo: [], live: false, state: 'moving' }));
+    });
+    const m = mind(s, 'normal'), nav = navy(m);
+    m.foeHomes.splice(0, m.foeHomes.length, { x: 90.5, y: 5.5 });
+    runNaval(m, nav, null);
+    expect(nav.voyages[0]?.ships).toEqual([300]);
+    expect(boards(s).every((o) => o.targetId === 300)).toBe(true);
+  });
+});
+
 describe('väärennetty kartta merellä', () => {
   it('tekoäly luottaa karttaansa: purku olemattomalle rannalle epäonnistuu, paikka kirjataan epäilyttäväksi ja yritetään toista', () => {
     // Saari B on piirretty karttaan, mutta laiva ei pääse purkamaan (sen kyydissä olevat jäävät laivaan).
@@ -268,10 +283,22 @@ describe('Saaristo oikeissa otteluissa', () => {
     // Hävinnyt kuningas kuoli: ottelu ei päättynyt aikarajaan.
     expect(r.match.over).toBe(true);
     expect(r.match.seat(1 as PlayerId).view().result).toBe('lost');
-  }, 120_000);
+  }, 240_000); // yksin noin 55 s, mutta koko sarjan kuormassa yli 120 s
+
+  it('tavallinen–tavallinen ratkeaa: maihinnousu lähtee kaikilla laivoillaan ja pääsee perille', () => {
+    // Ennen pimeässä olevia laivoja valittiin maihinnousuun, ja aalto lähti kolmanneksen kokoisena; saari0..11 ratkesi 2/12
+    // (docs/VAIHE6.md, Saariston maihinnousut). Ensin saari0 (Noble voitti 23. minuutilla). Kun mainiin tulivat autolautta ja
+    // työläisten hyökkäys (fc6a037), saari0 jäi ratkaisematta sekä mainissa että tässä; saari0..11 ratkesi mainissa 5/12 ja
+    // tässä 4/12. saari7 (Noble aloittaa) ratkeaa molemmissa: tässä Brute voittaa 27. minuutilla.
+    const r = playAis(EVEN.seed, [{ faction: 'noble', level: 'normal' }, { faction: 'brute', level: 'normal' }], 35, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
+    expect(r.winner).not.toBeNull();
+    expect(r.match.over).toBe(true);
+    expect(r.ais.some((ai) => ai.inspect()!.naval!.landings > 0)).toBe(true);
+  }, 240_000);
 });
 
-const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli)
+const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli), 22.12. 23.–33. minuutilla
+const EVEN = { seed: 'saari7' };
 const WALKS = new Set<UnitKind>(['worker', 'swordsman', 'spearman', 'archer', 'cavalry', 'giant', 'catapult', 'sorcerer', 'commander', 'minicommander', 'mole', 'decoy']);
 const regionCache = new Map<number, { version: number; r: ReturnType<typeof computeRegions> }>();
 function regions(p: number, v: GameView): ReturnType<typeof computeRegions> {
