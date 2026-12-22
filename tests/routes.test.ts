@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from '../src/sim/game';
+import { createGame, createMatch } from '../src/sim/game';
 import { lineClear } from '../src/sim/path';
-import { T, type GameView, type RouteView, type Vec } from '../src/sim/types';
+import { T, type GameView, type MatchHandle, type PlayerId, type RouteView, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, FAKE, gap, river, type Arena } from './arena';
 
@@ -278,5 +278,53 @@ describe('voimassa olevat reitit', () => {
       expect(a.view().own.find((o) => o.id === u.id)?.live).toBe(true);
       expect(routeOf(a.view(), u)).toBeUndefined();
     }
+  });
+});
+
+describe('tekoälyn reitit', () => {
+  /** Kuninkaalle kävelykäsky kotoa poispäin, jotta sillä on reitti. */
+  const walk = (m: MatchHandle, id: PlayerId): void => {
+    const v = m.seat(id).view(), king = v.own.find((u) => u.kind === 'commander')!;
+    m.seat(id).command({ unitIds: [king.id], kind: 'move', points: [{ x: king.x + (king.x < 48 ? 12 : -12), y: king.y }] });
+  };
+  const steps = (m: MatchHandle, n: number): void => { for (let i = 0; i < n; i++) m.step(); };
+
+  it('lasketaan vain, kun joku ihminen voi nähdä ne: muuten tekoälyn näkymässä ei ole reittejä', () => {
+    const m = createMatch({ seed: 'botit', mapSize: 96, players: [
+      { faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat', bot: true },
+    ] });
+    walk(m, 0 as PlayerId); walk(m, 1 as PlayerId);
+    steps(m, 5);
+    expect(m.seat(0 as PlayerId).view().routes.length).toBeGreaterThan(0);
+    expect(m.seat(1 as PlayerId).view().routes).toEqual([]);
+  });
+
+  it('ihmisen luovutettua hänen tekoälyliittolaisensa reitit näkyvät hänelle', () => {
+    const m = createMatch({ seed: 'perijä', mapSize: 96, players: [
+      { faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat', bot: true },
+      { faction: 'noble', team: 0, control: 'seat', bot: true }, { faction: 'brute', team: 1, control: 'seat', bot: true },
+    ] });
+    steps(m, 2);
+    m.resign(0 as PlayerId);
+    steps(m, 2);
+    walk(m, 2 as PlayerId);
+    steps(m, 5);
+    expect(m.seat(0 as PlayerId).view().routes.length).toBeGreaterThan(0); // perijän käsitys
+    expect(m.seat(1 as PlayerId).view().routes).toEqual([]);
+  });
+
+  it('FFA:sta pudonnut ihminen voi seurata tekoälyä, joten silloin kaikkien reitit lasketaan', () => {
+    const m = createMatch({ seed: 'seuraa', mapSize: 96, ffa: true, players: [
+      { faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat', bot: true },
+      { faction: 'brute', team: 2, control: 'seat', bot: true },
+    ] });
+    walk(m, 1 as PlayerId);
+    steps(m, 5);
+    expect(m.seat(1 as PlayerId).view().routes).toEqual([]);
+    m.resign(0 as PlayerId);
+    steps(m, 3);
+    walk(m, 1 as PlayerId);
+    steps(m, 5);
+    expect(m.spectatorView!(0 as PlayerId, 'follow', 1 as PlayerId).routes.length).toBeGreaterThan(0);
   });
 });

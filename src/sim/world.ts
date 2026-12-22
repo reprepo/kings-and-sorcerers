@@ -381,6 +381,7 @@ export interface News {
 export interface Player {
   readonly id: PlayerId; readonly team: Team; readonly faction: Faction;
   readonly control: 'seat' | 'script'; // seat = käskyt tulevat Game-rajapinnasta, script = enemy.ts:n harjoitusvihollinen
+  readonly bot: boolean;   // tekoäly pelaa Game-rajapinnan kautta (MatchSetup): sen piirrettäviä reittejä ei tarvita aina
   readonly color: number;
   readonly name: string;
   gold: number; wood: number;
@@ -397,7 +398,7 @@ export interface Player {
   belief: Belief | null;   // null = script, joka tuntee maaston aina
   ids: { next: number };   // seuraavan yksikön tai rakennuksen id
 }
-export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'> & { color?: number; name?: string };
+export type PlayerSetup = Pick<Player, 'team' | 'faction' | 'control' | 'base'> & { color?: number; name?: string; bot?: boolean };
 
 /** Kohouma maassa. Katsojan näkökulma (TrailView) lasketaan vasta näkymään. */
 export interface Trail { x: number; y: number; tick: number; owner: PlayerId; master: PlayerId; team: Team }
@@ -467,8 +468,8 @@ export function createWorld(
   // Yhteisestä numeroinnista toinen paikka voisi päätellä, montako joukkoa muut ovat tehneet. Siksi usealla paikalla on omat numerot.
   const shared = { next: 1 }, many = setups.filter((p) => p.control === 'seat').length > 1;
   const sides = sideColors(setups.map((p) => p.team)), isFfa = ffa || new Set(setups.map((p) => p.team)).size > 2;
-  const players = setups.map(({ team, faction, control, base, color, name }, i): Player => ({
-    id: i as PlayerId, team, faction, control, color: color ?? (isFfa ? i : sides[i]!), name: name ?? `Pelaaja ${i + 1}`, base,
+  const players = setups.map(({ team, faction, control, base, color, name, bot }, i): Player => ({
+    id: i as PlayerId, team, faction, control, bot: bot === true, color: color ?? (isFfa ? i : sides[i]!), name: name ?? `Pelaaja ${i + 1}`, base,
     gold: 0, wood: 0, upgrades: { weapons: 0, armor: 0 }, research: [], multipliers: FACTIONS[faction], power: null!,
     king: null!, left: false, heir: null, errands: [], eliminated: false, ours: new Set(), belief: null, ids: many ? { next: i * ID_BLOCK + 1 } : shared,
   }));

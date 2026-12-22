@@ -365,6 +365,7 @@ class Room {
         players: active.map((a, i) => ({
           faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
+          ...(a.occ.kind === 'ai' ? { bot: true } : {}), // tekoälyn reittejä ei lasketa turhaan
         })),
       },
       players: active.map((a, i) => ({ team: a.team, human: a.occ.kind === 'human', name: names[i]!, faction: a.occ.faction, color: a.lobbySeat })),
