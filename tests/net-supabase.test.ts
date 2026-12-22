@@ -379,6 +379,31 @@ describe('luojan paluu Supabasen kautta', () => {
     host.close();
     guest.leave();
   });
+
+  // Hiljaiseksi jäänyt luoja
+  it('vieras näkee jo muutamassa sekunnissa, että luojaa odotetaan, vaikka yhteys on vielä auki', async () => {
+    const { old, host, guest } = await inMatch();
+    await new Promise((r) => setTimeout(r, 3_500)); // tavallinen peli: ei turhaa kylttiä
+    expect(guest.state.hostQuiet).toBe(false);
+    expect(host.state.hostQuiet).toBe(false);
+    old.kill(); // luojan sivu katosi sanomatta mitään (kaatui, verkko katkesi, viesti ei mennyt perille)
+    const t0 = performance.now();
+    await waitFor(() => guest.state.hostQuiet, 5_000);
+    expect(performance.now() - t0).toBeLessThan(4_500);
+    expect(guest.state).toMatchObject({ connection: 'online', hostAway: false });
+    host.close();
+    guest.leave();
+  }, 20_000);
+
+  it('tauolla luoja ei lähetä näkymiä, joten hiljaisuus ei ole merkki poissaolosta', async () => {
+    const { host, guest } = await inMatch();
+    guest.pause();
+    await waitFor(() => !!guest.state.status?.paused);
+    await new Promise((r) => setTimeout(r, 3_500));
+    expect(guest.state.hostQuiet).toBe(false);
+    host.leave();
+    await waitFor(() => guest.state.room === null);
+  }, 20_000);
 });
 
 describe('sulkeutuvan sivun viesti Supabasen REST-rajapinnan kautta', () => {
