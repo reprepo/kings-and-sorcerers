@@ -130,10 +130,13 @@ export function fleetGoal(m: Mind, nav: Naval): [WarKind, number][] {
   return out;
 }
 
-/** Seuraava sota-alus telakalle, tai null. Kuljetuslaivoja ei saa puuttua, eikä uuteen saareen säästetä juuri nyt. */
+/**
+ * Seuraava sota-alus telakalle, tai null. Kuljetuslaivoja ei saa puuttua (tason rajaan asti: täyden ruoan lisälaivat eivät
+ * pidätä sota-aluksia, naval.ts glutted), eikä uuteen saareen säästetä juuri nyt.
+ */
 export function warshipProduct(m: Mind): WarKind | null {
   const nav = navalOf(m);
-  if (!nav || nav.saving || unitCount(m, 'transportShip') < nav.shipGoal) return null;
+  if (!nav || nav.saving || unitCount(m, 'transportShip') < Math.min(nav.shipGoal, m.skill.ships)) return null;
   let used = 0;
   for (const k of WAR_KINDS) used += unitCount(m, k) * foodOf(k);
   // Sota-alusten ruoka enintään 45 % (vaikea 60 %, jotta lippulaivakin mahtuu) maajoukkojen ruoasta: maihinnousut ensin.
