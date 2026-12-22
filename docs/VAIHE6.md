@@ -761,3 +761,56 @@ Classic, 60 min, parittomissa Noble aloittaa. Vertailuversiossa `dwindling` pala
 
 Päätössääntö oli: jos säästön kanssa yli 45 minuutin otteluita on vähintään 4 enemmän, syy etsitään. Kumpikaan versio ei tuottanut yhtään yli
 45 minuutin ottelua, ja `kulta2` ja `kulta4` ratkesivat nyt 36,6 ja 31,7 minuutissa. Kohta suljetaan vaihteluna, eikä koodia muutettu.
+
+## Saariston sääntöjen osuudet, nopeus ja paluu selaimessa (22.12.2026)
+
+Edellisen Saaristo-osion säännöt poistettiin yksi kerrallaan väliaikaisella kytkimellä. Kartta 166, raja 45 min, parittomissa siemenissä Noble aloittaa. Kulta = voittajan kulta lopussa, keskiarvo.
+
+- **Sarja 1:** `saari12..23` tavallinen ja `saari0..5` vaikea, pohja bdd1a77.
+- **Sarja 2:** `saari24..35` tavallinen ja `saari6..11` vaikea, pohja 0befd10. Näitä siemeniä ei ole käytetty kehityksessä.
+
+| Poistettu sääntö | Sarja 1: ratkesi | min | kulta | Sarja 2: ratkesi | min | kulta | Päätös |
+|---|---|---|---|---|---|---|---|
+| (kaikki mukana) | 17/18 | 33,9 | 3 800 | 14/18 | 35,0 | 6 371 | – |
+| Hiljaisia laivoja ei lasketa (`silentShips`) | 14/18 | 37,0 | 4 370 | – | – | – | jää, luultavasti hyötyä |
+| Purku yhteen paikkaan (`landingBeaches`) | 15/18 | 33,4 | 3 275 | – | – | – | jää, luultavasti hyötyä |
+| Laiva ennen varausta (`training.ts`) | 15/18 | 32,8 | 4 783 | 14/18 | 35,3 | 4 927 | jää, luultavasti hyötyä |
+| Puun osuus 0,65 (`shareWork`) | 16/18 | 36,1 | 6 112 | 12/18 | 37,0 | 6 978 | jää, luultavasti hyötyä |
+| Reitti avomerellä (`seaLane`) | 16/18 | 32,8 | 4 366 | 14/18 | 35,2 | 6 722 | jää, korjaa vian |
+| Kuningas pois jäältä (`offIce`) | 12/15 | 31,6 | 3 989 | – | – | – | jää, korjaa vian |
+| Alle kolmen joukon nouto (`planRescue`) | 17/18 | 33,7 | 5 685 | 13/18 | 34,7 | 6 305 | jää, korjaa vian |
+| Umpinainen kohde (`landings`) | 17/18 | 32,9 | 4 003 | 13/18 | 35,4 | 5 267 | jää, korjaa vian |
+| Rantakäsky 5 s (`stepSail`) | 17/18 | 33,9 | 3 800 | 15/18 | 35,0 | 6 192 | jää, korjaa vian |
+| Kaksinkertainen laivasto (`rich`) | 17/18 | 33,1 | 3 291 | 14/18 | 34,4 | 6 767 | **poistettu** |
+
+Yhden tai kahden ottelun ero 18:sta voi olla kohinaa, joten myös "luultavasti hyötyä" on arvio: ratkenneita oli ilman sääntöä 2–3 vähemmän sarjassa 1 tai yhteensä 2–3 vähemmän molemmissa. Säännöt, joista ei näkynyt hyötyä, jäivät käyttäjän päätöksellä vain, jos ne korjaavat aiemmin todetun vian (yllä oleva osio):
+
+- `offIce`: ilman sitä `saari0`:ssa molemmat kuninkaat kuolivat samalla hetkellä jäiden lähtiessä (22,83 min). Sarjasta 1 puuttuu kolme vaikeaa ottelua.
+- Rantakäsky ei muuttanut yhtään sarjan 1 ottelua ja muutti sarjasta 2 vain yhden. Se jää varmistukseksi, ja `tests/ai-landing.test.ts` kattaa sen.
+- `rich` lisättiin `saari4`:n takia, mutta `saari4` kulkee nyt täysin samoin ilman sitä.
+
+Uudet testit (`tests/ai-isle-rules.test.ts`): puun osuus, laiva varauksen ohi ja kolmen joukon nouto. Jokainen kaatuu, jos sääntö poistetaan. Kaksinkertaiselle laivastolle ei tehty testiä, koska se poistettiin.
+
+**`saari14` (tavallinen) suljetaan vaihteluna.** Se ratkeaa 52,7 minuutissa eli pian rajan jälkeen. Se ratkeaa alle 45 minuutissa, kun pois otetaan mikä tahansa neljästä toisistaan riippumattomasta säännöstä (reitti, purku yhteen, hiljaiset laivat, puun osuus), joten yksittäistä syytä ei ole.
+
+**Kullan kasautuminen: avoinna.** `saarivoitto6`:n toisella aloituksella voittajalle jäi 18 977 kultaa. Syy näkyi minuuttikirjauksesta: 17. minuutista alkaen ruoka oli täynnä (250/250), puuta oli 1 300–3 000, varaus enintään 400/200, kaikki tutkimukset tehty ja parakkeja enimmäismäärä. Kaivajat toivat jopa 2 500 kultaa minuutissa, eikä sille ollut käyttöä. Uudella pohjalla 0befd10 samat ottelut jättävät 25 ja 4 016 kultaa ilman tätä koskevaa muutosta, mutta sarjassa 2 neljällä 14 voittajasta oli yhä yli 8 000.
+
+Kokeiltu ja hylätty: kun kultaa on yli 3 000 ja `glutted` pätee, viisi lisätornia kotiin, kaksi laajennuksiin, päivitys tykkitorneiksi ja puuta enemmän. Sarjassa 2 kulta laski 6 371 → 3 864 ja yli 8 000 kullan voittajat 4 → 1, mutta otteluita ratkesi vähemmän (14/18 → 12/18). Kahden ottelun ero voi olla kohinaa, mutta ehto oli, ettei ratkeavuus laske.
+
+**Classic `hd-2` suljetaan.** Häviäjä tunsi 10. minuuttiin mennessä kartan kaikki kahdeksan kaivosta, ja sillä oli vapaa laajennuspaikka (65,71). Se menetti armeijansa ja päärakennuksensa minuuteilla 17–22, joten kullan puute oli häviön seuraus eikä tiedustelun vika.
+
+**Nopeus.** `addUnit` loi yksikön, jossa oli vähintään 128 kenttää, ja V8 vaihtoi sen hitaaseen muotoon. Seitsemän viimeistä kenttää asetetaan nyt vasta olion luonnin jälkeen. Testi "200 joukkoa ja 60 muuria" (raja 1,5 ms) vei ennen yksin ajettuna 2,0–2,4 ms ja menee nyt läpi: kolmesti peräkkäin keskikuormalla 8–9 ja kerran koko sarjassa. Tarkistussumma oli sama joka askeleella kahdeksassa ottelussa (Classic, Saaristo, kolmen pelaajan FFA ja 2–2).
+
+**Luojan paluu kahdella selaimella** (headless Chromium, paikallinen välittäjä huoneen oikealla koodilla `relay/src/room.ts`, kuormitettu kone). Ajat alkavat siitä, kun välittäjä menetti luojan. Koodi säilyi, paluu alkoi kuvasta, tarkistussumma täsmäsi, eikä kumpaakaan varoitusta tullut.
+
+| Tapaus | Vieras näki odotuksen | Vieras pelaa | Luoja pelaa |
+|---|---|---|---|
+| Uudelleenlataus | 0,8 s | 6,3 s | 7,9 s |
+| Tauon aikana | 0,1 s | 5,8 s | 6,2 s |
+| Vieras luovuttanut, luovutus lokista | 0,3 s | 5,8 s | 7,5 s |
+| Vieras luovuttanut, luovutus kuvassa | 0,3 s | 7,3 s | 9,9 s |
+| Saaristo, lastattu laiva merellä | 0,3 s | 3,6 s | 8,6 s |
+| Välilehti suljettu ja avattu | 0,5 s | 22,5 s | 23,2 s |
+| Koko selain käynnistetty uudelleen | 0,3–0,4 s | 15–22 s | 22–24 s (3/4) |
+
+Kahdessa viimeisessä on mukana 3–4 sekunnin tarkoituksellinen odotus ja sivun avaaminen. Yksi selaimen uudelleenkäynnistys jäi alkuvalikkoon, luultavasti tallennuksen haun 3 sekunnin rajan takia; raja korjattiin commiteissa 4de6f77 ja 977c045. Kuvan otto vei 10–65 ms (mediaani 28) luojan workerissa. Näkyvää nykimistä ei voitu arvioida, koska ohjelmistopiirto oli liian hidas. Paluussa välähtänyt "Aikaa palata 0 s" on korjattu (`runner.ts`).

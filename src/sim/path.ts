@@ -26,6 +26,15 @@ const MINE_COST = 100;
 export const SAIL_ICE_COST = 1 / SHIP_ICE_SPEED;
 export const ROW_WATER_COST = 4 / ROW_SPEED; // lähetti ja scout kävelevät noin 4 ruutua sekunnissa
 export const openTo = (way: Way, t: number): boolean => OPEN[way][t] === 1;
+const SHORE_SWAP_COST = 3; // alun kotimatkan scout kiertää mieluummin näin monta ruutua kuin vaihtaa venettä ja ratsua (findPath, strictShore)
+/**
+ * Alun kotimatkan scoutin (envoy.ts) oikaisu: merellä vain tunnettua vettä, maalla vain tunnettua maata. Jää on sille maata
+ * (talven jääreunus), ja tuntematon voi paljastua kummaksi tahansa: molemmissa vene ja ratsu vaihtuisivat kesken oikaisun.
+ */
+export const SHORE_ONLY = {
+  wet: Uint8Array.from({ length: 256 }, (_, t) => (t === T.WATER ? 1 : 0)),
+  dry: Uint8Array.from({ length: 256 }, (_, t) => (t !== T.UNKNOWN && t !== T.WATER && walkOk(t) ? 1 : 0)),
+};
 
 /** Voiko joukko uskoa pääsevänsä ruutuun: kuljettava tai tuntematon. */
 export function walkable(nav: Uint8Array, x: number, y: number, way: Way = 'walk'): boolean {
@@ -140,9 +149,10 @@ function sameRegionGoal(nav: Uint8Array, r: Regions, way: Way, start: number, go
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
  * mud = hitaat ruudut: kävelijälle muta, laivalle kartan miinat, jotka kierretään aina, kun muu reitti on olemassa.
  * iceCost = jään kustannuskerroin (talvella 1, sulamisvaroituksen aikana suurempi, jotta sulava jää kierretään).
+ * strictShore = alun kotimatkan scout (envoy.ts): vino askel ei vaihda hetkeksi venettä ja ratsua.
  * regions = Saariston saaret ja merialueet: mahdoton matka toiselle saarelle tai merelle hylätään heti (sameRegionGoal).
  */
-export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null): number[] {
+export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null, strictShore = false): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
   const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
@@ -191,10 +201,21 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
+      // strictShore: soutaja ei hipaise vinottain veden kulmaa maalla eikä maan kulmaa merellä: se vaihtaisi hetkeksi venettä ja ratsua.
+      if (strictShore && diagonal && way === 'row') {
+        const a = nav[cy * N + x], b = nav[y * N + cx], wet = kind === WATER;
+        // Tuntematon voi paljastua vedeksi tai maaksi, eikä reittiä haeta sen jälkeen uudestaan: sen vieressä ei oikaista kulmaa.
+        if (kind === UNKNOWN || nav[cur] === UNKNOWN || a === UNKNOWN || b === UNKNOWN) continue;
+        // Kun molemmat viereiset ovat toista maastoa, ruudut koskettavat vain kulmastaan: vino askel on ainoa tie vaihtamatta
+        // (kielto pakottaisi reitin toisen maaston ruudun kautta, ja vaihto olisi varma).
+        if ((nav[cur] === WATER) === wet && ((a === WATER) !== wet) !== ((b === WATER) !== wet)) continue;
+      }
       const baseMult = kind === UNKNOWN ? UNKNOWN_COST : kind === BUILDING && way === 'breach' ? BREACH_COST
         : kind === ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === WATER && way === 'row' ? ROW_WATER_COST : 1;
       const mult = hasMud && kind !== dry && mud[next] !== 0 ? baseMult * mudCost : baseMult;
-      const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
+      // strictShore: veneen ja ratsun vaihto maksaa, jotta reitti ei oikaise yhden vesiruudun (tai maaruudun) läpi, kun sen voi kiertää.
+      const swap = strictShore && way === 'row' && (nav[cur] === WATER) !== (kind === WATER) ? SHORE_SWAP_COST : 0;
+      const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult + swap;
       const known = mark[next] === round;
       if (known && (heapPos[next] < 0 || cost >= g[next])) continue;
       const hx = Math.abs(x - gx), hy = Math.abs(y - gy);
@@ -212,9 +233,9 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
 }
 
 /** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce/avoidMud = ei oikaise jään tai mudan (laiva: miinojen) yli. */
-export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false, avoidMud?: Uint8Array | null): boolean {
+export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false, avoidMud?: Uint8Array | null, only?: Uint8Array): boolean {
   if (way === 'fly') return true;
-  const N = mapSizeOf(nav), open = OPEN[way];
+  const N = mapSizeOf(nav), open = only ?? OPEN[way]; // only = kelpaavat maastot kulkutavan omien sijaan (SHORE_ONLY)
   const checkMud = avoidMud != null && avoidMud.length === N * N && way !== 'dig', dry = way === 'sail' ? -1 : T.UNKNOWN;
   const r = BODY - 1e-9; // reunan hipaisu ei ole osuma
   const ax = a.x, ay = a.y, bx = b.x, by = b.y;

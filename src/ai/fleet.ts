@@ -25,7 +25,7 @@ import { T, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { foeAir } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, sum } from './geo';
 import { foeBase, isGone, minute, order, ready, unitCount, type Foe, type Mind } from './mind';
-import { glutted, isleNear, isleOf, navalOf, survey, type Naval, type Voyage } from './naval';
+import { isleNear, isleOf, navalOf, survey, type Naval, type Voyage } from './naval';
 import { newsAge } from './scouting';
 import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, isRaider, seaValueOf } from './stats';
 
@@ -100,12 +100,6 @@ const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => s.kind !
 // ---- Laivaston koostumus (telakka kysyy) ----
 
 /**
- * Täyden ruoan ja kertyvän kullan kanssa (glutted) laivasto saa kasvaa kaksinkertaiseksi: yksi vihollisen hävittäjälaiva upotti
- * viiden kuljetuksen maihinnousun, vaikka omaa kultaa oli yli 10 000 (saari4, docs/VAIHE6.md, Saariston maihinnousut 2).
- */
-const rich = (m: Mind): boolean => glutted(m);
-
-/**
  * Tavoiteltu laivasto tärkeysjärjestyksessä: [laji, montako]. Kuljetuslaivat (naval.ts) menevät aina näiden edelle, eikä
  * sota-aluksiin käytetä enempää ruokaa kuin Skill.fleetFood (ja alle 45 %, vaikealla 60 % maajoukkojen ruoasta): maihinnousut voittavat ottelun.
  */
@@ -132,7 +126,6 @@ export function fleetGoal(m: Mind, nav: Naval): [WarKind, number][] {
   if (hard(m)) out.push(['battleship', 1], ['flagship', 1], ['battleship', 2]); // lippulaiva vaatii castlen, muuten ohitetaan (warshipProduct)
   else if (big > 0) out.push(['battleship', 1]);
   out.push(['fighterShip', Math.min(hard(m) ? 4 : 3, 2 + Math.floor(seen.transportShip / 3 + armed * 0.5))]);
-  if (rich(m)) out.push(['fighterShip', 6]);
   out.push(...specials);
   if (hard(m) && big > 0) out.push(['battleship', 3]);
   return out;
@@ -148,7 +141,7 @@ export function warshipProduct(m: Mind): WarKind | null {
   let used = 0;
   for (const k of WAR_KINDS) used += unitCount(m, k) * foodOf(k);
   // Sota-alusten ruoka enintään 45 % (vaikea 60 %, jotta lippulaivakin mahtuu) maajoukkojen ruoasta: maihinnousut ensin.
-  const cap = Math.min(m.skill.fleetFood * (rich(m) ? 2 : 1), Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * (hard(m) ? 0.6 : 0.45)));
+  const cap = Math.min(m.skill.fleetFood, Math.max(6, sum(m.soldiers, (u) => foodOf(u.kind)) * (hard(m) ? 0.6 : 0.45)));
   for (const [kind, n] of fleetGoal(m, nav)) {
     if (unitCount(m, kind) >= n || missingResearch(m.v.research, kind) || (kind === 'flagship' && ready(m, 'castle').length === 0)) continue;
     return used + foodOf(kind) <= cap ? kind : null;
@@ -257,7 +250,7 @@ export function escortVoyage(m: Mind, nav: Naval, v: Voyage): void {
   const pool = warships(m).filter((u) => u.live && dutyOf(f, u) === 'guard' && u.hp > u.maxHp * 0.6 && gap(u, at) < 30
     && (u.kind === 'fighterShip' || (u.kind === 'flagship' && hard(m)) || (u.kind === 'antiAirShip' && air)));
   pool.sort((a, b) => (ESCORT_RANK[a.kind] ?? 9) - (ESCORT_RANK[b.kind] ?? 9) || gap(a, at) - gap(b, at) || a.id - b.id);
-  const picked = pool.slice(0, flee ? 4 : hard(m) || rich(m) ? 6 : 3);
+  const picked = pool.slice(0, flee ? 4 : hard(m) ? 6 : 3);
   if (picked.length === 0) return;
   for (const u of picked) { f.duty.set(u.id, 'escort'); f.told.delete(u.id); }
   // Kuninkaan laivaa seurataan. Maihinnousun ja valtauksen saattajat ajavat omaa reittiään suojapaikkaan purkupaikan
