@@ -10,7 +10,7 @@ import { mineBlocks } from './features';
 import { U } from './ground';
 import type { LightField } from './light';
 import { dashedCircle } from './orders';
-import { hash } from './pen';
+import { hash, TEXT_FONT } from './pen';
 import type { Overlay } from './renderer';
 import { Stamps } from './stamps';
 
@@ -436,7 +436,7 @@ export class BuildingLayer {
       const pill = new Graphics();
       const label = new Text({
         text: '',
-        style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: 22, fontWeight: '600', fill: '#fbf1d8' },
+        style: { fontFamily: TEXT_FONT, fontSize: 22, fontWeight: '600', fill: '#fbf1d8' },
       });
       label.anchor.set(0.5, 0.5);
       hud.addChild(barBack, barFill, pill, label);
