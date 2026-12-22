@@ -36,8 +36,9 @@ export interface Mind {
   clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
-  homeOwners: Map<number, PlayerId>; // aloituspaikan (spawnAnchors-indeksi) ensimmäisen siellä nähdyn päärakennuksen omistaja: sen kotipesä
-  ruins: Map<PlayerId, Vec>;    // kunkin vihollisen viimeksi tuhotuksi todettu kotipesä (fledFrom)
+  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Classicissa spawnAnchors, Saaristossa ringHomes), järjestys ei muutu
+  homeOwners: Map<number, PlayerId>; // aloituspaikan (homeSpots-indeksi) omistaja: ensimmäinen paikka, jolla sen päärakennus nähtiin, on sen kotipesä
+  ruins: Map<PlayerId, Vec>;    // kunkin vihollisen tuhotuksi todettu kotipesä tai sen jälkeen muualla tuhottu päärakennus (fledFrom)
   reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
   outpost: Vec | null;          // minne huijaaminen toivoo väijytystornia
   alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
@@ -64,7 +65,8 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
   // Saaristossa aloitussaaret ovat kehällä tasavälein; muualla aloituspaikat ovat kiinteät.
   const islands = v.mapKind === 'archipelago', players = v.players?.length ?? (v.ally ? 4 : 2);
-  const foeHomes: Vec[] = (islands ? ringHomes(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
+  const homeSpots: Vec[] = (islands ? ringHomes(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
+  const foeHomes = [...homeSpots];
   for (let i = foeHomes.length - 1; i > 0; i--) {
     const j = Math.floor(dice.next() * (i + 1));
     [foeHomes[i], foeHomes[j]] = [foeHomes[j], foeHomes[i]];
@@ -74,7 +76,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
-    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeOwners: new Map(), ruins: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), ruins: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
     isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null, idleIsles: [],
   };
@@ -304,9 +306,14 @@ function seeFoes(m: Mind): void {
       foeBuildings.delete(b.id);
       m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
       // Elossa olevan vihollisen kotipesä on tuhottu. Kaatuneen rauniot eivät kerro mitään, eikä laajennuksen päärakennus
-      // (myös kaatuneen entiselle aloituspaikalle rakennettu): koti on silloin muualla.
-      const home = homeAt(m, b);
-      if (home >= 0 && m.homeOwners.get(home) === b.owner && v.players?.some((p) => p.id === b.owner && p.alive)) m.ruins.set(b.owner!, c);
+      // (myös kaatuneen entiselle aloituspaikalle rakennettu): koti on silloin muualla. Kun kotipesä on jo tuhottu, sen jälkeen
+      // muualla tuhottu päärakennus (uusi tukikohta) on tuoreempi tieto, ja rauniot siirtyvät sinne. Muut rakennukset eivät siirrä
+      // niitä: tukikohdan laidoilla ja kaukana yksinään olevat eivät kerro, minne kuningas pakeni. RUINS_MOVE on sama kuin
+      // piirityksen raja (war.ts siege), jota kauempaa armeija lähtisi marssimaan raunioille.
+      if (b.owner !== undefined && v.players?.some((p) => p.id === b.owner && p.alive)) {
+        const home = homeAt(m, b), ruin = m.ruins.get(b.owner);
+        if ((home >= 0 && m.homeOwners.get(home) === b.owner) || (ruin && isMain(b.kind) && gap(ruin, c) > RUINS_MOVE)) m.ruins.set(b.owner, c);
+      }
     }
   }
   // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
@@ -335,16 +342,22 @@ function seeFoes(m: Mind): void {
   m.foeSeenAt = at > 0 ? at : -1;
 }
 
-/** Aloituspaikka (spawnAnchors-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */
+const RUINS_MOVE = 28;
+/** Aloituspaikka (homeSpots-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */
 function homeAt(m: Mind, b: { kind: BuildingKind; x: number; y: number; size: number; owner?: PlayerId }): number {
   if (!isMain(b.kind) || b.owner === undefined) return -1;
   const c = centreOf(b);
-  return spawnAnchors(m.mapSize).findIndex((a) => gap(a, c) <= 12);
+  return m.homeSpots.findIndex((a) => gap(a, c) <= 12);
 }
-/** Ensimmäinen aloituspaikalla nähty päärakennus on omistajansa kotipesä. Myöhemmin samaan paikkaan rakennettu on laajennus. */
+/**
+ * Ensimmäinen aloituspaikka, jolla omistajan päärakennus nähdään, on sen kotipesä, ja kullakin on vain yksi. Myöhemmin toiselle
+ * aloituspaikalle (käyttämättömälle tai kaatuneen entiselle) tai toisen kotipesään rakennettu päärakennus on laajennus.
+ */
 function noteHome(m: Mind, b: { kind: BuildingKind; x: number; y: number; size: number; owner?: PlayerId }): void {
   const i = homeAt(m, b);
-  if (i >= 0 && !m.homeOwners.has(i)) m.homeOwners.set(i, b.owner!);
+  if (i < 0 || m.homeOwners.has(i)) return;
+  for (const o of m.homeOwners.values()) if (o === b.owner) return;
+  m.homeOwners.set(i, b.owner!);
 }
 
 /** Kuinka suuri osa aloituspaikkaehdokkaan ympäristöstä on nähty (0, jos keskusta on näkemättä): keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla

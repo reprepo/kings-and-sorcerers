@@ -1,11 +1,11 @@
 // Tiedustelu: minne scoutit ja vakoojat lähetetään, milloin tieto on liian vanhaa ja milloin karttaan ei voi luottaa.
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, reaches, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foeLost, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
+import { fieldFrom, fledFrom, foeBase, foeLost, foesNear, isGone, lightMul, minute, order, ready, sightMul, thawWarning, towersNear, unitCount, type Mind } from './mind';
 
 interface Tour { unitId: number; sentAt: number; due: number; goal: 'base' | 'doubt' | 'land' }
-export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number }
-export const createScouting = (m: Mind): Scouting => ({ tours: [], side: m.dice.next() < 0.5 ? 1 : -1, lost: 0, wait: 0 });
+export interface Scouting { tours: Tour[]; side: 1 | -1; lost: number; wait: number; guessed: Vec[] } // guessed: raunioiden jälkeen kierretyt arvaukset
+export const createScouting = (m: Mind): Scouting => ({ tours: [], side: m.dice.next() < 0.5 ? 1 : -1, lost: 0, wait: 0, guessed: [] });
 
 const LIMIT = 100 * SECOND; // pidemmän reissun jälkeen scoutin uskotaan kaatuneen
 
@@ -51,8 +51,15 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
     goal = 'doubt'; doubt.checked = true;
     points = [doubt.at];
   } else if (!others.includes('base') && ((m.foeBuildings.size === 0 && (m.foeHomes.length > 1 || (newsAge(m) > 45 * SECOND && !foeLost(m)))) || (newsAge(m) > (m.skill.focus ? 75 : 180) * SECOND && !foeLost(m)))) {
-    goal = 'base';
-    points = baseTour(m, s, u);
+    // FFA: viimeisen vihollisen kotipesä on tuhottu, ja foeBase on sen jo nähdyt rauniot (fledFrom). Niitä ei kierretä, vaan kunkin
+    // karsimattoman aloituspaikka-arvauksen luona käydään kerran (se karsiutuu, tai paennut kuningas löytyy). Muuten tutkitaan karttaa.
+    const fled = fledFrom(m);
+    const at = fled ? least(m.foeHomes.filter((p) => gap(p, fled) > 16 && !s.guessed.some((q) => gap(p, q) < 1)), (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) : foeBase(m);
+    if (at) {
+      goal = 'base';
+      points = baseTour(m, s, u, at);
+      if (fled) s.guessed.push(at);
+    }
   }
   if (points.length === 0) points = sea ? seaTour(m, u) : landTour(m, u);
   if (points.length === 0) return;
@@ -64,8 +71,8 @@ function send(m: Mind, s: Scouting, u: OwnView): void {
 }
 
 /** Kierros vihollisen tukikohdan laidalla: tornien kantaman ulkopuolelta, joka kerralla toiselta puolelta. */
-function baseTour(m: Mind, s: Scouting, u: OwnView): Vec[] {
-  const base = foeBase(m), known = m.foeSeenAt > 0, spy = u.kind === 'spy';
+function baseTour(m: Mind, s: Scouting, u: OwnView, base: Vec): Vec[] {
+  const known = m.foeSeenAt > 0, spy = u.kind === 'spy';
   const d = gap(base, m.home) || 1, ax = (m.home.x - base.x) / d, ay = (m.home.y - base.y) / d;
   s.side = s.side === 1 ? -1 : 1;
   const sm = sightMul(m), lm = lightMul(m), avoidIce = thawWarning(m);
