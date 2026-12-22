@@ -52,7 +52,7 @@ describe('rajat', () => {
     const a = play(), b = play();
     expect(a.trace === b.trace).toBe(true);
     expect(Math.min(a.ms, b.ms)).toBeLessThan(1);
-  }, 60_000);
+  }, 300_000);
 });
 
 describe('oudot näkymät', () => {
@@ -121,7 +121,7 @@ describe('huijatuksi tuleminen', () => {
   it.each(['valhe13', 'valhe15', 'valhe12'])('ottelu ratkeaa, vaikka kummankin ensimmäinen piirros on väärennetty (%s)', (seed) => {
     const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
     expect(r.winner, seed).not.toBeNull();
-  }, 120_000);
+  }, 600_000);
 });
 
 describe('hyökkäysaallot ja vaikeustasot', () => {

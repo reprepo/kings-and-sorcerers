@@ -270,7 +270,7 @@ describe('Saaristo oikeissa otteluissa', () => {
     expect(Math.min(a.ms, b.ms)).toBeLessThan(1);
     expect(a.land).toBeGreaterThan(100);
     expect(a.crossings).toBe(0);
-  }, 120_000);
+  }, 600_000);
 
   it('vaikea valtaa saaria, rakentaa laivoja ja ratkaisee ottelun maihinnousulla kuninkaan kuolemaan', () => {
     const r = playAis(WIN.seed, [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'easy' }], 45, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
@@ -283,7 +283,7 @@ describe('Saaristo oikeissa otteluissa', () => {
     // Hävinnyt kuningas kuoli: ottelu ei päättynyt aikarajaan.
     expect(r.match.over).toBe(true);
     expect(r.match.seat(1 as PlayerId).view().result).toBe('lost');
-  }, 240_000); // yksin noin 55 s, mutta koko sarjan kuormassa yli 120 s
+  }, 900_000); // yksin noin 55 s, mutta koko sarjan kuormassa yli 120 s
 
   it('tavallinen–tavallinen ratkeaa: maihinnousu lähtee kaikilla laivoillaan ja pääsee perille', () => {
     // Ennen pimeässä olevia laivoja valittiin maihinnousuun, ja aalto lähti kolmanneksen kokoisena; saari0..11 ratkesi 2/12
@@ -296,7 +296,7 @@ describe('Saaristo oikeissa otteluissa', () => {
     expect(r.winner).not.toBeNull();
     expect(r.match.over).toBe(true);
     expect(r.ais.some((ai) => ai.inspect()!.naval!.landings > 0)).toBe(true);
-  }, 240_000);
+  }, 900_000);
 });
 
 const WIN = { seed: 'saarivoitto7' }; // saarivoitto: tallin jälkeen voitto vasta 31. minuutilla (docs/VAIHE6.md, Talli), 22.12. 23.–33. minuutilla

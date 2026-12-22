@@ -2,6 +2,7 @@
 import { advanceAreaGold, advanceAreaWood, continueAreaWork } from './area';
 import { addBuilding, canPlaceOn, canRepair, canRepairMachine, isDamaged, isMachineDamaged, missingFor } from './buildings';
 import { lightTo, sightTo, unitSight } from './climate';
+import { hostilesOf } from './combat';
 import { BUILDINGS, isMain, isShip } from './data';
 import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
@@ -237,8 +238,11 @@ function collect(w: World, u: Unit): void {
     }
   }
   const r = resourceRect(w, u.gather!);
-  const drop = nearestDrop(w, u.owner, u, g.kind);
-  if (!walkTo(w, u, r, true, drop ? (p) => dist(p, centreOf(drop)) : undefined)) {
+  let drop: Vec | null | undefined; // haetaan vasta, kun työpaikkaa valitaan: yleensä paikka on jo valittu
+  if (!walkTo(w, u, r, true, (p) => {
+    if (drop === undefined) { const b = nearestDrop(w, u.owner, u, g.kind); drop = b && centreOf(b); }
+    return drop ? dist(p, drop) : 0;
+  })) {
     u.worked = 0;
     // Puulle ei pääse: kokeillaan sellaista, jonka luo pääsee varmasti.
     if (u.restUntil > w.tick && g.kind === 'wood') {
@@ -289,15 +293,14 @@ function chop(w: World, tile: number): void {
 
 /** Onko lähellä aseistettu vihollinen, jonka oma puoli näkee. */
 export function threat(w: World, u: Unit, at: Vec, r: number): boolean {
-  const all = w.units, team = u.team, r2 = r * r, ax = at.x, ay = at.y;
+  const all = hostilesOf(w, u.team), team = u.team, r2 = r * r, ax = at.x, ay = at.y;
   for (let i = 0; i < all.length; i++) {
     const o = all[i];
-    if (o.dead || o.safe || o.burrowed || !hostile(team, o)) continue;
     const dx = o.x - ax;
     if (dx > r || dx < -r) continue;
     const dy = o.y - ay;
     if (dy > r || dy < -r || dx * dx + dy * dy > r2) continue;
-    if (looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o))) return true;
+    if (!o.dead && !o.safe && !o.burrowed && hostile(team, o) && looksArmed(o) && noticeable(w, o) && (at === u || inSight(w, u, o))) return true;
   }
   return false;
 }

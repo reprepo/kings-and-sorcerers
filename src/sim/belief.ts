@@ -1309,8 +1309,9 @@ function lightTerrain(w: World, b: Belief): void {
   const ground = groundOf(w, b);
   let news = false;
   for (const o of w.buildings) {
+    if (!mine(b, o) || !o.done || BUILDINGS[o.kind].light === 0) continue;
     const light = buildingLight(w, o.kind, centreOf(o));
-    if (!mine(b, o) || !o.done || light === 0 || (b.litBuildings.get(o.id) ?? 0) >= light) continue;
+    if (light === 0 || (b.litBuildings.get(o.id) ?? 0) >= light) continue;
     b.litBuildings.set(o.id, light);
     if (reveal(w, b, centreOf(o), light)) news = true;
   }

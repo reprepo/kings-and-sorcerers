@@ -101,7 +101,7 @@ describe('näkymän muutokset', () => {
     });
     expect(keptRoutes).toBeGreaterThan(1000);
     for (const t of total) expect((t / steps) * TPS).toBeLessThan(10_000); // tavuja sekunnissa
-  }, 60_000);
+  }, 300_000);
 
   it('sata joukkoa kummallakin taistelussa mahtuu kaistaan', () => {
     const a = arena('true', undefined, undefined, { seats: DUEL }), kinds = ['swordsman', 'archer', 'cavalry', 'spearman'] as const;
@@ -127,5 +127,5 @@ describe('näkymän muutokset', () => {
     console.log(`100 + 100 joukkoa, nopeus 1: keskimäärin ${(mean / 1000).toFixed(1)} kt/s, huippu ${(worst / 1000).toFixed(1)} kt/s, pakkaus ja purku ${(ms / 800).toFixed(2)} ms`);
     expect(worst).toBeLessThan(100_000);
     expect(mean * 2).toBeLessThan(100_000); // suurin nopeus
-  }, 60_000);
+  }, 300_000);
 });

@@ -147,6 +147,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
   const open = OPEN[way];
   const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
   const mudCost = way === 'sail' ? MINE_COST : MUD_PATH_COST, dry = way === 'sail' ? -1 : T.UNKNOWN; // tuntematon ruutu ei ole mutaa, mutta miina voi olla siinä
+  const UNKNOWN = T.UNKNOWN, BUILDING = T.BUILDING, ICE = T.ICE, WATER = T.WATER;
   searched = 0;
   const sx = clampTile(from.x, N), sy = clampTile(from.y, N);
   const wantX = clampTile(to.x, N), wantY = clampTile(to.y, N);
@@ -190,8 +191,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      const baseMult = kind === T.UNKNOWN ? UNKNOWN_COST : kind === T.BUILDING && way === 'breach' ? BREACH_COST
-        : kind === T.ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === T.WATER && way === 'row' ? ROW_WATER_COST : 1;
+      const baseMult = kind === UNKNOWN ? UNKNOWN_COST : kind === BUILDING && way === 'breach' ? BREACH_COST
+        : kind === ICE ? (way === 'sail' ? SAIL_ICE_COST : iceCost) : kind === WATER && way === 'row' ? ROW_WATER_COST : 1;
       const mult = hasMud && kind !== dry && mud[next] !== 0 ? baseMult * mudCost : baseMult;
       const cost = g[cur] + (diagonal ? Math.SQRT2 : 1) * mult;
       const known = mark[next] === round;
