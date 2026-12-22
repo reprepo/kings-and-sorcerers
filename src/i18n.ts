@@ -299,8 +299,9 @@ export const SPELL_NAMES_FI: Record<SpellKind, string> = {
 
 export const FACTION_NAMES_COMMON: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
 
-export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor' };
-export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
+export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor', siege: 'Catapults', bows: 'Bows', arrows: 'Arrows' };
+export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat', siege: 'Katapultit', bows: 'Jouset', arrows: 'Nuolet' };
+export const UPGRADE_GENITIVE_FI: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen', siege: 'Katapulttien', bows: 'Jousien', arrows: 'Nuolten' };
 export const RESEARCH_NAMES_EN: Record<ResearchKind, string> = {
   explosives: 'Explosives', beasts: 'Beast taming', forbiddenMagic: 'Forbidden magic', heavyShips: 'Heavy ships', diving: 'Diving',
 };
@@ -776,7 +777,7 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? `${buildingName(m.what, 'fi')} murtui.` : `${buildingName(m.what, 'en')} breached.`;
     case 'researched':
       return fi
-        ? `${m.research === 'weapons' ? 'Aseiden' : 'Haarniskojen'} taso ${m.level} valmistui.`
+        ? `${UPGRADE_GENITIVE_FI[m.research]} taso ${m.level} valmistui.`
         : `${UPGRADE_NAMES_EN[m.research]} level ${m.level} complete.`;
     case 'learned':
       return fi ? `Kehitys valmistui: ${researchName(m.research, 'fi')}.` : `Research complete: ${researchName(m.research, 'en')}.`;
@@ -1088,8 +1089,8 @@ export const aiLevelLabel = (level: 'easy' | 'normal' | 'hard', lang: Lang = cur
     : (level === 'easy' ? 'Easy AI' : level === 'normal' ? 'Normal AI' : 'Hard AI');
 
 export const productNameOf = (k: ProductKind, isBuildingUpg: boolean, lang: Lang = currentLang): string =>
-  k === 'weapons' || k === 'armor'
-    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k]
+  k in UPGRADE_NAMES_EN
+    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k as UpgradeKind]
     : k in RESEARCH_NAMES_EN
     ? researchName(k as ResearchKind, lang)
     : isBuildingUpg
