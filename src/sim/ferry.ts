@@ -31,6 +31,8 @@ import { dist, vec, type Building, type Gather, type Unit, type World } from './
 
 /** Näin kauan lautta odottaa noutorannassa saapumisen tai viimeisen nousun jälkeen. */
 export const FERRY_WAIT = 20 * TPS;
+/** Näin kauan saapumisestaan tyhjä lautta odottaa matkustajia, jotka ovat yhä tulossa: pitkä kävely rantaan tai viivästys matkalla. */
+export const EMPTY_WAIT = 60 * TPS;
 const REACH = 3;          // näin kaukana (Chebyshev) tunnetusta maasta oleva tuntematon lasketaan vielä maaksi
 const BERTH_GAP = 4;      // saman ryhmän lautat pysähtyvät vähintään näin kauas toisistaan
 
@@ -239,8 +241,8 @@ function coming(w: World, p: Unit, c: Unit, seq: number, riderSeq: number): bool
 
 /**
  * Lautta on noutorannassa (nykyinen vaihe on lautan purku). true = vaihe on hoidettu tältä askeleelta: lautta odottaa, tai
- * kukaan ei tullut kyytiin, jolloin purku ohitetaan, omistaja kuulee siitä ja lautta palaa lähtöpaikkaansa (Step.riders.back),
- * ellei sillä ole jonossa muuta. false = lähdetään purkamaan.
+ * kukaan ei tullut kyytiin, jolloin purku ohitetaan. Jos kukaan ei ole enää tulossakaan, omistaja kuulee siitä ja lautta palaa
+ * lähtöpaikkaansa (Step.riders.back), ellei sillä ole jonossa muuta. false = lähdetään purkamaan.
  */
 export function ferryHold(w: World, c: Unit): boolean {
   const s = c.current!, f = s.riders!;
@@ -259,18 +261,25 @@ export function ferryHold(w: World, c: Unit): boolean {
     else if (p.aboard === 0 && coming(w, p, c, s.seq, f.seq)) waiting++;
   }
   if (aboard > st.aboard) { st.aboard = aboard; st.until = w.tick + FERRY_WAIT; }
-  if (waiting > 0 && w.tick < st.until) { holdPost(w, c); return true; }
+  // Tyhjä lautta ei lähde FERRY_WAITin jälkeen, jos joku on yhä tulossa: se lähtisi ilman ketään, ja rantaan ehtivät jäisivät
+  // ilman kyytiä. st.until on tyhjällä lautalla yhä saapumisesta laskettu, joten yläraja on EMPTY_WAIT saapumisesta.
+  const empty = aboard === 0 && c.cargo.length === 0;
+  if (waiting > 0 && (w.tick < st.until || (empty && w.tick < st.until - FERRY_WAIT + EMPTY_WAIT))) { holdPost(w, c); return true; }
   st.left = true;
-  if (aboard > 0 || c.cargo.length > 0) return false; // kyydissä voi olla myös edellisen käskyn aikana nousseita
+  if (!empty) return false; // kyydissä voi olla myös edellisen käskyn aikana nousseita
   halt(c);
   c.active = null;
   c.stepDone = true;
-  if (c.thrall === null) {
+  // Paluu ja uutinen vain, kun kukaan ei ole enää tulossa. Ylärajaan asti odotettu lautta jää rantaan: tulijat ovat yhä matkalla.
+  if (c.thrall === null && waiting === 0) {
     w.news.push({ kind: 'ferryEmpty', owner: c.owner, what: null, at: vec(c), unitId: c.id });
     if (f.back && c.queue.length === 0) c.queue.unshift(f.back); // pelaajan uusi käsky korvaa paluun kuten minkä tahansa vaiheen
   }
   return true;
 }
+
+/** Lautan oma paluu lähtöpaikkaansa tyhjäksi jäätyään (belief.ts, sendFerry): sen ajan lautta on vapaa uuteen kutsuun. */
+export const returning = (s: { kind: string; id: string } | null | undefined): boolean => !!s && s.kind === 'move' && s.id.endsWith('.back');
 
 /** Autolautan tehtävä näkymää varten: odottaa kyytiläisiä noutorannassa tai sukkuloi työläisille. */
 export const dutyOf = (u: Unit): FerryDuty | null =>
