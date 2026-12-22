@@ -65,6 +65,8 @@ export const crewLevel = (aboard: number): number => (aboard <= 0 ? 0 : Math.min
 
 /** Lingon heitto millisekunteina: varsi singahtaa ylös, jää hetkeksi keinumaan ja vinssataan takaisin alas. */
 const SWING_UP = 120, SWING_REST = 330, SWING_BACK = 1500, SLING_TIP = 2.75;
+/** Näin kauan lyönnin jälkeen työläinen pitää kirvestä kädessä (lyöntien väli on 1,5 s). */
+const AXE_MS = 2500;
 /** Varren asento, kun laukaisusta on kulunut ms. null = varsi on alhaalla ja kivi lingossa. */
 export function swingPose(ms: number): number | null {
   const last = SWINGS - 1;
@@ -281,8 +283,9 @@ export class Figure {
     const wing = live && !o.landed && flaps(o.kind, o.faction) ? flapPhase(o.kind, o.now, hash(this.id, 8)) : null;
     const plain: ArtName = swing !== null ? `unit.catapult.brute.swing.${swing}.${o.look === 'enemy' ? 'enemy' : 'own'}`
       : wing !== null && flaps(o.kind, o.faction) ? flapArt(o.kind, o.faction, flapFrame(wing), o.look === 'enemy' ? 'enemy' : 'own') : o.landed && o.kind === 'griffinRider' ? `unit.griffinRider.landed.${o.look}` : under ? `unit.mole.under.${o.look === 'ghost' ? 'ghost' : 'own'}` : work && o.kind === 'worker' ? `unit.worker.${o.faction}.busy${o.look === 'enemy' ? '.enemy' : ''}`
+      : o.kind === 'worker' && (o.look === 'own' || o.look === 'enemy') && o.now - this.lunge.born < AXE_MS ? `unit.worker.${o.faction}.wood.${o.look}` // taistelee kirveellä
       : o.kind === 'worker' && o.job && o.job !== 'gold' && (o.look === 'own' || o.look === 'ghost') ? `unit.worker.${o.faction}.${o.job === 'wood' ? 'wood' : 'build'}.${o.look}`
-      : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}.${o.look}`
+      : rowing ? `unit.${o.kind as 'scout' | 'messenger'}.${o.faction}.row${live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004 && Math.floor(o.now / 380 + hash(this.id, 7) * 2) % 2 ? 1 : 0}${o.crew && o.kind === 'scout' ? '.pupil' : ''}.${o.look}` as ArtName
       : dived ? 'unit.submarine.dived'
       : ship && o.look === 'own' && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.own.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen

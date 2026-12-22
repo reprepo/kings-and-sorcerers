@@ -3,7 +3,7 @@ import type { BuildingKind, Game, UnitKind, Vec } from '../sim/types';
 import { createAir, fleeByAir, forgetAir, kingAway, runAir, type Air } from './air';
 import { createCarts, runCarts, type Carts } from './carts';
 import { createDeceit, runDeceit, trainTricksters, type Deceit } from './deceit';
-import { createDefence, defend, findThreat, lastStand, outpostDefenders, type Defence } from './defence';
+import { createDefence, defend, findThreat, lastPush, lastStand, outpostDefenders, type Defence } from './defence';
 import { createEconomy, kingHome, runEconomy, type Economy } from './economy';
 import { MINUTE, SECOND, gap } from './geo';
 import { createGriffins, runGriffins, type Griffins } from './griffins';
@@ -119,6 +119,7 @@ export function createAi(opts: { seed: string; level: Level; shift?: number }): 
 
 function fight({ m, defence, war, air, naval, recruits }: Brain): void {
   if (m.tick > MINUTE && lastStand(m, defence)) return;
+  if (lastPush(m, defence)) { runAir(m, air, war); runGriffins(m, recruits.griffins); runMages(m, recruits.mages, war); return; }
   let home = homeTroops(m, war), threat = findThreat(m, home);
   // Laajennukseen hyökätään: sen lähellä olevat joukot puolustavat, ja kotijoukot tulevat apuun.
   if (threat && gap(threat.at, m.home) >= 20) { home = outpostDefenders(m, home, threat.at, war.force); threat = findThreat(m, home); }

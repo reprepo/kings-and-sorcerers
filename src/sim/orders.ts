@@ -14,7 +14,7 @@ import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movem
 import { slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Vec } from './types';
-import { canAttackGround, fellsTrees, flies, isArmed, isShip } from './units';
+import { canAttack, canAttackGround, fellsTrees, flies, isShip } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile } from './workers';
@@ -431,7 +431,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
     return beginAreaStep(w, u, step);
   }
-  if (step.own && (step.targetId === u.id || !isArmed(u.kind))) return false; // kohde ei hyökkää itseensä, eivätkä aseettomat kulje mukana
+  if (step.own && (step.targetId === u.id || !canAttack(u.kind))) return false; // kohde ei hyökkää itseensä, eivätkä aseettomat kulje mukana
   if (step.gather && u.queue.length > 0) { u.gather = { ...step.gather }; return false; } // työ, johon palataan jonon jälkeen
   if (step.kind === 'assist' && !w.buildings.some((b) => b.id === step.site!.id && !b.done)) return false;
   if (step.kind === 'dismantle' && !w.buildings.some((b) => b.id === step.site!.id && canDismantle(w, u.owner, b))) return false;
@@ -516,7 +516,7 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   // Lippulaiva on niin hidas, ettei muu laivasto sovita vauhtiaan siihen: se tulee perässä omaa tahtiaan.
   const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2 && u.kind !== 'flagship';
   u.active = {
-    seq: step.seq, kind: step.kind === 'attack' && isArmed(u.kind) ? 'attack' : 'move',
+    seq: step.seq, kind: step.kind === 'attack' && canAttack(u.kind) ? 'attack' : 'move',
     points, leg: 0, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId, ...(targetId !== step.targetId ? { fakeTree: true as const } : {}),
     ...(step.own ? { own: true } : {}),
