@@ -482,6 +482,15 @@ function ownFerry(w: World, b: Belief, g: Ghost, ids: ReadonlySet<number>): { lo
   return { load, left: u.ferry?.seq === leg.seq && u.ferry.left };
 }
 
+/** Joukon tiedot lautan suunnittelua varten. Kaukaisen lähtöä viivästää käskyn vienti lähimmän kuninkaan tai komentajan luota
+ *  siihen, missä omistaja luulee joukon olevan. */
+function riderOf(w: World, b: Belief, g: Ghost): Carrier {
+  const one = { id: g.id, kind: g.kind, x: g.x, y: g.y };
+  if (g.live) return one;
+  const legs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).map((u) => dist(u, g));
+  return legs.length > 0 ? { ...one, delay: Math.ceil(Math.min(...legs) / STATS.messenger.speed) } : one;
+}
+
 /** Lautat käskylle, jonka ensimmäinen vaihe on first. null = käsky ei vie ketään toiselle saarelle. */
 function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[]): (FerryPlan & { redirects: { carrier: Ghost; drop: Vec }[] }) | null {
   if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
@@ -492,10 +501,10 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids);
     if (own && own.load > 0) loaded.push(g);
-    if (own && !own.left) carriers.push({ id: g.id, kind: g.kind, x: g.x, y: g.y, load: own.load, own: true });
-    else if (!own && freeCarrier(w, b, g)) carriers.push(g);
+    if (own && !own.left) carriers.push({ ...riderOf(w, b, g), load: own.load, own: true });
+    else if (!own && freeCarrier(w, b, g)) carriers.push(riderOf(w, b, g));
   }
-  const plan = planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0), carriers);
+  const plan = planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0).map((g) => riderOf(w, b, g)), carriers);
   const redirects = loaded.filter((g) => !plan?.trips.some((t) => t.carrier.id === g.id)).flatMap((carrier) => {
     const drop = ferryDrop(map, target, carrier);
     return drop ? [{ carrier, drop }] : [];
@@ -536,8 +545,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   board.ferry = lift.seq;
   board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup);
   // Aina maalta, ei jäältä: odotus voi jatkua jään sulamiseen asti.
-  const spots = t.air ? [] : slotsAround(map, t.board, riders.length, undefined, true);
-  board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
+  const spots = slotsAround(map, t.board, riders.length, undefined, true);
+  board.slots = new Map(riders.map((g, i) => [g.id, spots[i] ?? vec(t.board)]));
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';

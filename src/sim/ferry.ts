@@ -13,6 +13,8 @@
 //   tai matkalla.
 // - matkustaja ei odota loputtomiin: jos lautta ei ole noutorannassa määräaikaan (Step.ferryBy: lautan käskyn vienti ja matka väljästi)
 //   mennessä, se jatkaa käskyään ilman lauttaa ja pelaaja kuulee siitä (ferryLate).
+// - lautta ja matkustajat kulkevat toisiaan vastaan: noutopaikka on se rannan kohta (ilmakuljetuksella maaruutu), josta ollaan
+//   aikaisimmin kohderannassa, kun hitaampi ratkaisee lähdön (meetAshore). Laskenta käyttää vain pelaajan karttaa ja tietoja.
 // - keruukäsky saarelle, jolla ei ole varastoa: lautta jää työläisten sukkulaksi (ks. Sukkulointi alempana).
 // - saman ryhmän uusi käsky käyttää ryhmän omaa lauttaa: noutoa odottava lautta saa uuden kohteen, ja jo lähtenyt vie
 //   kyydissä olevat uuteen kohteeseen (Redirect). Tiedustelija soutaa itse, joten se ei tarvitse lauttaa.
@@ -34,15 +36,16 @@ export const FERRY_WAIT = 20 * TPS;
 /** Näin kauan saapumisestaan tyhjä lautta odottaa matkustajia, jotka ovat yhä tulossa: pitkä kävely rantaan tai viivästys matkalla. */
 export const EMPTY_WAIT = 60 * TPS;
 const REACH = 3;          // näin kaukana (Chebyshev) tunnetusta maasta oleva tuntematon lasketaan vielä maaksi
+const DETOUR = 0.2;       // purkurannan lisämatka lähtörannasta painaa näin paljon verrattuna matkaan kohteeseen
 const BERTH_GAP = 4;      // saman ryhmän lautat pysähtyvät vähintään näin kauas toisistaan
 
 /** Lautan valinnassa tarvittavat tiedot joukosta (pelaajan tieto, Ghost). */
-export interface Rider { id: number; kind: UnitKind; x: number; y: number }
+export interface Rider { id: number; kind: UnitKind; x: number; y: number; delay?: number } // delay = arvio, montako askelta käskyn vienti kestää
 /** Lautaksi kelpaava kuljetus. load = kyydissä jo olevien paikat (vain ryhmän omalla lautalla), own = palvelee jo tätä ryhmää. */
 export interface Carrier extends Rider { load?: number; own?: boolean }
 
 /** Yksi lautta: carrier hakee riders noutopaikasta pickup (kuljetuksen paikka) ja purkaa ne drop-kohdassa.
- *  board = mihin matkustajat kävelevät odottamaan, air = ilmakuljetus (matkustajat odottavat paikallaan). */
+ *  board = mihin matkustajat kävelevät sitä vastaan, air = ilmakuljetus. */
 export interface Trip { carrier: Rider; riders: Rider[]; pickup: Vec; board: Vec; drop: Vec; air: boolean }
 /** stranded = tarvitsisivat lautan, mutta vapaata kuljetusta ei ollut. noShore = laiva olisi ollut, mutta kohdesaaren rantaa ei tunneta. */
 export interface FerryPlan { trips: Trip[]; stranded: Rider[]; noShore: boolean }
@@ -74,13 +77,14 @@ const centre = (i: number, N: number): Vec => ({ x: (i % N) + 0.5, y: Math.floor
 const middle = (us: readonly Vec[]): Vec => ({ x: us.reduce((s, u) => s + u.x, 0) / us.length, y: us.reduce((s, u) => s + u.y, 0) / us.length });
 
 /** Rannan kohta saarella island merialueen sea puolella lähinnä pistettä near: water = laivan paikka, land = sen viereinen maaruutu.
- *  taken = saman ryhmän muiden lauttojen paikat, joista pysytään erossa. null = rantaa ei ole. */
-function beach(r: Regions, map: Uint8Array, island: number, sea: number, near: Vec, taken: readonly Vec[]): { water: Vec; land: Vec } | null {
+ *  taken = saman ryhmän muiden lauttojen paikat, joista pysytään erossa. from = mistä tullaan: lähes yhtä läheisistä rannoista
+ *  valitaan tulosuunnan puoleinen, ettei saarta kierretä turhaan. null = rantaa ei ole. */
+function beach(r: Regions, map: Uint8Array, island: number, sea: number, near: Vec, taken: readonly Vec[], from: Vec | null = null): { water: Vec; land: Vec } | null {
   const N = r.size;
   let best: { water: Vec; land: Vec } | null = null, bestD = Infinity;
   for (let i = 0; i < r.sea.length; i++) {
     if (r.sea[i] !== sea) continue;
-    const water = centre(i, N), d = dist(water, near);
+    const water = centre(i, N), d = dist(water, near) + (from ? dist(water, from) * DETOUR : 0);
     if (d >= bestD || taken.some((t) => dist(t, water) < BERTH_GAP)) continue;
     const x = i % N;
     for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
@@ -101,6 +105,89 @@ function landing(r: Regions, map: Uint8Array, island: number, target: Vec): Vec 
     if (r.island[i] !== island || !standable(map[i])) continue;
     const p = centre(i, N), d = dist(p, target);
     if (d < bestD) { best = p; bestD = d; }
+  }
+  return best;
+}
+
+// ---- Kohtaamispaikka ----
+const STRAIGHT = 5, DIAGONAL = 7;   // ruudun hinta matkakentässä: suoraan ja vinottain (7 / 5 ≈ √2)
+const EARLY = 1.01;                 // yhtä nopeista paikoista valitaan se, jossa kohdataan aikaisimmin
+const SAME_SPOT = 3;                // näin lähekkäin seisovien matkustajien matka lasketaan yhteisenä
+
+/** Matka paikasta from jokaiseen ruutuun, johon pääsee ruutuja open pitkin. Yksikkö on viidesosaruutu, -1 = ei pääse. Kulmia ei oiota. */
+function reachMap(from: Vec, N: number, open: (i: number) => boolean): Int32Array {
+  const cost = new Int32Array(N * N).fill(-1), x0 = Math.floor(from.x), y0 = Math.floor(from.y);
+  if (!inMap(x0, y0, N)) return cost;
+  const ring: number[][] = Array.from({ length: DIAGONAL + 1 }, () => []); // ruudut hinnan mukaan: hinta kasvaa enintään DIAGONALin
+  const start = idx(x0, y0, N);
+  cost[start] = 0; ring[0].push(start);
+  for (let d = 0, idle = 0; idle <= DIAGONAL; d++) {
+    const now = ring[d % ring.length];
+    if (now.length === 0) { idle++; continue; }
+    idle = 0;
+    for (const i of now) {
+      if (cost[i] !== d) continue; // löytyi jo lyhyempi matka
+      const x = i % N, y = (i - x) / N;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((dx === 0 && dy === 0) || !inMap(x + dx, y + dy, N)) continue;
+        const j = idx(x + dx, y + dy, N), slant = dx !== 0 && dy !== 0;
+        if (!open(j) || (slant && (!open(idx(x + dx, y, N)) || !open(idx(x, y + dy, N))))) continue;
+        const c = d + (slant ? DIAGONAL : STRAIGHT);
+        if (cost[j] !== -1 && cost[j] <= c) continue;
+        cost[j] = c;
+        ring[c % ring.length].push(j);
+      }
+    }
+    ring[d % ring.length] = [];
+  }
+  return cost;
+}
+const ticks = (cost: number, kind: UnitKind): number => cost / STRAIGHT / STATS[kind].speed;
+
+/** Milloin viimeinen matkustajista on ruudussa i. Infinity = joku ei pääse sinne. */
+function walkers(r: Regions, map: Uint8Array, island: number, riders: readonly Rider[]): (i: number) => number {
+  const N = r.size;
+  const open = (i: number): boolean => (r.island[i] === island ? standable(map[i]) || map[i] === T.UNKNOWN || map[i] === T.GATE : map[i] === T.ICE && r.shore[i] === island);
+  const spots: { at: Rider; cost: Int32Array; slow: number }[] = []; // slow = hitain samassa paikassa: askelta viidesosaruutua kohden
+  for (const g of riders) {
+    let s = spots.find((o) => dist(o.at, g) <= SAME_SPOT && (o.at.delay ?? 0) === (g.delay ?? 0));
+    if (!s) spots.push((s = { at: g, cost: reachMap(g, N, open), slow: 0 }));
+    s.slow = Math.max(s.slow, ticks(1, g.kind));
+  }
+  return (i) => spots.reduce((worst, s) => Math.max(worst, s.cost[i] < 0 ? Infinity : s.cost[i] * s.slow + (s.at.delay ?? 0)), 0);
+}
+
+/** Rannan kohta, josta laiva ja matkustajat ovat aikaisimmin purkupaikalla: molemmat lähtevät heti kohti rantaa, ja hitaampi
+ *  ratkaisee, milloin sieltä päästään lähtemään. null = yhteistä rantaa ei löydy. */
+function meetAshore(r: Regions, map: Uint8Array, island: number, c: Carrier, riders: readonly Rider[], drop: Vec, taken: readonly Vec[]): { water: Vec; land: Vec } | null {
+  const N = r.size, sea = seaAt(r, c), open = (i: number): boolean => r.sea[i] === sea;
+  const walk = walkers(r, map, island, riders), sail = reachMap(c, N, open), haul = reachMap(drop, N, open);
+  let best: { water: Vec; land: Vec } | null = null, bestT = Infinity;
+  for (let i = 0; i < r.sea.length; i++) {
+    if (r.sea[i] !== sea || sail[i] < 0 || haul[i] < 0) continue;
+    const there = ticks(sail[i], c.kind) + (c.delay ?? 0), onward = ticks(haul[i], c.kind);
+    if (there * EARLY + onward >= bestT) continue;
+    const x = i % N, water = centre(i, N);
+    for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
+      if (j < 0 || j >= r.island.length || r.island[j] !== island || !standable(map[j])) continue;
+      const t = Math.max(there, walk(j)) * EARLY + onward;
+      if (t >= bestT || taken.some((o) => dist(o, water) < BERTH_GAP)) continue;
+      best = { water, land: centre(j, N) }; bestT = t;
+    }
+  }
+  return best;
+}
+
+/** Ilmakuljetuksen ja matkustajien kohtaamispaikka: maaruutu, josta ollaan aikaisimmin purkupaikalla. */
+function meetInland(r: Regions, map: Uint8Array, island: number, c: Carrier, riders: readonly Rider[], drop: Vec): Vec | null {
+  const N = r.size, walk = walkers(r, map, island, riders), speed = STATS[c.kind].speed;
+  let best: Vec | null = null, bestT = Infinity;
+  for (let i = 0; i < r.island.length; i++) {
+    if (r.island[i] !== island || !standable(map[i])) continue;
+    const p = centre(i, N), there = dist(c, p) / speed + (c.delay ?? 0), onward = dist(p, drop) / speed;
+    if (there * EARLY + onward >= bestT) continue;
+    const t = Math.max(there, walk(i)) * EARLY + onward;
+    if (t < bestT) { best = p; bestT = t; }
   }
   return best;
 }
@@ -154,10 +241,11 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
       if (c.kind === 'airTransport') {
         const here = middle(riders), drop = landing(r, map, to, target);
         if (!drop) continue;
-        const board = vec(riders.slice().sort((a, b) => dist(a, here) - dist(b, here) || a.id - b.id)[0]);
+        const board = meetInland(r, map, from, c, riders, drop) ?? vec(riders.slice().sort((a, b) => dist(a, here) - dist(b, here) || a.id - b.id)[0]);
         trip = { carrier: c, riders, pickup: board, board, drop, air: true };
       } else {
-        const sea = seaAt(r, c), up = sea ? beach(r, map, from, sea, mid, berths) : null, down = up ? beach(r, map, to, sea, target, drops) : null;
+        const sea = seaAt(r, c), shore = sea ? beach(r, map, from, sea, mid, berths) : null, down = shore ? beach(r, map, to, sea, target, drops, shore.water) : null;
+        const up = down ? meetAshore(r, map, from, c, riders, down.water, berths) ?? shore : shore;
         if (up && !down && drops.length === 0) blind = true;
         if (!up || !down) continue;
         berths.push(up.water); drops.push(down.water);
@@ -222,7 +310,7 @@ export function abandonFerry(w: World, u: Unit): void {
   w.news.push({ kind: 'ferryLate', owner: u.owner, what: null, at: vec(u), unitId: u.id });
 }
 
-/** Matkustaja odottaa lauttaa omalla paikallaan rannassa (ilmakuljetusta paikallaan). restUntil -1 = perillä. */
+/** Matkustaja kävelee lauttaa vastaan omalle paikalleen kohtaamispaikassa ja odottaa siinä. restUntil -1 = perillä. */
 export function waitAshore(w: World, u: Unit): void {
   const s = u.current!, slot = s.slots.get(u.id) ?? s.dest;
   if (u.goal) { if (follow(w, u)) { halt(u); u.post = vec(u); u.restUntil = -1; } return; }
