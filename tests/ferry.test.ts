@@ -297,4 +297,17 @@ describe('autolautta', () => {
     expect(plan.noShore).toBe(true);
     expect(planFerry(map, TARGET, [{ id: 1, kind: 'swordsman', x: 22.5, y: 18.5 }], [])!.noShore).toBe(false);
   });
+
+  it('sama käsky uudelleen, kun lähetti on jo palannut kaukaisen lautan luota: lautta hakee heidät yhä', () => {
+    const a = setup();
+    for (let i = 0; i < 4; i++) a.put(0, 'messenger', 25.5, 15.5 + i);
+    const ship = a.put(0, 'transportShip', 38.5, 33.5), us = [0, 1, 2].map((i) => a.put(0, 'swordsman', 10.5 + i, 20.5)), ids = us.map((u) => u.id);
+    a.run(2);
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    a.until(() => a.b.log.some((l) => l.msg?.k === 'courierDelivered'), 60 * TPS);
+    expect(a.own(ship)?.live).toBe(false);
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => us.every((u) => u.aboard === 0 && gap(u, TARGET) < 4), 180 * TPS);
+  }, 120_000);
 });
