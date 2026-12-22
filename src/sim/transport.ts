@@ -19,7 +19,7 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
-import { abandonFerry, ferryCall, ferryLate, ferryPending, waitAshore } from './ferry';
+import { abandonFerry, ferryCall, ferryLate, ferryPending, ferryWaitsDawn, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
 import { unaware } from './follow';
 import { drop, nextStep } from './orders';
@@ -105,6 +105,11 @@ export const capturable = (u: Unit): boolean => u.cargo.length === 0 && u.aboard
 export function boardStep(w: World, u: Unit): void {
   const c = w.byId.get(u.current!.targetId);
   const lift = u.current!.ferry;
+  // Lautan käsky odottaa kyyhkyn mukana aamua: määräaika ei kulu sinä aikana. Muuten matkustajat luopuisivat yön aikana, ja
+  // aamulla käskynsä saanut lautta tulisi tyhjään rantaan.
+  if (lift !== undefined && u.current!.ferryBy !== undefined && (w.tick + u.id) % TPS === 0 && ferryWaitsDawn(w, u.owner, lift)) {
+    u.current = { ...u.current!, ferryBy: u.current!.ferryBy + TPS }; // vaihe voi olla yhteinen muiden kanssa
+  }
   // Lauttaa on odotettu määräaikaan asti, eikä se ole noutorannassa: jatketaan käskyä ilman sitä.
   if (ferryLate(w, u, c)) { abandonFerry(w, u); endBoard(u); return; }
   // Lautan käsky on yhä viejällään: odotetaan sen mukaan, mitä omistaja tietää, ei lautan todellisen tilan.

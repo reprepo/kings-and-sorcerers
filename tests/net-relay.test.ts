@@ -4,12 +4,12 @@ import { enterAsGuest, enterAsHost, fromGuest, fromHost, guestLeft, hostLost, ty
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { LobbyClient, type SocketLike, type TokenStore } from '../src/net/client';
 import { createHostLink, type HostIn, type HostOut, type WorkerLike } from '../src/net/host-link';
-import { createHostSocket, defaultHubOptions, type HostBackend } from '../src/net/host-socket';
+import { createHostSocket, defaultHubOptions, type HostBackend, type HostSocket } from '../src/net/host-socket';
 import { Hub } from '../src/server/hub';
 import { createRelayHost, createRelayTransport, type RelaySocket } from '../src/net/relay';
 import { isRelayCode } from '../src/net/relay-codes';
 import { HOST_GRACE_MS, REC, RELAY_CLOSE, packRecords, readRecords } from '../src/net/relay-wire';
-import { routeByCode, withSpare } from '../src/net/transport';
+import { returningHost, routeByCode, withSpare, type Hosted } from '../src/net/transport';
 import { createSaveJournal, findResumable, memorySaveDb, type SaveDb } from '../src/net/host-save';
 import type { MatchRecord } from '../src/server/journal';
 
@@ -388,6 +388,43 @@ describe('luojan paluu', () => {
     expect(guest.state.game).toBe(game);
 
     host2.leave();
+    await waitFor(() => guest.state.room === null);
+    await waitFor(() => db.metas.size === 0);
+  }, 30_000);
+
+  it('luojan oma yhteys katkeaa sivun ollessa auki: sama välilehti palaa otteluun itse, ilman sivun latausta', async () => {
+    const relay = fakeRelay(), db = memorySaveDb(), url = 'https://relay.test';
+    const hosted: { now: Hosted | null } = { now: null }, links: HostSocket[] = [];
+    const open = (restore: boolean): HostSocket => { const s = createRelayHost({ url, dial: relay.dial, save: { id: 'tallennus', restore, db } }); links.push(s); return s; };
+    const hostStore = memoryStore();
+    const host = new LobbyClient({ store: hostStore, connect: returningHost(
+      createRelayTransport({ url, dial: relay.dial, store: hostStore, host: () => { hosted.now = { server: 'cloudflare', id: 'tallennus' }; return open(false); } }),
+      hosted, () => open(true),
+    ) });
+    const guest = client(relay.dial);
+    host.create('Aino', 'brute', 'small');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    guest.join(code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room !== null);
+    guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
+    await waitFor(() => host.state.game !== null && guest.state.game !== null);
+    const game = guest.state.game!, own = host.state.game!;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 30; });
+
+    links[0]!.onclose?.({ code: 1006 }); // kuten hiljaisuusvahti tai rikkinäinen näkymä
+    await waitFor(() => links.length === 2, 5_000);
+    await waitFor(() => host.state.connection === 'online' && host.state.game !== null, 10_000);
+    expect(host.state).toMatchObject({ error: null, room: { code, phase: 'match' } });
+    expect(host.state.game).toBe(own); // sama ottelu jatkuu luojalla
+    await waitFor(() => guest.state.connection === 'online' && !guest.state.hostAway, 10_000);
+    expect(guest.state.game).toBe(game);
+    const tick = game.view().tick;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > tick + 5; }, 10_000);
+
+    host.leave();
     await waitFor(() => guest.state.room === null);
     await waitFor(() => db.metas.size === 0);
   }, 30_000);
