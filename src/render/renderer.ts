@@ -259,10 +259,16 @@ export class Renderer {
     this.placed = true;
     this.clamp();
   }
-  centerOn(p: Vec): void {
-    this.cam.x = p.x; this.cam.y = p.y;
+  /** at = näytön kohta (pikseleinä), johon paikka tulee. Puuttuu = näytön keskelle. */
+  centerOn(p: Vec, at: Vec | null = null): void {
+    const { x, y } = this.offset(at);
+    this.cam.x = p.x + x; this.cam.y = p.y + y;
     this.placed = true;
     this.clamp();
+  }
+  /** Montako ruutua kameran keskikohta on näytön kohdasta at. */
+  offset(at: Vec | null): Vec {
+    return at ? { x: (this.size.w / 2 - at.x) / this.cam.zoom, y: (this.size.h / 2 - at.y) / this.cam.zoom } : { x: 0, y: 0 };
   }
   /** Asettaa kameran paikan ja lähennyksen suoraan (esim. alkuvalikon taustapeli). */
   setCamera(x: number, y: number, zoom: number): void {

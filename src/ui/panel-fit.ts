@@ -1,44 +1,76 @@
 // Paneelin leveys: sisältö, joka ei mahdu matalaan ikkunaan yhtenä palstana, levitetään kahteen tai kolmeen palstaan
 // vierittämisen sijaan. Rakennusnapit näkyvät siis aina heti, kun kuningas tai työläinen valitaan.
 
-/** 1 = yksi palsta, 2 ja 3 = palstojen määrä, 4 = kolme palstaa ilman yksittäisten lajien omia osia. */
-export const PANEL_LEVELS = 4;
+/** Kokeillaan järjestyksessä: yksi palsta, kaksi kapeaa (näytön keskikohta jää näkyviin), kaksi, kolme, ja kolme ilman yksittäisten lajien omia osia. */
+const LEVELS = ['', 'leveys-2 kapeat', 'leveys-2', 'leveys-3', 'leveys-3 karsittu'];
+const CHECK_MS = 250; // saman valinnan sisältö tarkistetaan enintään näin usein, jotta iso taistelu ei hidastu
+
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+const KEEP = 40;      // näytön keskikohdan ympärillä pitää näkyä vähintään tämän verran karttaa
+const MIN_GAP = 160;  // kapeampaan väliin paneelin ja oikean laidan ikkunoiden välissä paikkaa ei keskitetä
+const SIDE_KEEP = 160; // oikealla enemmän, jotta leveä tutoriaalikortti ei peitä lavavalon kohtaa
+/** Näytön kohta, johon kartan paikka keskitetään: vapaan alueen keskikohta, jos jokin peittää näytön keskikohdan. null = näytön keskelle.
+ *  map = pikkukartta, bar = yläpalkki, side = oikean laidan ikkunat. */
+export function freeCenter(w: number, h: number, panel: Box | null, map: Box | null, bar: Box | null, side: Box | null): { x: number; y: number } | null {
+  const beside = panel && panel.right > panel.left && panel.top <= h / 2 + KEEP ? panel : null;
+  const end = side && side.right > side.left ? side.left : w;
+  if ((!beside || beside.right < w / 2 - KEEP) && end > w / 2 + SIDE_KEEP) return null;
+  const from = beside?.right ?? 0;
+  if (!beside || end - from >= MIN_GAP) return { x: (from + end) / 2, y: h / 2 };
+  return { x: ((map?.right ?? 0) + end) / 2, y: ((bar?.bottom ?? 0) + beside.top) / 2 };
+}
 
 export class PanelFit {
   private key = '';
   private content = '';
-  private level = 1;
+  private level = 0;
+  private checked = 0;
+  private later = 0;
+  private boxes = new WeakSet<HTMLElement>();
+  private watch: ResizeObserver | null = null;
   private last: { box: HTMLElement; selection: string } | null = null;
-  /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .leveys-3, .karsittu). */
+  /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .kapeat, .leveys-3, .karsittu). */
   constructor(private corner: HTMLElement) {}
 
   /** Mitataan vain, kun valinta, ikkuna tai sisältö muuttuu. Saman valinnan aikana paneeli vain levenee, jottei se
    *  vaihda leveyttään kesken pelin. selection = mitä paneeli näyttää, box = näkyvä paneeli. */
   update(box: HTMLElement | null, selection: string): void {
     if (!box || !box.isConnected) return;
-    if (!this.last) { // ikkunan koko voi vaihtua myös tauolla, jolloin paneelia ei muuten päivitetä
-      const watch = new ResizeObserver(() => {
-        if (!this.corner.isConnected) { watch.disconnect(); this.last = null; } else if (this.last) this.update(this.last.box, this.last.selection);
-      });
-      watch.observe(document.documentElement);
+    if (!this.watch) { // ikkunan, fontin tai pikavalintarivin koko voi vaihtua myös tauolla, jolloin paneelia ei muuten päivitetä
+      this.watch = new ResizeObserver(() => this.again());
+      this.watch.observe(document.documentElement);
+      void document.fonts.ready.then(() => { this.key = ''; this.again(); });
     }
+    // Paneelin oma koko muuttuu myös mittauksesta, mutta saman valinnan aikana paneeli vain levenee, joten ketju päättyy.
+    if (!this.boxes.has(box)) { this.boxes.add(box); this.watch.observe(box); }
     this.last = { box, selection };
-    const key = `${selection}|${innerWidth}x${innerHeight}`;
+    const key = `${selection}|${innerWidth}x${innerHeight}`, now = performance.now();
+    if (key === this.key && now - this.checked < CHECK_MS) {
+      this.later ||= window.setTimeout(() => { this.later = 0; if (this.last) this.update(this.last.box, this.last.selection); }, CHECK_MS);
+      return;
+    }
+    this.checked = now;
     const content = `${box.querySelectorAll('[hidden]').length}|${box.querySelectorAll('*').length}|${box.textContent?.length ?? 0}`;
     if (key === this.key && content === this.content) return;
-    let level = key === this.key ? this.level : 1;
+    let level = key === this.key ? this.level : 0;
     this.key = key; this.content = content;
     this.set(level);
-    while (level < PANEL_LEVELS && this.overflows(box)) this.set(++level);
+    while (level < LEVELS.length - 1 && this.overflows(box, level)) this.set(++level);
     this.level = level;
     this.corner.parentElement?.style.setProperty('--kulma-korkeus', `${this.corner.offsetHeight}px`); // ilmoitukset ja ryhmäpalkki leveimmän paneelin yläpuolella
   }
-  private set(level: number): void {
-    this.corner.classList.toggle('leveys-2', level === 2);
-    this.corner.classList.toggle('leveys-3', level >= 3);
-    this.corner.classList.toggle('karsittu', level === 4);
+  private again(): void {
+    if (!this.corner.isConnected) { this.watch?.disconnect(); this.watch = null; this.boxes = new WeakSet(); return; }
+    this.content = '';
+    if (this.last) this.update(this.last.box, this.last.selection);
   }
-  private overflows(box: HTMLElement): boolean {
+  private set(level: number): void {
+    this.corner.classList.remove('leveys-2', 'leveys-3', 'kapeat', 'karsittu');
+    if (level) this.corner.classList.add(...LEVELS[level]!.split(' '));
+  }
+  private overflows(box: HTMLElement, level: number): boolean {
+    // Kapeissa palstoissa myös leveys voi loppua kesken.
+    if (level === 1 && [...box.querySelectorAll<HTMLElement>('.vieritys, .tiedot, .toimet, .taistelu, .kaskyt, .osto, .laji > *, button')].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)) return true;
     return [box, ...box.querySelectorAll<HTMLElement>(':scope > .vieritys')].some((e) => e.scrollHeight > e.clientHeight + 1);
   }
 }
