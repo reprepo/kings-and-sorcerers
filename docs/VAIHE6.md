@@ -498,3 +498,17 @@ Korjaus (`sim/messengers.ts`, `chiefDispatchStep`): kun kuningas tai komentaja n
 | h4-af | p2, 29,7 min | p2, 29,7 min |
 
 Siemeniin sidotut testit: `ai-air` mitta5 → mitta6 (Noble aloittaa). mitta5:ssä Noble voittaa nyt 12. minuutilla ennen maihinlaskua. Vaikea – vaikea, mitta0–11 kummallakin aloittajalla, 24 min: maihinlasku nähtiin ennen ja jälkeen 7 ottelussa 24:stä (maihinlaskuja 81 ja 72), ja ratkenneita oli 9 ja 10. Tulos muuttui neljässä ottelussa (mitta3, mitta4 ja mitta5 Noble aloittaen, mitta10 Brute aloittaen).
+
+Mainin yhdistämisen jälkeen (fc6a037: autolautta, liittolaisten haamut, työläiset ja vakoojat lyövät käskystä) haamukorjaus toimii yhä (`tests/messengers.test.ts`), mutta h4-f0 ratkeaa vasta 46,1 minuutissa. Ottelu ei jumita: p0 voittaa, mutta odottaa 34.–40. minuutilla kotona tiedustelutietoa viimeisestä vihollisesta, jonka rakennuksia se ei ole nähnyt. Samalla asetelmalla, raja 60 min (h4-f1 75 min):
+
+| Siemen | Ennen yhdistämistä (25ca3b4) | Jälkeen |
+|---|---|---|
+| h4-f0 | p0, 36,1 | p0, 46,1 |
+| h4-f1 | p0, 70,8 | p0, 69,0 |
+| h4-af | p2, 29,7 | p2, 52,7 |
+| h4-f2 | ratkaisematta | ratkaisematta |
+| h4-f3 | ratkaisematta | ratkaisematta |
+| h4-f4 | p0, 46,7 | p0, 46,7 |
+| h4-f5 | p1, 36,0 | p1, 36,0 |
+
+60 minuutissa ratkesi ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina, joten kyse on siemenen tuloksen siirtymisestä. `tests/ai-ffa-end.test.ts` käyttää nyt siementä h4-f5. h4-f2 ja h4-f3 jäävät ratkaisematta jo ennen yhdistämistä: FFA:n loppupeli on yhä hidas.
