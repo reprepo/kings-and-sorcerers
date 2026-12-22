@@ -150,6 +150,8 @@ export const TRAIL_TICKS = 20 * TPS;       // kohouma näkyy näin kauan
 export const SPY_NOTICED = 3;              // kuningas ja tornit huomaavat vakoojan näin läheltä
 export const SPY_EXPOSED_TICKS = 8 * TPS;
 
+/** Jousella ampuvat, joita sahan jouset ja nuolet parantavat. */
+export const usesBow = (k: UnitKind): boolean => k === 'archer' || k === 'centaur';
 /** Yhden kehitystason vaikutus. arrows ja siege lisätään sepän aseiden osuuteen, bows on ruutuja. */
 export const UPGRADE_STEP: Record<UpgradeKind, number> = { armor: 1.5, weapons: 0.1, siege: 0.15, bows: 0.5, arrows: 0.1 };
 
@@ -222,12 +224,12 @@ export function powerTable(m: Multipliers, levels: Record<UpgradeKind, number>):
     const s = STATS[kind], soldier = hasFactionStats(kind);
     const special = isTrainable(kind) && TRAINING[kind].faction !== undefined;
     const f = soldier && !special ? m : EVEN;
-    const own = kind === 'archer' ? levels.arrows * UPGRADE_STEP.arrows : kind === 'catapult' ? levels.siege * UPGRADE_STEP.siege : 0;
+    const own = usesBow(kind) ? levels.arrows * UPGRADE_STEP.arrows : kind === 'catapult' ? levels.siege * UPGRADE_STEP.siege : 0;
     out[kind] = {
       hp: SAME_HP.has(kind) ? s.hp : Math.round(s.hp * f.hp),
       armor: s.armor + (soldier ? levels.armor * UPGRADE_STEP.armor : 0),
       damage: f.damage * (soldier ? 1 + levels.weapons * UPGRADE_STEP.weapons + own : 1),
-      weapon: kind === 'archer' && s.weapon && levels.bows > 0 ? { ...s.weapon, range: s.weapon.range + levels.bows * UPGRADE_STEP.bows } : s.weapon,
+      weapon: usesBow(kind) && s.weapon && levels.bows > 0 ? { ...s.weapon, range: s.weapon.range + levels.bows * UPGRADE_STEP.bows } : s.weapon,
     };
   }
   return out;

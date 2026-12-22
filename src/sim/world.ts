@@ -555,7 +555,7 @@ export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind; raised?:
 /** Joukon vahinkokerroin: luurangolla omansa, muilla lajin ja kehitystason mukaan. */
 export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.players[u.owner].power[u.kind].damage;
 
-/** Joukon varsinainen ase kehityksineen: jousimiehen kantama kasvaa jousien mukana. */
+/** Joukon varsinainen ase kehityksineen: jousimiehen ja kentaurin kantama kasvaa jousien mukana. */
 export const weaponOf = (w: World, u: Unit): Weapon | null => w.players[u.owner].power[u.kind].weapon;
 /** Aseen kantama ruutuina, 0 = aseeton. */
 export const rangeOf = (w: World, u: Unit): number => weaponOf(w, u)?.range ?? 0;

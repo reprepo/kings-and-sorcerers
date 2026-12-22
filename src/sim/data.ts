@@ -107,7 +107,7 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
     { cost: { gold: 200, wood: 160 }, seconds: 55, requires: ['fortress'] },
     { cost: { gold: 320, wood: 240 }, seconds: 70, requires: ['castle'] },
   ],
-  // Sahan kehitykset koskevat vain jousimiehiä, joten ne ovat halvempia kuin sepän.
+  // Sahan kehitykset koskevat vain jousimiehiä ja kentaureja, joten ne ovat halvempia kuin sepän.
   bows: [
     { cost: { gold: 80, wood: 80 }, seconds: 35, requires: ['main'] },
     { cost: { gold: 140, wood: 140 }, seconds: 50, requires: ['fortress'] },

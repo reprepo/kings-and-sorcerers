@@ -1,4 +1,4 @@
-// Sahan jouset ja nuolet jousimiehille sekä sepän katapulttikehitys.
+// Sahan jouset ja nuolet jousimiehille ja kentaureille sekä sepän katapulttikehitys.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { train } from '../src/sim/buildings';
@@ -40,14 +40,16 @@ describe('sahan kehitykset', () => {
     expect(buy(a, mill, 'bows')).toBe('limit');
   });
 
-  it('jouset pidentävät vain jousimiehen kantamaa, ja nuolet lisäävät vahinkoa aseiden päälle', () => {
+  it('jouset pidentävät jousimiehen ja kentaurin kantamaa, eivät muiden, ja nuolet lisäävät vahinkoa aseiden päälle', () => {
     const a = arena();
     levels(a, { bows: 3, arrows: 3, weapons: 3 });
     const { power } = a.me;
-    expect(power.archer.weapon!.range).toBeCloseTo(STATS.archer.range + 1.5, 9);
-    expect(power.archer.damage).toBeCloseTo(1.6, 9);
-    expect(STATS.archer.weapon!.range).toBe(STATS.archer.range); // taulukko ei muutu
-    for (const k of ['centaur', 'skeletonArcher', 'swordsman', 'catapult'] as UnitKind[]) {
+    for (const k of ['archer', 'centaur'] as const) {
+      expect(power[k].weapon!.range, k).toBeCloseTo(STATS[k].range + 1.5, 9);
+      expect(power[k].damage, k).toBeCloseTo(1.6, 9);
+      expect(STATS[k].weapon!.range, k).toBe(STATS[k].range); // taulukko ei muutu
+    }
+    for (const k of ['skeletonArcher', 'swordsman', 'catapult'] as UnitKind[]) {
       expect(power[k].weapon).toBe(STATS[k].weapon);
       expect(power[k].damage).toBeCloseTo(1.3, 9);
     }
@@ -55,11 +57,11 @@ describe('sahan kehitykset', () => {
     expect(TOWERS.archerTower!.range).toBe(7);
   });
 
-  it('kehitetty jousimies osuu kauempaa: paikkansa pitävä ampuu kohdetta, johon kehittämätön ei yllä', () => {
+  it.each(['archer', 'centaur'] as const)('kehitetty %s osuu kauempaa: paikkansa pitävä ampuu kohdetta, johon kehittämätön ei yllä', (kind) => {
     const shoots = (bows: number): boolean => {
       const a = arena();
       levels(a, { bows });
-      const u = a.put(0, 'archer', 40.5, 40.5), foe = a.put(1, 'swordsman', 47, 40.5);
+      const u = a.put(0, kind, 40.5, 40.5), foe = a.put(1, 'swordsman', 47, 40.5);
       u.hold = true; foe.rooted = true; foe.stance = 'dontAttack';
       expect(rangeOf(a.w, u)).toBe(5.5 + bows * 0.5);
       a.run(100);
