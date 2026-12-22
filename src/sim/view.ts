@@ -280,6 +280,7 @@ function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number
     if (!u?.area) return null;
     return { kind: u.area.kind, at: { x: u.area.center.x, y: u.area.center.y }, radius: u.area.radius, ...(u.area.resource ? { resource: u.area.resource } : {}) };
   }
+  if (!g.trip?.stop.areaRadius) return null; // matkalla oleva käsky voi vain poistaa vaiheen
   const { trip } = believedSteps(b, g);
   const st = trip?.stop;
   if (!st?.areaRadius) return null;

@@ -37,13 +37,14 @@ interface Cluster { key: string; kind: 'move' | 'attack'; confirmed: boolean; re
 export interface RouteCache {
   keys: string[]; ids: number[]; live0: boolean[]; // ketkä olivat matkalla viime askeleella ja millä käskyillä
   names: Map<number, { way: Way; first: string; queue: Step[]; length: number; key: string }>;
+  far: Map<number, { trip: Trip | null; steps: Step[]; length: number; confirmed: boolean; way: Way; key: string }>; // sama kaukaisille joukoille
   regroupAt: number; clusters: Cluster[];
   live: Map<number, LivePlan>;
   planned: Map<string, Vec[]>; // reitit, jotka eivät muutu, ennen kuin pelaaja saa uutta tietoa
   mudVersion: number;
   iceCost: number;            // sulamisvaroituksen alkaessa ja loppuessa reitit lasketaan uudestaan
 }
-export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map(), mudVersion: -1, iceCost: 1 });
+export const createRouteCache = (): RouteCache => ({ keys: [], ids: [], live0: [], names: new Map(), far: new Map(), regroupAt: 0, clusters: [], live: new Map(), planned: new Map(), mudVersion: -1, iceCost: 1 });
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 const sameTile = (a: Vec, b: Vec, N: number): boolean => tileOf(a, N) === tileOf(b, N);
@@ -260,8 +261,15 @@ const firstKind = (w: World, b: Belief, g: Ghost): 'move' | 'attack' => (g.live 
 function keyOf(w: World, b: Belief, g: Ghost): string | null {
   const way = wayOf(g);
   if (!g.live) {
-    const line = lineOf(w, b, g);
-    return line && (line.confirmed ? '' : '?') + way + ' ' + line.parts.map((p) => p.id).join(' ');
+    const { trip, steps, confirmed } = believed(b, g);
+    if (trip ? trip.points.length === 0 && steps.length === 0 : confirmed || steps.length === 0) return null;
+    const known = b.routeCache.far.get(g.id);
+    if (known && known.trip === trip && known.steps === steps && known.length === steps.length && known.confirmed === confirmed && known.way === way) return known.key;
+    let key = (confirmed ? '' : '?') + way;
+    if (trip) key += ' ' + trip.id;
+    for (const s of steps) key += ' ' + s.id;
+    b.routeCache.far.set(g.id, { trip, steps, length: steps.length, confirmed, way, key });
+    return key;
   }
   const u = unitOf(w, b, g.id);
   if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
@@ -308,6 +316,7 @@ export function updateRoutes(w: World, b: Belief): void {
     }
     c.keys = keys; c.ids = ids; c.live0 = live0;
     if (c.names.size > 2 * b.ghosts.size + 50) c.names.clear();
+    if (c.far.size > 2 * b.ghosts.size + 50) c.far.clear();
     c.regroupAt = w.tick + REGROUP_EVERY;
     const used = new Set(c.clusters.map((x) => x.rep));
     for (const id of c.live.keys()) if (!used.has(id)) c.live.delete(id);

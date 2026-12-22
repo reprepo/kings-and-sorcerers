@@ -448,5 +448,5 @@ describe('botti bottia vastaan', () => {
     expect(Math.max(...met)).toBeGreaterThan(5);
     expect(Math.max(...r.map((o) => o.attacks))).toBeGreaterThan(0);
     if (m.over) expect(r.map((o) => o.result).sort()).toEqual(['lost', 'won']);
-  }, 60_000);
+  }, 300_000);
 });

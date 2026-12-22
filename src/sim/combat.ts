@@ -342,11 +342,10 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
   const maxReach2 = maxReach * maxReach;
   for (let i = 0; i < foes.length; i++) {
     const t = foes[i];
-    if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t)) continue;
-    const dx = ux - t.x, dy = uy - t.y;
+    const dx = ux - t.x, dy = uy - t.y; // etäisyys ensin: se karsii halvimmalla useimmat
     if (dx > maxReach || dx < -maxReach || dy > maxReach || dy < -maxReach) continue;
     const d2 = dx * dx + dy * dy;
-    if (d2 > maxReach2) continue;
+    if (d2 > maxReach2 || t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t)) continue;
     const d = Math.sqrt(d2);
     if (d < weapon.minRange || !(noticeable(w, t) || namedTree(u, t)) || !aimsAt(u, weapon, t)) continue;
     if (u.raised && leader && dist(leader, t) > RAISED.leash + range) continue; // liian kaukana manaajasta
@@ -938,10 +937,9 @@ export function stepTowers(w: World): void {
       const foes = hostilesOf(w, b.team);
       for (let i = 0; i < foes.length; i++) {
         const t = foes[i];
-        if (t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t)) continue;
         const dx = t.x - ax, dy = t.y - ay;
         const d2 = dx * dx + dy * dy;
-        if (d2 > range2 || !noticeable(w, t) || !canAim(weapon, t) || fogBlinds(w, b, at, t)) continue;
+        if (d2 > range2 || t.dead || t.safe || !hostile(b.team, t) || spared(b.team, t) || !noticeable(w, t) || !canAim(weapon, t) || fogBlinds(w, b, at, t)) continue;
         const score = Math.sqrt(d2) + (looksArmed(t) ? 0 : 100);
         if (score < best) { best = score; target = t; }
       }
