@@ -626,7 +626,7 @@ Molemmat haarat muuttivat maihinnousua (`stepSail`, `planRescue`), joten samat s
 
 Siemeniin sidotut testit: `ai-ffa-end` h4-f0 → h4-f1 ja `ai-naval` tavallinen–tavallinen saari7 → saari11.
 
-## FFA:n loppupeli: tyhjät aloituspaikka-arvaukset ja jumiin jääneet sotilaat (23.12.2026)
+## FFA:n loppupeli: tyhjät aloituspaikka-arvaukset ja jumiin jääneet sotilaat (22.12.2026)
 
 Seuranta (`war.ts`:n päätösten syyt minuutin välein, pohja 370b9df) näytti kolme tapaa, joilla FFA-ottelu pysähtyi:
 
