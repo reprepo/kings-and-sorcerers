@@ -5,7 +5,7 @@ import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { makersOf, mergeProduction } from './building-selection';
 import { button, h, setAttr, setText, show } from './dom';
-import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
+import { isQuotaMode, offeredProducts, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, researchHelp, UNIT_HELP, UPGRADE_HELP } from './names';
@@ -256,10 +256,12 @@ export class BuildingPanel {
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = [...new Set(all.flatMap((x) => productsOf(x.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => x.progress >= 1 || isUnit(k))))];
+    const kinds = [...new Set(all.flatMap((x) => offeredProducts(x.kind, s.town).filter((k) => x.progress >= 1 || isUnit(k))))];
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
-    const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
+    const note = b.kind === 'knowledgeTower' && ready && !kinds.length
+      ? tr('Everything has been researched. It is kept even if the tower falls.', 'Kaikki on kehitetty. Taidot säilyvät, vaikka torni tuhoutuisi.')
+      : NOTES[b.kind] ?? BUILDING_HELP[b.kind];
     show(this.note, ready && note !== '');
     setText(this.note, note);
     if (!kinds.length) return;

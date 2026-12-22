@@ -215,7 +215,7 @@ export class Panel {
   private kinds = h('div', { class: 'lajit' });
   private gear = h('p', { class: 'tila' });
   private buildBox: HTMLElement;
-  private shop: Shop<BuildingKind>;
+  private shops: Shop<BuildingKind>[]; // yksi ryhmää kohti
   private tabs: HTMLButtonElement[];
   private tabRow: HTMLElement;
   private tab = 0;
@@ -310,12 +310,13 @@ export class Panel {
       h('div', { class: 'lajin-oma' }, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
-    this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
-      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k));
+    this.shops = BUILD_GROUPS.map((g) => new Shop(new Map(g.kinds.map((k) =>
+      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
     this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
+      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow),
+      h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.el)), h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.detail)));
 
     this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
@@ -643,11 +644,13 @@ export class Panel {
       show(t, !tut || openTabs[i]!.any);
       setAttr(t, 'aria-pressed', String(i === this.tab));
     });
-    const kinds = grouped
-      ? BUILD_GROUPS[this.tab]!.kinds.filter((k) => options.includes(k))
-      : options;
-    this.shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
-      [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+    // Muidenkin ryhmien napit ovat paikallaan näkymättöminä, joten paneelin koko ja välilehtien paikka eivät vaihdu ryhmän mukana.
+    BUILD_GROUPS.forEach((g, i) => {
+      const shop = this.shops[i]!, kinds = g.kinds.filter((k) => options.includes(k)), on = grouped ? i === this.tab : kinds.length > 0;
+      shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
+        [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+      for (const el of [shop.el, shop.detail]) { el.classList.toggle('piilossa', !on); el.inert = !on; }
+    });
     this.buildBox.classList.toggle('yksi', !grouped); // tavoiteruutu neuvoo jo päärakennuksen
   }
 }

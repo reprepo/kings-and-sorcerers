@@ -202,6 +202,8 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
   },
 ), (text, k) => text + seaExtra(k as BuildingKind));
 
+/** Puolten järjestys kaikissa valinnoissa: uusi ottelu, verkkopeli ja tutoriaali. */
+export const FACTION_ORDER: readonly Faction[] = ['brute', 'noble'];
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);

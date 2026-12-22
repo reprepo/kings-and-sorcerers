@@ -7,7 +7,7 @@ import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
-import { hash } from './pen';
+import { hash, TEXT_FONT } from './pen';
 import { CREW_LEVELS, WAKES } from './ships';
 import { SWINGS } from './troops';
 
@@ -559,7 +559,7 @@ export class Figure {
     back.tint = 0x2a1a0e; back.anchor.set(0.5); fill.tint = CLOAK_TIME.fill; fill.anchor.set(0, 0.5);
     const size = 44, text = new Text({
       text: '',
-      style: { fontFamily: 'Palatino Linotype, Palatino, Georgia, serif', fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
+      style: { fontFamily: TEXT_FONT, fontSize: size, fontWeight: '600', fill: '#fbf1d8', stroke: { color: '#2a1a0e', width: 9, join: 'round' } },
     });
     text.anchor.set(0.5, 1); text.scale.set((CLOAK_TIME.text * U) / size);
     this.status.addChild(back, fill, text); // maan alla olevan aika näkyy puiden päällä kuten kuntokin
