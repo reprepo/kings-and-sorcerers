@@ -119,6 +119,7 @@ describe('erikoisjoukkojen näppäimet noudattavat vaiheen lupia', () => {
   /** Ottelun käskyosa ilman piirtoa: vain ne kentät, joita näppäimet käyttävät. */
   async function bench(units: OwnView[], permissions: TutorialPermissions): Promise<Bench> {
     const { Match } = await import('../src/ui/match');
+    const { LineOrders } = await import('../src/ui/line-orders');
     const sent: CommandSpec[] = [], said: string[] = [];
     const none = (): void => { /* ei käytössä */ };
     const m = Object.assign(Object.create(Match.prototype) as object, {
