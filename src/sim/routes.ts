@@ -239,8 +239,9 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
     const u = unitOf(w, b, g.id);
     if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
     const a = u.active, s = u.current;
+    const shore = !a && s?.kind === 'board' && s.ferry !== undefined ? s.slots.get(u.id) ?? s.dest : null; // autolautan odotuspaikka rannassa
     const now: Part = {
-      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.active?.home ? u.nav : u.claimed, points: a ? a.points.slice(a.leg) : [], dest: a?.dest ?? u,
+      id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.active?.home ? u.nav : u.claimed, points: a ? a.points.slice(a.leg) : shore ? [vec(shore)] : [], dest: a?.dest ?? shore ?? u,
       stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined,
     };
     return { parts: [now, ...u.queue.map((q) => partOf(q, g))], from: g, confirmed: true };

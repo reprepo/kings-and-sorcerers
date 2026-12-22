@@ -6,7 +6,7 @@ import { halt } from './movement';
 import { slotsAround, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, seaSpot, tileRect, type Rect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, inMap, type Vec } from './types';
-import { STATS, canAttackGround, fellsTrees, hitsBuildings, isArmed } from './units';
+import { STATS, canAttack, canAttackGround, fellsTrees, hitsBuildings, strikesOnOrder } from './units';
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';
@@ -259,7 +259,7 @@ function assignGroundTree(w: World, u: Unit, step: Step, area: AreaState): boole
 
 function startCombatSweep(u: Unit, step: Step, area: AreaState, onsite: boolean): boolean {
   const targetPt = area.sweep[area.sweepI] ?? area.center;
-  const attack = area.kind === 'attack' && isArmed(u.kind);
+  const attack = area.kind === 'attack' && canAttack(u.kind);
   u.active = {
     seq: step.seq,
     kind: attack ? 'attack' : 'move',
@@ -402,7 +402,7 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
   }
 
   // 1. Jos alueella näkyy vielä vihollisyksiköitä, edetään niitä kohti (jakaen kohteita).
-  const weapon = STATS[u.kind].weapon;
+  const weapon = area.kind === 'fight' && strikesOnOrder(u.kind) ? null : STATS[u.kind].weapon; // työläinen ja vakooja kulkevat Taistele-käskyssä vain mukana
   // Tulilaiva räjähtää rannassa vain, kun hyökkäysalueen keskikohta on maalla.
   const shore = u.kind === 'fireShip' && !(area.kind === 'attack' && onLand(w, area.center)) ? null : STATS[u.kind].shore;
   // Laiva ei pääse maakohteen luo: kohde kelpaa vain, jos maatykki yltää siihen lähimmästä vedestä.

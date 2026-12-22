@@ -1,0 +1,237 @@
+// Luojan paluu: ottelu rakennetaan uudestaan kirjauksesta (server/journal.ts), ja tuloksen on oltava täsmälleen sama ottelu.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAi } from '../src/ai/index';
+import { createSaveJournal, memorySaveDb, type SaveDb } from '../src/net/host-save';
+import type { ClientMessage, ServerMessage } from '../src/net/protocol';
+import { Hub, type Conn } from '../src/server/hub';
+import type { SavedMatch } from '../src/server/journal';
+import { createMatch } from '../src/sim/game';
+import type { MatchHandle, PlayerId } from '../src/sim/types';
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+/** Hub, joka muistaa luomansa ottelut, jotta testi näkee simulaation. */
+function makeHub(db: SaveDb, id: string) {
+  const matches: MatchHandle[] = [];
+  const journal = createSaveJournal(db, id, { server: 'cloudflare', key: () => '0'.repeat(32) });
+  const hub = new Hub({
+    createMatch: (setup) => { const m = createMatch(setup); matches.push(m); return m; },
+    modes: ['duel', 'teams', 'ffa'],
+    createAi: (game, level, seed, shift) => { const ai = createAi({ seed, level, shift }); return { think: () => ai.step(game) }; },
+    journal,
+  });
+  return { hub, matches, journal };
+}
+
+/** Pelaaja ilman verkkoa: viestit suoraan Hubille. */
+function player(hub: Hub) {
+  const inbox: ServerMessage[] = [];
+  let frames = 0;
+  const conn: Conn = { send: (d) => { if (typeof d === 'string') inbox.push(JSON.parse(d) as ServerMessage); else frames++; }, close: () => {}, buffered: 0 };
+  let link = hub.connect(conn);
+  return {
+    inbox, get frames() { return frames; },
+    send: (m: ClientMessage) => link.message(JSON.stringify(m)),
+    drop: () => link.closed(),
+    again: () => { link = hub.connect(conn); },
+    last: <T extends ServerMessage['t']>(t: T) => [...inbox].reverse().find((m) => m.t === t) as Extract<ServerMessage, { t: T }> | undefined,
+  };
+}
+
+/** Kaikkien paikkojen näkymät yhtenä merkkijonona: joukot, rakennukset, varat, kartta ja havainnot. */
+function stateOf(m: MatchHandle, seats: number): string {
+  const plain = (_k: string, v: unknown): unknown =>
+    (ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v instanceof Map ? [...v] : v instanceof Set ? [...v] : v);
+  return Array.from({ length: seats }, (_, i) => JSON.stringify(m.seat(i as PlayerId).view(), plain)).join('\n');
+}
+const hashOf = (s: string): string => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(16); };
+
+/** Toinen tallennuspaikka samalla sisällöllä, jottei alkuperäisen huoneen sulkeminen poista sitä. */
+async function copyOf(db: SaveDb, id: string): Promise<SaveDb> {
+  const got = (await db.load(id))!, out = memorySaveDb();
+  await out.write({ ...got.meta, seq: 1 }, { seq: 0, entries: got.entries });
+  return out;
+}
+
+const fake = (): void => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] }); };
+const STEP_MS = 50; // 20 askelta sekunnissa nopeudella 1
+
+describe('ottelun uudelleentoisto', () => {
+  it('kirjauksesta toistettu ottelu on täsmälleen sama: tekoälyt, käskyt, luovutus ja katkokset', async () => {
+    fake();
+    const db = memorySaveDb(), A = makeHub(db, 'ottelu');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', players: 4, mapSize: 'small' });
+    const code = host.last('room')!.room.code;
+    guest.send({ t: 'join', code, name: 'Eero', faction: 'noble' });
+    guest.send({ t: 'seat', seat: 2 });
+    host.send({ t: 'setSeat', seat: 1, use: 'ai', level: 'normal', faction: 'noble' });
+    host.send({ t: 'setSeat', seat: 3, use: 'ai', level: 'hard', faction: 'brute' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    expect(host.last('start')).toBeTruthy();
+    const match = A.matches[0]!;
+    // Ihmiset käskevät joukkojaan oman näkymänsä perusteella. Paikat: 0 luoja, 1 tekoäly, 2 vieras, 3 tekoäly.
+    const act = (who: ReturnType<typeof player>, seat: number, n: number): void => {
+      const g = match.seat(seat as PlayerId), v = g.view();
+      const main = v.buildings.find((b) => b.kind === 'main' && b.progress === 1);
+      const king = v.own.find((u) => u.kind === 'commander'), workers = v.own.filter((u) => u.kind === 'worker');
+      if (main && n % 2 === 0) who.send({ t: 'train', buildingId: main.id, kind: 'worker', count: 1 });
+      // Kuningas aloittaa päärakennuksen tai maatilan lähimpään sallittuun paikkaan.
+      if (king && n % 6 === 0) {
+        const kind = main ? 'farm' : 'main';
+        for (let r = 3; r < 12; r++) {
+          const at = { x: Math.round(v.base.x) + r - 6, y: Math.round(v.base.y) + ((r * 3) % 7) - 3 };
+          if (g.canPlace(kind, at) === 'ok') { who.send({ t: 'cmd', spec: { unitIds: [king.id, ...workers.map((u) => u.id)], kind: 'build', points: [at], building: kind } }); break; }
+        }
+      }
+      const unit = v.own[n % Math.max(1, v.own.length)];
+      if (unit && n % 6 !== 0) who.send({ t: 'cmd', spec: { unitIds: [unit.id], kind: 'move', points: [{ x: v.base.x + ((n * 7) % 11) - 5, y: v.base.y + ((n * 5) % 9) - 4 }] } });
+      if (n % 4 === 1) who.send({ t: 'teamPing', at: { x: v.base.x, y: v.base.y } });
+    };
+    for (let n = 0; n < 90; n++) {
+      await vi.advanceTimersByTimeAsync(20 * STEP_MS);
+      act(host, 0, n);
+      if (n < 35) act(guest, 2, n + 1);
+      if (n === 20) guest.drop(); // katkos pysäyttää ottelun, mutta ei muuta sitä
+      if (n === 22) { guest.again(); guest.send({ t: 'rejoin', token: guest.last('joined')!.token }); }
+      if (n === 36) guest.send({ t: 'resign' }); // vieras katsoo loppua, tekoäly jatkaa hänen puolellaan
+      if (n === 40) host.send({ t: 'pause' });
+      if (n === 42) host.send({ t: 'resume' });
+    }
+    expect(match.tick).toBeGreaterThan(1500);
+    expect(match.over).toBe(false);
+    A.journal.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const tick = match.tick, before = stateOf(match, 4);
+    const saved = (await db.load('ottelu'))!;
+    expect(saved.meta.tick).toBe(tick);
+    expect(saved.entries.some((e) => e[2] === 'resign')).toBe(true);
+    expect(saved.entries.filter((e) => e[2].startsWith('{"t":"cmd"')).length).toBeGreaterThan(40);
+    expect(saved.meta.token).toBe(host.last('joined')!.token);
+
+    // Luojan sivu sulkeutuu: uusi Hub rakentaa ottelun tallennuksesta.
+    const B = makeHub(await copyOf(db, 'ottelu'), 'ottelu');
+    A.hub.dispose();
+    const loaded = (await B.journal.load())!;
+    const warn = vi.spyOn(console, 'warn');
+    const t0 = process.hrtime.bigint();
+    const done = B.hub.restore(loaded as SavedMatch);
+    let ok: boolean | null = null;
+    void done.then((v) => { ok = v; });
+    while (ok === null) await vi.advanceTimersByTimeAsync(1);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    console.log(`Uudelleentoisto: ${tick} askelta ${ms.toFixed(0)} ms (${(ms / tick).toFixed(2)} ms/askel)`);
+    expect(ok).toBe(true);
+    const again = B.matches[0]!;
+    expect(again.tick).toBe(tick);
+    expect(hashOf(stateOf(again, 4))).toBe(hashOf(before));
+    expect(stateOf(again, 4) === before).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+
+    // Pelaajat palaavat samoilla tunnuksilla, ja ottelu jatkuu.
+    const host2 = player(B.hub), guest2 = player(B.hub);
+    host2.send({ t: 'rejoin', token: saved.meta.token });
+    guest2.send({ t: 'rejoin', token: guest.last('joined')!.token });
+    expect(host2.last('joined')).toBeTruthy();
+    expect(host2.last('start')).toMatchObject({ seat: 0, match: 1 });
+    expect(guest2.last('eliminated')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10 * STEP_MS);
+    expect(again.tick).toBeGreaterThan(tick);
+    expect(host2.frames).toBeGreaterThan(1);
+    B.hub.dispose();
+  }, 120_000);
+
+  it('kaikki kaikkia vastaan: pudonnut pelaaja katsoo, ja toisto on sama', async () => {
+    fake();
+    const db = memorySaveDb(), A = makeHub(db, 'ffa');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    host.send({ t: 'mode', mode: 'ffa' });
+    guest.send({ t: 'join', code: host.last('room')!.room.code, name: 'Eero', faction: 'noble' });
+    host.send({ t: 'setSeat', seat: 2, use: 'ai', level: 'normal', faction: 'noble' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    const match = A.matches[0]!;
+    await vi.advanceTimersByTimeAsync(300 * STEP_MS);
+    guest.send({ t: 'resign' });
+    await vi.advanceTimersByTimeAsync(20 * STEP_MS);
+    guest.send({ t: 'spectate', mode: 'omniscient' });
+    await vi.advanceTimersByTimeAsync(300 * STEP_MS);
+    A.journal.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const tick = match.tick, before = stateOf(match, 3), B = makeHub(await copyOf(db, 'ffa'), 'ffa');
+    A.hub.dispose();
+    const warn = vi.spyOn(console, 'warn');
+    let ok: boolean | null = null;
+    void B.hub.restore((await B.journal.load())!).then((v) => { ok = v; });
+    while (ok === null) await vi.advanceTimersByTimeAsync(1);
+    expect(ok).toBe(true);
+    expect(B.matches[0]!.tick).toBe(tick);
+    expect(stateOf(B.matches[0]!, 3) === before).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    B.hub.dispose();
+  }, 60_000);
+
+  it('palaava pelaaja näkee edistymisen, ja toiston aikana tullut luovutus tehdään sen jälkeen', async () => {
+    fake();
+    const db = memorySaveDb(), A = makeHub(db, 'x');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    guest.send({ t: 'join', code: host.last('room')!.room.code, name: 'Eero', faction: 'noble' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    await vi.advanceTimersByTimeAsync(400 * STEP_MS);
+    A.journal.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const B = makeHub(await copyOf(db, 'x'), 'x');
+    A.hub.dispose();
+    const loaded = (await B.journal.load())!;
+    // Toisto etenee pätkissä: kello liikkuu joka askeleella, jotta pätkä loppuu.
+    let fakeNow = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (fakeNow += 2));
+    let ok: boolean | null = null;
+    void B.hub.restore(loaded).then((v) => { ok = v; });
+    const guest2 = player(B.hub);
+    guest2.send({ t: 'rejoin', token: guest.last('joined')!.token });
+    guest2.send({ t: 'resign' }); // tehdään vasta, kun ottelu kulkee
+    expect(guest2.last('joined')).toBeTruthy();
+    while (ok === null) await vi.advanceTimersByTimeAsync(1);
+    vi.mocked(performance.now).mockRestore();
+    const progress = guest2.inbox.flatMap((m) => (m.t === 'status' && m.status.restoring !== undefined ? [m.status.restoring] : []));
+    expect(progress.length).toBeGreaterThan(1);
+    expect(progress.at(-1)).toBeLessThanOrEqual(1);
+    expect(guest2.last('over')!.end).toMatchObject({ reason: 'resign', result: 'lost' });
+    B.hub.dispose();
+  }, 60_000);
+});
+
+// Mittaus, ajetaan erikseen: MITTAA_TOISTO=12 npx vitest run tests/host-replay.test.ts --maxWorkers=1 --silent=false
+// Luoja ja kolme vaikeaa tekoälyä keskikokoisella kartalla annetun määrän minuutteja, sitten sama ottelu toistetaan.
+describe.runIf(process.env.MITTAA_TOISTO)('uudelleentoiston nopeus', () => {
+  it('pitkä ottelu toistetaan, ja aika kerrotaan', async () => {
+    fake();
+    const db = memorySaveDb(), A = makeHub(db, 'm'), host = player(A.hub);
+    host.send({ t: 'create', name: 'A', faction: 'brute', players: 4, mapSize: 'medium' });
+    for (const seat of [1, 2, 3]) host.send({ t: 'setSeat', seat, use: 'ai', level: 'hard', faction: seat % 2 ? 'noble' : 'brute' });
+    host.send({ t: 'begin' });
+    const minutes = Number(process.env.MITTAA_TOISTO);
+    const t0 = process.hrtime.bigint();
+    for (let i = 0; i < minutes * 60; i++) await vi.advanceTimersByTimeAsync(1000);
+    const live = Number(process.hrtime.bigint() - t0) / 1e6;
+    A.journal.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const tick = A.matches[0]!.tick, B = makeHub(await copyOf(db, 'm'), 'm');
+    A.hub.dispose();
+    const saved = (await B.journal.load())!;
+    const t1 = process.hrtime.bigint();
+    let ok: boolean | null = null;
+    void B.hub.restore(saved).then((v) => { ok = v; });
+    while (ok === null) await vi.advanceTimersByTimeAsync(1);
+    const ms = Number(process.hrtime.bigint() - t1) / 1e6;
+    console.log(`${tick} askelta: ottelu ${(live / tick).toFixed(2)} ms/askel, toisto ${ms.toFixed(0)} ms (${(ms / tick).toFixed(2)} ms/askel)`);
+    expect(ok).toBe(true);
+    expect(B.matches[0]!.tick).toBe(tick);
+    B.hub.dispose();
+  }, 1_800_000);
+});

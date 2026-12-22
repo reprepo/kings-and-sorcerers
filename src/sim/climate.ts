@@ -11,7 +11,7 @@ import {
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
   type SnowMark, type SnowMarkKind, type UnitKind, type Vec, type Weather,
 } from './types';
-import { STATS, flies, isShip, offGround, speedOf } from './units';
+import { SPY_EXPOSED_TICKS, STATS, flies, isShip, offGround, speedOf } from './units';
 import { naturalFreeze, soaked, spellIceTiles, spellMud, spellWind, throughFog } from './weather';
 import { cloaked, devRule, dist, tileOf, type Unit, type World } from './world';
 import type { LogMsg } from '../i18n';
@@ -181,8 +181,8 @@ export const lightTo = (w: World, kind: BuildingKind, at: Vec, to: Vec): number 
 export const commandRadius = (w: World, kind: UnitKind): number =>
   (kind === 'commander' ? COMMAND_RADIUS : MINI_RADIUS) * w.climate.commandMul;
 
-/** Onko vakooja yösuojassa (täysin näkymätön vihollisille). */
-export const isNightSpy = (w: World, u: { kind: UnitKind }): boolean => u.kind === 'spy' && w.climate.isNight;
+/** Onko vakooja yösuojassa (täysin näkymätön vihollisille). Lyönti paljastaa sen hetkeksi yölläkin. */
+export const isNightSpy = (w: World, u: { kind: UnitKind; foughtAt: number }): boolean => u.kind === 'spy' && w.climate.isNight && w.tick - u.foughtAt >= SPY_EXPOSED_TICKS;
 
 /** Onko yksikkö kevään tai loitsun muta-alueella (vain maajoukot hidastuvat, ei lentävä vaunu eikä kaivautuja). Mudat eivät kasaudu. */
 export function inMud(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean }): boolean {

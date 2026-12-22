@@ -9,7 +9,7 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { autocastOf, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
+import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
@@ -480,7 +480,7 @@ export class Panel {
     const gather = builders && units.some((u) => u.kind === 'worker');
     const fighters = s.armed > 0 && !gather; // kuningas työläisten kanssa on rakentamassa, ei taistelemassa
     show(this.combat, fighters && (!tut || tut.commands.stance));
-    show(this.queryBtn, !tut || tut.commands.query);
+    show(this.queryBtn, s.live < s.total && (!tut || tut.commands.query)); // yhteydessä olevilta ei ole mitään kysyttävää
     show(this.gear, !!state.upgrades && units.some((u) => isSoldier(u.kind) && !u.thrall));
     if (state.upgrades) {
       setText(this.gear, fi
@@ -522,9 +522,10 @@ export class Panel {
         + ` ${tr('Shortcut', 'Pikanäppäin')} ${COMBAT_KEYS.ground.toUpperCase()}.`);
     }
     const areaMode = state.areaMode ?? null;
+    const strikers = units.some((u) => canAttack(u.kind)); // myös työläiset ja vakoojat, joilla ei ole käytöstilaa
     for (const [k, b] of Object.entries(this.aims)) {
       const allowed = !tut || (k === 'move' ? tut.commands.move : k === 'attack' || k === 'ground' ? tut.commands.attack : k === 'patrol' ? tut.commands.patrol : tut.commands.fight);
-      show(b, allowed && (k === 'move' || k === 'patrol' || (fighters && (k !== 'ground' || hasGround))));
+      show(b, allowed && (k === 'move' || k === 'patrol' || (k === 'attack' && strikers) || (fighters && (k !== 'ground' || hasGround))));
       const isArea = (k === 'attack' && areaMode === 'attack') || (k === 'fight' && areaMode === 'fight');
       setAttr(b, 'aria-pressed', String(aim === k || isArea));
       b.classList.toggle('alue', isArea);
@@ -564,6 +565,7 @@ export class Panel {
     if (!fighters || (tut && !tut.commands.stance)) return;
 
     this.updateStance(s);
+    show(this.holdBtn, s.hold.of > 0);
     setSwitch(this.holdBtn, this.holdState, s.hold);
   }
 
