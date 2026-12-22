@@ -67,6 +67,7 @@ export function hitSound(h: HitView, shooter: UnitKind | null, air: boolean, wet
   if (h.kind === 'cannon' && h.splash > 0 && wet) return 'waterSplash';
   return HIT_SFX[h.kind];
 }
+const upgradeCount = (v: GameView): number => Object.values(v.upgrades).reduce((n, level) => n + level, v.research?.length ?? 0);
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 const inLights = (p: Vec, lights: GameView['lights']): boolean =>
   lights.some((l) => Math.hypot(p.x - l.x, p.y - l.y) <= l.r + 0.5);
@@ -125,7 +126,7 @@ export class WorldAudioTracker {
   private prevLights: GameView['lights'] = [];
   private prevShots = new Set<number>(); // jo kuullut ammukset
   private prevRazed: readonly number[] = []; // omat kohteet, joita omat joukot tuhosivat käskystä
-  private prevUpgrades = { weapons: 0, armor: 0, research: 0 };
+  private prevUpgrades = 0; // valmiit kehitystasot ja viisaiden tornin kehitykset yhteensä
   private prevIsNight: boolean | null = null;
   private prevThawWarning = false;
   private lastLogId = -1;
@@ -149,7 +150,7 @@ export class WorldAudioTracker {
     this.prevLights = [];
     this.prevShots.clear();
     this.prevRazed = [];
-    this.prevUpgrades = { weapons: 0, armor: 0, research: 0 };
+    this.prevUpgrades = 0;
     this.prevIsNight = null;
     this.prevThawWarning = false;
     this.lastLogId = -1;
@@ -411,9 +412,7 @@ export class WorldAudioTracker {
   }
 
   private checkUpgrades(view: GameView): void {
-    if (view.upgrades.weapons > this.prevUpgrades.weapons || view.upgrades.armor > this.prevUpgrades.armor || (view.research?.length ?? 0) > this.prevUpgrades.research) {
-      this.sink.play('upgradeComplete');
-    }
+    if (upgradeCount(view) > this.prevUpgrades) this.sink.play('upgradeComplete');
   }
 
   private checkUnderAttack(view: GameView, freshLog: GameView['log']): boolean {
@@ -571,7 +570,7 @@ export class WorldAudioTracker {
     for (const b of view.enemyBuildings) {
       this.prevEnemyBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, hp: b.hp, progress: b.progress });
     }
-    this.prevUpgrades = { weapons: view.upgrades.weapons, armor: view.upgrades.armor, research: view.research?.length ?? 0 };
+    this.prevUpgrades = upgradeCount(view);
     this.prevIsNight = view.climate ? view.climate.isNight : null;
     this.prevThawWarning = Boolean(view.climate?.thawWarning);
     const last = view.log[view.log.length - 1];

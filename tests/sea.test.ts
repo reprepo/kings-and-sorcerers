@@ -48,7 +48,7 @@ const kill = (u: Unit): void => { u.hp = 0; u.dead = true; };
 
 describe('telakka', () => {
   it('3×3, 200 kultaa ja 250 puuta, 55 s, 900 hp, vaatii fortressin ja on vain Saaristossa', () => {
-    expect(BUILDINGS.shipyard).toMatchObject({ size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, requires: ['fortress'], makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer'] });
+    expect(BUILDINGS.shipyard).toMatchObject({ size: 3, cost: { gold: 200, wood: 250 }, seconds: 55, hp: 900, requires: ['fortress'], makes: ['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer', 'scoutShip'] });
     expect(buildingAllowed('shipyard', 'archipelago')).toBe(true);
     expect(buildingAllowed('shipyard', 'classic')).toBe(false);
     expect(buildingAllowed('barracks', 'classic')).toBe(true);
@@ -464,7 +464,7 @@ describe('verkko ja determinismi', () => {
     a.run(5);
     const v2 = a.view();
     expect(d.decode(e.encode(v2))).toEqual(v2);
-    expect(PROTOCOL_VERSION).toBe(17);
+    expect(PROTOCOL_VERSION).toBe(20);
   });
 
   it('merimatkat ovat deterministisiä', () => {

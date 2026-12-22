@@ -1,14 +1,14 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
 import { researchName, getLang, localizedRecord, tr } from '../i18n';
-import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch } from '../sim/data';
+import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch, isUpgrade } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
 import { makersOf, mergeProduction } from './building-selection';
 import { button, h, setAttr, setText, show } from './dom';
-import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
+import { isQuotaMode, offeredProducts, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
-import { BUILDING_HELP, BUILDING_NAMES, isUpgrade, percent, productName, researchHelp, UNIT_HELP, UPGRADE_HELP } from './names';
+import { BUILDING_HELP, BUILDING_NAMES, percent, productName, researchHelp, UNIT_HELP, UPGRADE_HELP } from './names';
 import { PigeonBox } from './pigeon-box';
 import { PromoteBox } from './promote';
 import { Shop, type Offer, type Ware } from './shop';
@@ -60,8 +60,8 @@ const timeLabel = (k: ProductKind): string =>
   isUpgrade(k) || isResearch(k) ? tr('Research time', 'Kehitysaika') : isBuildingUpgrade(k) ? tr('Upgrade time', 'Päivitysaika') : tr('Training time', 'Koulutusaika');
 
 const VERBS: Partial<Record<BuildingKind, string>> = localizedRecord(
-  { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', knowledgeTower: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
-  { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', knowledgeTower: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
+  { main: 'Train or upgrade', fortress: 'Train or upgrade', blacksmith: 'Research', lumberMill: 'Research', knowledgeTower: 'Research', workshop: 'Build', archerTower: 'Upgrade' },
+  { main: 'Kouluta tai päivitä', fortress: 'Kouluta tai päivitä', blacksmith: 'Kehitä', lumberMill: 'Kehitä', knowledgeTower: 'Kehitä', workshop: 'Valmista', archerTower: 'Päivitä' },
 );
 /** Valmiin rakennuksen selitys, jos se on lyhyempi kuin rakennusvalikossa. Tyhjä = ei selitystä. */
 const NOTES: Partial<Record<BuildingKind, string>> = localizedRecord(
@@ -256,19 +256,18 @@ export class BuildingPanel {
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = [...new Set(all.flatMap((x) => productsOf(x.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => x.progress >= 1 || isUnit(k))))];
+    const kinds = [...new Set(all.flatMap((x) => offeredProducts(x.kind, s.town).filter((k) => x.progress >= 1 || isUnit(k))))];
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
-    const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
+    const note = b.kind === 'knowledgeTower' && ready && !kinds.length
+      ? tr('Everything has been researched. It is kept even if the tower falls.', 'Kaikki on kehitetty. Taidot säilyvät, vaikka torni tuhoutuisi.')
+      : NOTES[b.kind] ?? BUILDING_HELP[b.kind];
     show(this.note, ready && note !== '');
     setText(this.note, note);
     if (!kinds.length) return;
 
-    const upgradesNote = b.kind === 'blacksmith' && s.town.upgrades.weapons + s.town.upgrades.armor > 0
-      ? (fi
-        ? `. Nyt aseet ovat tasolla ${s.town.upgrades.weapons} ja haarniskat tasolla ${s.town.upgrades.armor}.`
-        : `. Currently weapons level ${s.town.upgrades.weapons} and armor level ${s.town.upgrades.armor}.`)
-      : '';
+    const done = kinds.filter(isUpgrade).filter((k) => s.town.upgrades[k] > 0).map((k) => `${productName(k).toLowerCase()} ${s.town.upgrades[k]}`);
+    const upgradesNote = done.length > 0 ? tr(`. Levels now: ${done.join(', ')}.`, `. Tasot nyt: ${done.join(', ')}.`) : '';
     setText(this.verb, (VERBS[b.kind] ?? tr('Train', 'Kouluta')) + upgradesNote);
     this.shop.update(new Map(kinds.map((k): [ProductKind, Offer] => {
       const info = productInfo(s.town, k);

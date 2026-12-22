@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
+import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isScout, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -103,6 +103,9 @@ export const STATS: Record<UnitKind, Stats> = {
     weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, look: 'fireball' })),
   // Sukellusvene ei hyökkää. Se piirtää karttaa kuten scout, ja sen näkemä pinta-ala on kaksinkertainen (9 × √2 ≈ 12,7).
   submarine: stats(120, 0, 1.65, 12.7),
+  // Lentävä ja purjehtiva tiedustelija: aseettomia ja hauraita, mutta nopeampia kuin mikään, mikä niitä ampuu. Näkevät hieman kauemmas kuin scout.
+  scoutPlane: stats(90, 0, 4.3, 10),
+  scoutShip: stats(100, 0, 2.9, 10),
   // Uudet joukot (UUDET_JOUKOT.md, luku 1)
   shieldBearer: stats(160, 3, 2.0, 7, weapon(6, 9, 1.5, 1.1)),
   centaur: stats(80, 0, 3.3, 8, weapon(11, 15, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow' })),
@@ -147,7 +150,10 @@ export const TRAIL_TICKS = 20 * TPS;       // kohouma näkyy näin kauan
 export const SPY_NOTICED = 3;              // kuningas ja tornit huomaavat vakoojan näin läheltä
 export const SPY_EXPOSED_TICKS = 8 * TPS;
 
-const ARMOR_STEP = 1.5, WEAPON_STEP = 0.1; // kehitystason vaikutus
+/** Jousella ampuvat, joita sahan jouset ja nuolet parantavat. */
+export const usesBow = (k: UnitKind): boolean => k === 'archer' || k === 'centaur';
+/** Yhden kehitystason vaikutus. arrows ja siege lisätään sepän aseiden osuuteen, bows on ruutuja. */
+export const UPGRADE_STEP: Record<UpgradeKind, number> = { armor: 1.5, weapons: 0.1, siege: 0.15, bows: 0.5, arrows: 0.1 };
 
 export { isMachine, MACHINES };
 export const canHealPassively = (k: UnitKind): boolean => !isMachine(k) && k !== 'decoy' && !isSkeleton(k);
@@ -182,7 +188,7 @@ export const isSoldier = (k: UnitKind): boolean => hasMainGun(k) && !isChief(k) 
 export const SEA_MINE_WEAPON: Weapon = weapon(SEA_MINE.damage, SEA_MINE.damage, 1, 0, { splash: SEA_MINE.radius, hits: NAVAL, look: 'fireball', building: 0 });
 
 /** Piirtää karttaa ja tuo piirroksen kotiin. */
-export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy' || k === 'submarine';
+export const sketches = (k: UnitKind): boolean => isScout(k) || k === 'spy' || k === 'submarine';
 export const flies = (k: UnitKind): boolean => AIRCRAFT.has(k);
 /** Taistelujoukot, komentajat ja laivat kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse.
  *  Siksi väärennetty saari tai salmi johtaa laivastonkin harhaan. */
@@ -207,7 +213,7 @@ export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.row
 export const armorFactor = (armor: number): number => 1 - (0.06 * armor) / (1 + 0.06 * armor);
 
 /** Yhden puolen yksiköiden arvot, joihin faction ja kehitys vaikuttavat. */
-export interface Power { hp: number; armor: number; damage: number }
+export interface Power { hp: number; armor: number; damage: number; weapon: Weapon | null } // weapon = STATS-taulun ase, tai siitä kopio, kun kehitys pidentää kantamaa
 export type PowerTable = Record<UnitKind, Power>;
 export const EVEN: Multipliers = { hp: 1, damage: 1 };
 export interface Multipliers { hp: number; damage: number }
@@ -218,10 +224,12 @@ export function powerTable(m: Multipliers, levels: Record<UpgradeKind, number>):
     const s = STATS[kind], soldier = hasFactionStats(kind);
     const special = isTrainable(kind) && TRAINING[kind].faction !== undefined;
     const f = soldier && !special ? m : EVEN;
+    const own = usesBow(kind) ? levels.arrows * UPGRADE_STEP.arrows : kind === 'catapult' ? levels.siege * UPGRADE_STEP.siege : 0;
     out[kind] = {
       hp: SAME_HP.has(kind) ? s.hp : Math.round(s.hp * f.hp),
-      armor: s.armor + (soldier ? levels.armor * ARMOR_STEP : 0),
-      damage: f.damage * (soldier ? 1 + levels.weapons * WEAPON_STEP : 1),
+      armor: s.armor + (soldier ? levels.armor * UPGRADE_STEP.armor : 0),
+      damage: f.damage * (soldier ? 1 + levels.weapons * UPGRADE_STEP.weapons + own : 1),
+      weapon: usesBow(kind) && s.weapon && levels.bows > 0 ? { ...s.weapon, range: s.weapon.range + levels.bows * UPGRADE_STEP.bows } : s.weapon,
     };
   }
   return out;

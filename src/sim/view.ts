@@ -1,13 +1,13 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, labourOf, loftsOf, unitOf, type Belief } from './belief';
+import { buildingView, kingStatuses, labourOf, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
-import { hasAutocast, isCaster, isMain } from './data';
+import { NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { dutyOf } from './ferry';
-import { idx, T, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
@@ -160,6 +160,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     ...(b.letters.length > 0 ? { letters: b.letters.map((l) => ({ ...l })) } : {}),
     ...(w.colored ? { playerColor: me.color } : {}),
     players: playerSummaries(w), // aina mukana: nimet kuninkaiden päälle
+    kings: kingStatuses(w, b),
     ...(w.ffa ? { ffa: true, eliminated: me.eliminated } : {}),
   };
 }
@@ -413,7 +414,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     tick: w.tick, mapSize: w.mapSize, ...mapKindOf(w), result: 'lost', base: { x: me.base.x, y: me.base.y },
     faction: me.faction, enemyFaction: rivalsOf(w, me.team)[0]?.faction ?? me.faction,
     resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
-    upgrades: { weapons: 0, armor: 0 },
+    upgrades: { ...NO_UPGRADES },
     buildings: [],
     mines: w.mines.map((m) => ({
       tile: m.tile, x: m.x, y: m.y, size: m.size, gold: m.gold, maxGold: m.maxGold, workers: 0, maxWorkers: m.maxWorkers, big: m.big, live: true, seenAt: w.tick,
@@ -440,5 +441,6 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     iceBreaks: w.climate.iceBreaks.map(({ x, y, drowned, lead }) => ({ x, y, drowned, ...(lead ? { lead } : {}) })),
     ffa: w.ffa, playerColor: me.color, eliminated: true, omniscient: true,
     spectateMode: 'omniscient', spectateTarget: null, players,
+    kings: w.players.map((p) => ({ player: p.id, foe: p.team !== me.team, down: p.king.dead, seenAt: w.tick - w.tick % TPS })),
   };
 }

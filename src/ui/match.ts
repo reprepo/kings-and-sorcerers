@@ -53,6 +53,7 @@ import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
 import { KingNames } from './king-names';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
+import { LineOrders } from './line-orders';
 import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import { freeCenter } from './panel-fit';
@@ -182,6 +183,7 @@ export class Match {
   private dragArea: { action: AreaAction; center: Vec; cursor: Vec; radius: number; scan: AreaScan | null; key: string } | null = null;
   private lastAction: { id: AreaAction; t: number; pushedShift?: boolean } | null = null;
   private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
+  private lineOrders = new LineOrders();
   private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, areaAim: null, areaDrag: null, preview: null, formation: null, flashes: [], selectedBuildings: [], selectedMine: null, placing: null, queuedBuilds: [] };
   private previewKey = '';
   private placedKey = '';
@@ -576,6 +578,7 @@ export class Match {
         };
     });
     this.overlay.queued = queued;
+    this.overlay.lines = this.lineOrders.visible(this.view.routes, this.selected, this.collected.flatMap(({ intent: i }) => ('line' in i && i.line ? [i.line] : [])), this.view.tick);
     const { own, buildings, resources, upgrades } = this.view;
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
@@ -599,7 +602,7 @@ export class Match {
       queue: knownQueue(units, this.view.routes, { resource: (p) => resourceAt(this.view, p), building: (p) => this.planned.get(`${p.x},${p.y}`) ?? null }),
       hasSite: buildings.some((b) => b.progress < 1),
       own, tick: this.view.tick, casting: picking?.type === 'cast' ? picking.spell : null, repairing: picking?.type === 'repair', dismantling: picking?.type === 'dismantle',
-      upgrades: upgrades.weapons + upgrades.armor > 0 || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
+      upgrades: Object.values(upgrades).some((n) => n > 0) || buildings.some((b) => b.kind === 'blacksmith') ? upgrades : null,
       messengerFrom: leaderFrom(far && nearestLeader(own, far)?.kind), burrowNext: nextBurrow(units, this.requested), landNext: nextLand(units, this.requested),
       carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
@@ -2039,6 +2042,7 @@ export class Match {
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
     const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true }) }));
     if (specs.length) this.soundCommand(specs);
+    this.lineOrders.sent(specs, this.view.tick);
     for (const spec of specs) {
       this.game.command(spec);
       if (spec.append) continue;
@@ -2470,7 +2474,7 @@ export class Match {
     this.updateFormationPreview();
   }
   lineDragEnd(shift: boolean): void {
-    const drag = this.dragLine;
+    const drag = this.dragLine, slots = this.overlay.formation?.slots ?? [];
     this.cancelLineDrag();
     if (!drag || this.frozen || this.ended) return;
     const line = drag.raw;
@@ -2479,7 +2483,9 @@ export class Match {
       return;
     }
     this.tutorial?.notifyTutorial('formation');
-    this.issue({ type: drag.mode, at: curveCenter(line), line }, shift);
+    const at = curveCenter(line);
+    this.lineOrders.drawn(drag.mode, line, slots, at);
+    this.issue({ type: drag.mode, at, line }, shift);
   }
   cancelLineDrag(): void {
     this.dragLine = null;

@@ -79,6 +79,8 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['flagship', 'flagships'],
   fireShip: ['fire ship', 'fire ships'],
   submarine: ['submarine', 'submarines'],
+  scoutPlane: ['scout plane', 'scout planes'],
+  scoutShip: ['scout ship', 'scout ships'],
   shieldBearer: ['shield bearer', 'shield bearers'],
   centaur: ['centaur', 'centaurs'],
   powderCart: ['powder cart', 'powder carts'],
@@ -120,6 +122,8 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['lippulaiva', 'lippulaivaa'],
   fireShip: ['tulilaiva', 'tulilaivaa'],
   submarine: ['sukellusvene', 'sukellusvenettä'],
+  scoutPlane: ['tiedustelukone', 'tiedustelukonetta'],
+  scoutShip: ['tiedustelulaiva', 'tiedustelulaivaa'],
   shieldBearer: ['kilpimies', 'kilpimiestä'],
   centaur: ['kentauri', 'kentauria'],
   powderCart: ['ruutikärry', 'ruutikärryä'],
@@ -299,8 +303,9 @@ export const SPELL_NAMES_FI: Record<SpellKind, string> = {
 
 export const FACTION_NAMES_COMMON: Record<Faction, string> = { brute: 'Brute', noble: 'Noble' };
 
-export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor' };
-export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat' };
+export const UPGRADE_NAMES_EN: Record<UpgradeKind, string> = { weapons: 'Weapons', armor: 'Armor', siege: 'Catapults', bows: 'Bows', arrows: 'Arrows' };
+export const UPGRADE_NAMES_FI: Record<UpgradeKind, string> = { weapons: 'Aseet', armor: 'Haarniskat', siege: 'Katapultit', bows: 'Jouset', arrows: 'Nuolet' };
+export const UPGRADE_GENITIVE_FI: Record<UpgradeKind, string> = { weapons: 'Aseiden', armor: 'Haarniskojen', siege: 'Katapulttien', bows: 'Jousien', arrows: 'Nuolten' };
 export const RESEARCH_NAMES_EN: Record<ResearchKind, string> = {
   explosives: 'Explosives', beasts: 'Beast taming', forbiddenMagic: 'Forbidden magic', heavyShips: 'Heavy ships', diving: 'Diving',
 };
@@ -555,7 +560,7 @@ export type LogMsg =
   | { k: 'enemiesNearBase' }
   | { k: 'enemiesNearKing' }
   | { k: 'enemiesNearUnits' }
-  | { k: 'enemyBuildingDestroyed'; what: BuildingKind }
+  | { k: 'enemyKingFell'; name: string }
   | { k: 'wallBreached'; what: BuildingKind }
   | { k: 'researched'; research: UpgradeKind; level: number }
   | { k: 'learned'; research: ResearchKind }
@@ -770,15 +775,13 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? 'Joukkojesi lähellä näkyy vihollisia.' : 'Enemies spotted near your units.';
     case 'enemiesNearKing':
       return fi ? 'Kuninkaan lähellä näkyy vihollisia.' : 'Enemies spotted near your king.';
-    case 'enemyBuildingDestroyed':
-      return fi
-        ? `Vihollisen rakennus tuhoutui: ${buildingInline(m.what, 'fi')}.`
-        : `Enemy building destroyed: ${buildingInline(m.what, 'en')}.`;
+    case 'enemyKingFell':
+      return fi ? `Vihollisen kuningas kaatui: ${m.name}.` : `Enemy king has fallen: ${m.name}.`;
     case 'wallBreached':
       return fi ? `${buildingName(m.what, 'fi')} murtui.` : `${buildingName(m.what, 'en')} breached.`;
     case 'researched':
       return fi
-        ? `${m.research === 'weapons' ? 'Aseiden' : 'Haarniskojen'} taso ${m.level} valmistui.`
+        ? `${UPGRADE_GENITIVE_FI[m.research]} taso ${m.level} valmistui.`
         : `${UPGRADE_NAMES_EN[m.research]} level ${m.level} complete.`;
     case 'learned':
       return fi ? `Kehitys valmistui: ${researchName(m.research, 'fi')}.` : `Research complete: ${researchName(m.research, 'en')}.`;
@@ -975,6 +978,8 @@ export type LieMsg =
 
 const GENITIVE_FI: Partial<Record<UnitKind, [string, string]>> = {
   scout: ['tiedustelijan', 'tiedustelijasi'],
+  scoutPlane: ['tiedustelukoneen', 'tiedustelukoneesi'],
+  scoutShip: ['tiedustelulaivan', 'tiedustelulaivasi'],
   spy: ['vakoojan', 'vakoojasi'],
   messenger: ['viestinviejän', 'viestinviejäsi'],
   pigeon: ['viestikyyhkyn', 'viestikyyhkysi'],
@@ -1090,8 +1095,8 @@ export const aiLevelLabel = (level: 'easy' | 'normal' | 'hard', lang: Lang = cur
     : (level === 'easy' ? 'Easy AI' : level === 'normal' ? 'Normal AI' : 'Hard AI');
 
 export const productNameOf = (k: ProductKind, isBuildingUpg: boolean, lang: Lang = currentLang): string =>
-  k === 'weapons' || k === 'armor'
-    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k]
+  k in UPGRADE_NAMES_EN
+    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k as UpgradeKind]
     : k in RESEARCH_NAMES_EN
     ? researchName(k as ResearchKind, lang)
     : isBuildingUpg

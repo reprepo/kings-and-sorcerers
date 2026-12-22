@@ -1,5 +1,6 @@
 // Joukon arvot vasemmassa paneelissa: panssari, vahinko, kantama ja näkökenttä.
 import { localizedRecord, tr } from '../i18n';
+import { NO_UPGRADES } from '../sim/data';
 import { multipliersOf, powerTable, STATS, type PowerTable } from '../sim/units';
 import { TPS, type Faction, type UnitKind, type UpgradeKind } from '../sim/types';
 import { h, setAttr, setText } from './dom';
@@ -15,8 +16,6 @@ export interface UnitStatsInfo {
   sight: number;
 }
 
-const NO_LEVELS: Record<UpgradeKind, number> = { weapons: 0, armor: 0 };
-
 /** Lähitaistelu (miekka, keihäs, jättiläinen) on lyhyt, jousi ja laivatykki keskipitkä, katapultti ja tornin veroiset pitkä. */
 export function rangeClass(range: number): RangeClass {
   return range <= 2 ? 'short' : range < 6 ? 'medium' : 'long';
@@ -24,15 +23,15 @@ export function rangeClass(range: number): RangeClass {
 
 const tables = new Map<string, PowerTable>();
 function tableFor(faction: Faction, levels: Record<UpgradeKind, number>): PowerTable {
-  const key = `${faction}|${levels.weapons}|${levels.armor}`;
+  const key = `${faction}|${Object.values(levels).join('|')}`;
   let t = tables.get(key);
   if (!t) tables.set(key, t = powerTable(multipliersOf(faction), levels));
   return t;
 }
 
-/** Arvot sellaisina kuin taistelu ne käyttää: factionin kertoimet ja blacksmithin kehitys mukana. */
+/** Arvot sellaisina kuin taistelu ne käyttää: factionin kertoimet sekä sepän ja sahan kehitykset mukana. */
 export function unitStats(kind: UnitKind, faction: Faction, levels: Record<UpgradeKind, number> | null): UnitStatsInfo {
-  const s = STATS[kind], p = tableFor(faction, levels ?? NO_LEVELS)[kind], g = kind === 'fireShip' ? null : s.shore, w = s.weapon ?? g; // tulilaivalla on vain yksi räjähdys, kuljetuslaivalla vain maatykki
+  const s = STATS[kind], p = tableFor(faction, levels ?? NO_UPGRADES)[kind], g = kind === 'fireShip' ? null : s.shore, w = p.weapon ?? g; // tulilaivalla on vain yksi räjähdys, kuljetuslaivalla vain maatykki
   return {
     armor: p.armor,
     damage: w ? [Math.round(w.dmgMin * p.damage), Math.round(w.dmgMax * p.damage)] : null,

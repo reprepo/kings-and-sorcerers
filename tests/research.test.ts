@@ -9,11 +9,11 @@ import { createTraining, runTraining } from '../src/ai/training';
 import { localRules } from '../src/net/local';
 import { syncHoldings } from '../src/sim/belief';
 import { canTrain, missingFor, train } from '../src/sim/buildings';
-import { BUILDINGS, RESEARCH, TRAINING, researchesOf, unlockedBy } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, RESEARCH, TRAINING, researchesOf, unlockedBy } from '../src/sim/data';
 import { createTutorial } from '../src/sim/game';
 import { T, TPS, type BuildingKind, type Faction, type GameView, type MapKind, type ProductKind, type ResearchKind, type TrainableKind } from '../src/sim/types';
 import type { Building } from '../src/sim/world';
-import { productProblem, productsOf } from '../src/ui/economy';
+import { productProblem, offeredProducts, productsOf } from '../src/ui/economy';
 import { researchHelp, setHelpMap } from '../src/ui/names';
 import { arena, type Arena } from './arena';
 import { MIN, building, stage, unit } from './ai-stage';
@@ -127,12 +127,18 @@ describe('säännöt', () => {
 
 describe('käyttöliittymä', () => {
   const rich = { gold: 9999, wood: 9999, foodUsed: 0, foodCap: 200 };
-  const view = (o: Partial<GameView>): GameView => ({ resources: rich, buildings: [], upgrades: { weapons: 0, armor: 0 }, faction: 'noble', ...o }) as GameView;
+  const view = (o: Partial<GameView>): GameView => ({ resources: rich, buildings: [], upgrades: { ...NO_UPGRADES }, faction: 'noble', ...o }) as GameView;
 
   it('torni näyttää vain käyttökelpoiset kehitykset', () => {
     expect(productsOf('knowledgeTower', 'brute', 'classic')).toEqual(['explosives', 'beasts', 'forbiddenMagic']);
     expect(productsOf('knowledgeTower', 'brute', 'archipelago')).not.toContain('diving');
     expect(productsOf('knowledgeTower', 'noble', 'archipelago')).toEqual(ALL);
+  });
+  it('valmis kehitys poistuu tornin valikosta, tekeillä oleva jää', () => {
+    expect(offeredProducts('knowledgeTower', view({ faction: 'brute' }))).toEqual(['explosives', 'beasts', 'forbiddenMagic']);
+    expect(offeredProducts('knowledgeTower', view({ faction: 'brute', research: ['beasts'] }))).toEqual(['explosives', 'forbiddenMagic']);
+    expect(offeredProducts('knowledgeTower', view({ faction: 'brute', research: ['explosives', 'beasts', 'forbiddenMagic'] }))).toEqual([]);
+    expect(offeredProducts('blacksmith', view({ research: ['beasts'] }))).toEqual(productsOf('blacksmith', 'noble', 'classic'));
   });
   it('syyt sanoin', () => {
     const yard = building(1, 'shipyard', 5, 5), tower = building(2, 'knowledgeTower', 5, 5), fort = building(3, 'castle', 9, 9);

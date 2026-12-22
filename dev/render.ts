@@ -17,7 +17,7 @@ import {
   ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
   type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
 } from '../src/sim/types';
-import { BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
 import { checkYard } from '../src/sim/yard';
 import { CANNON_SPEED, STONE_SPEED, heightAt } from '../src/sim/units';
 import { buildingIcon, magicIcon, unitIcon } from '../src/render/icons';
@@ -33,13 +33,13 @@ const truth = Uint8Array.from(ROWS.join(''), (c) => '.t^~=hK'.indexOf(c));
 for (let y = 78; y < 81; y++) truth.fill(T.GRASS, y * N + 77, y * N + 80); // oma päärakennus tulee rakennuslistasta
 for (const [x, y] of [[82, 71], [63, 70], [27, 25], [45, 60]]) for (const i of [y * N + x, (y + 1) * N + x]) truth.fill(T.MINE, i, i + 2);
 const eco = ['village', 'stages', 'fire', 'big', ...NEW_SCENES].includes(scene);
-const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3, fighter: 9, bomber: 8, airTransport: 8, transportShip: 7, fighterShip: 8, antiAirShip: 8, battleship: 8, flagship: 9, fireShip: 6, submarine: 9, shieldBearer: 7, centaur: 8, powderCart: 6, minelayer: 9, pigeon: 5, griffinRider: 9, weatherMage: 8, necromancer: 8, apprentice: 8, skeleton: 7, skeletonArcher: 8, skeletonRider: 8 };
+const VISION: Record<UnitKind, number> = { commander: 9, worker: 6, swordsman: 7, archer: 8, scout: 9, messenger: 7, minicommander: 8, spearman: 7, cavalry: 8, catapult: 8, giant: 7, flyingWagon: 9, spy: 8, mole: 7, sorcerer: 8, decoy: 3, fighter: 9, bomber: 8, airTransport: 8, transportShip: 7, fighterShip: 8, antiAirShip: 8, battleship: 8, flagship: 9, fireShip: 6, submarine: 9, shieldBearer: 7, centaur: 8, powderCart: 6, minelayer: 9, pigeon: 5, scoutPlane: 10, scoutShip: 10, griffinRider: 9, weatherMage: 8, necromancer: 8, apprentice: 8, skeleton: 7, skeletonArcher: 8, skeletonRider: 8 };
 const faction = (q.get('faction') ?? 'noble') as Faction;
 
 const view: GameView = {
   tick: 4 * MARK_FADE_TICKS, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 76.5 },
   chart: { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
-  faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { weapons: 0, armor: 0 }, commandAreas: [], enemyBuildings: [], trails: [],
+  faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { ...NO_UPGRADES }, commandAreas: [], enemyBuildings: [], trails: [],
   resources: { gold: 550, wood: 200, foodUsed: 3, foodCap: 10 }, buildings: [],
   chartVersion: 1, lights: [], liveTerrain: new Uint8Array(N * N).fill(T.UNKNOWN), liveTerrainVersion: 1,
   own: [], enemies: [], pending: [], routes: [], log: [], hits: [], mines: [], allyUnits: [], allyBuildings: [],

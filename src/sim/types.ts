@@ -108,13 +108,15 @@ export type UnitKind = 'commander' | 'minicommander' | 'worker' | 'scout' | 'mes
   | 'submarine'              // vain Noble
   // Uudet joukot (UUDET_JOUKOT.md)
   | 'shieldBearer' | 'centaur' | 'apprentice' | 'pigeon' | 'minelayer' // minelayer vain Saaristossa
+  | 'scoutPlane' | 'scoutShip'        // tiedustelijat ilmassa ja merellä, laiva vain Saaristossa
   | 'powderCart' | 'necromancer'      // vain Brute
   | 'griffinRider' | 'weatherMage'    // vain Noble
   | SkeletonKind;
 /** Manaajan nostamat luurangot. Niitä ei voi kouluttaa, valita eikä käskeä erikseen. */
 export type SkeletonKind = 'skeleton' | 'skeletonArcher' | 'skeletonRider';
 export type TrainableKind = Exclude<UnitKind, 'commander' | SkeletonKind>;
-export type UpgradeKind = 'weapons' | 'armor';
+/** Tasoittain kehitettävät (UPGRADES, data.ts): sepän aseet, haarniskat ja katapultit (siege) sekä sahan jouset (bows) ja nuolet (arrows). */
+export type UpgradeKind = 'weapons' | 'armor' | 'siege' | 'bows' | 'arrows';
 /** Viisaiden tornin kehitykset: kukin avaa joukkoja (RESEARCH ja TrainInfo.research, data.ts). */
 export type ResearchKind = 'explosives' | 'beasts' | 'forbiddenMagic' | 'heavyShips' | 'diving';
 /** Kaikki, mitä rakennuksen jonoon voi laittaa. cannonTower ja rocketTower päivittävät archer towerin, fortress/castle päärakennuksen. */
@@ -308,6 +310,9 @@ export interface EnemyBuildingView {
   dock?: SeaSide;         // telakan merta vasten oleva sivu
   wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
 }
+/** Kuningas pelaajan oman tiedon mukaan. foe = toisen puolen kuningas, down = pelaaja tietää sen kaatuneen,
+ *  seenAt = milloin siitä on viimeksi saatu tieto (sekunnin tarkkuudella), null = sitä ei ole vielä nähty tai se on omalta puolelta. */
+export interface KingStatus { player: PlayerId; foe: boolean; down: boolean; seenAt: number | null }
 export interface PlayerSummary { id: PlayerId; faction: Faction; color: number; alive: boolean; name?: string }
 /** Liittolaisen yksikkö, joka näkyy juuri nyt (omassa tai liittolaisen valossa). */
 export interface AllyView {
@@ -497,6 +502,7 @@ export interface GameView {
   iceBreaks?: IceBreakView[]; // tällä askeleella valossa rikkoutuneet jäälaatat
   letters?: FallenLetterView[]; // valossa maassa olevat kirjeet, jotka ammuttu viestikyyhky pudotti
   readLetters?: ReadLetterView[]; // vihollisen käskyt, jotka oma joukko poimi kyyhkyltä tai manaaja luki kuolleelta, vanhin ensin
+  kings?: KingStatus[];     // kaikkien pelaajien kuninkaat sen mukaan, mitä pelaaja niistä tietää
   ffa?: boolean;            // true = kaikki kaikkia vastaan -ottelu
   playerColor?: number;     // katsojan oma tunnusväri (0..5), kun pelaajia on enemmän kuin kaksi tai ottelu on FFA
   eliminated?: boolean;     // true = pelaajan kuningas on kaatunut, mutta FFA-ottelu jatkuu muille

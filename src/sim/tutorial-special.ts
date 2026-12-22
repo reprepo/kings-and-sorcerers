@@ -42,7 +42,7 @@ export function specialPermissions(step: number, faction: Faction): TutorialPerm
   const from = (id: SpecialStepId): boolean => step >= specialStep(id);
   const own = ownKinds(faction), brute = faction === 'brute';
 
-  if (from('knowledge')) { b.push('blacksmith', 'knowledgeTower'); p.push('weapons', 'armor', 'beasts'); }
+  if (from('knowledge')) { b.push('blacksmith', 'knowledgeTower'); p.push('weapons', 'armor', 'siege', 'bows', 'arrows', 'beasts'); }
   if (from('centaur')) { b.push('stable'); p.push('cavalry', 'centaur'); }
   if (from('shield')) { p.push('shieldBearer'); c.push('shieldWall'); }
   if (from('night_raid')) p.push(own.raider);
@@ -63,7 +63,7 @@ export function specialPermissions(step: number, faction: Faction): TutorialPerm
     p.push(own.flyer);
     if (!brute) c.push('land');
   }
-  if (from('final_battle')) { b.push('futuristicTech'); p.push('fighter', 'bomber', 'airTransport', 'rocketTower'); if (!brute) p.push('explosives'); } // pommittaja vaatii räjähteet
+  if (from('final_battle')) { b.push('futuristicTech'); p.push('fighter', 'bomber', 'airTransport', 'scoutPlane', 'rocketTower'); if (!brute) p.push('explosives'); } // pommittaja vaatii räjähteet
   return makePermissions(b, p, s, c);
 }
 

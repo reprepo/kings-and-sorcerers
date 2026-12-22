@@ -8,7 +8,7 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { artNames, type ArtName } from '../src/render/art';
 import { auraTargets } from '../src/render/orders';
 import { LEAD_DEPTH, leadMask, seaDepth, winterIce } from '../src/render/sea';
-import { BUILDINGS, FLAGSHIP, isShip } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, FLAGSHIP, isShip } from '../src/sim/data';
 import { T, type BuildingView, type EnemyView, type GameView, type HitView, type OwnView, type Season, type UnitKind, type Vec } from '../src/sim/types';
 import { productProblem, productsOf } from '../src/ui/economy';
 import { BUILDING_ACTION_KEYS, PRODUCT_KEYS } from '../src/ui/hotkeys';
@@ -52,7 +52,7 @@ describe('telakan valikoima', () => {
 
   it('lippulaivan raja kerrotaan sanoin', () => {
     const yard: BuildingView = { id: 1, kind: 'shipyard', x: 5, y: 5, size: 3, hp: 900, maxHp: 900, progress: 1, builders: 0, queue: [] };
-    const town = { resources: { gold: 9999, wood: 9999, foodUsed: 0, foodCap: 200 }, buildings: [yard], upgrades: { weapons: 0, armor: 0 }, faction: 'noble' as const } as unknown as Parameters<typeof productProblem>[0];
+    const town = { resources: { gold: 9999, wood: 9999, foodUsed: 0, foodCap: 200 }, buildings: [yard], upgrades: { ...NO_UPGRADES }, faction: 'noble' as const } as unknown as Parameters<typeof productProblem>[0];
     expect(productProblem(town, yard, 'flagship', 'limit')?.text).toMatch(/One per player/);
     setLang('fi');
     expect(productProblem(town, yard, 'flagship', 'limit')?.text).toMatch(/Yksi pelaajaa kohti/);
@@ -125,7 +125,8 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
   it('kotiinpaluun nappi: maajoukot kotiin, laivat ja sukellusvene telakalle', () => {
     expect(homeKind([unit('swordsman'), unit('fighterShip')])).toBe('land');
     expect(homeKind([unit('fighterShip'), unit('battleship')])).toBe('ships');
-    expect(homeKind([unit('submarine')])).toBe('submarine');
+    expect(homeKind([unit('submarine')])).toBe('mapShips');
+    expect(homeKind([unit('scoutShip')])).toBe('mapShips');
   });
 });
 
@@ -193,7 +194,7 @@ class SpySink implements WorldSoundSink {
 }
 const view = (o: Partial<GameView> = {}): GameView => ({
   tick: 0, result: null, base: { x: 40, y: 40 }, faction: 'noble', enemyFaction: 'brute',
-  resources: { gold: 200, wood: 200, foodUsed: 2, foodCap: 10 }, upgrades: { weapons: 0, armor: 0 }, buildings: [], mines: [],
+  resources: { gold: 200, wood: 200, foodUsed: 2, foodCap: 10 }, upgrades: { ...NO_UPGRADES }, buildings: [], mines: [],
   commander: { x: 40, y: 40 }, commandAreas: [],
   chart: { terrain: new Uint8Array(80 * 80).fill(T.WATER), seenAt: new Int32Array(1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
   chartVersion: 0, lights: [{ x: 40, y: 40, px: 40, py: 40, r: 16 }], liveTerrain: new Uint8Array(1), liveTerrainVersion: 0,
