@@ -1066,19 +1066,19 @@ export class Match {
       return;
     }
     if (!hit && m) { if (!shift) this.selectMine(m); return; }
-    if (!hit) { if (!shift) this.select(new Set()); else this.unqueueAt(tile, true); return; }
+    if (!hit) { if (!shift) this.select(new Set()); else this.unqueueAt(tile); return; }
     if (double) {
       const same = units.filter((u) => u.kind === hit.kind && u.thrall === hit.thrall && u.sx >= 0 && u.sy >= 0 && u.sx <= innerWidth && u.sy <= innerHeight).map((u) => u.id);
       this.select(shift ? new Set([...this.selected, ...same]) : new Set(same));
     } else this.select(applySelection(this.selected, [hit.id], shift));
   }
   /**
-   * Shift + klikkaus jonossa olevaan rakennukseen poistaa sen jonosta. Valittujen oma jono ensin; others = myös muiden työläisten.
-   * Tyhjä jono jatkuu siitä, mihin se jäi. true = kohdalla oli poistettavaa.
+   * Shift + klikkaus valittujen jonossa olevaan rakennukseen poistaa sen: vielä lähettämättömästä tai jo käsketystä jonosta.
+   * true = kohdalla oli poistettavaa.
    */
-  private unqueueAt(p: Vec, others: boolean): boolean {
+  private unqueueAt(p: Vec): boolean {
     if (this.ended) return false;
-    const collected = uncollect(this.collected, p), hit = collected ? null : plannedAt(this.view.plannedBuilds, p, this.selected, others);
+    const collected = uncollect(this.collected, p), hit = collected ? null : plannedAt(this.view.plannedBuilds, p, this.selected);
     if (!collected && !hit) return false;
     if (hit && this.tutorialPerms()?.commands.queue === false) { this.denyLocked(); return true; }
     if (collected) this.collected = collected;
@@ -1894,10 +1894,12 @@ export class Match {
   /** Poistaisiko Shift + klikkaus tässä jonossa olevan rakennuksen: osoitin on sen päällä eikä riviä vedetä. */
   private removesQueued(mouse: Vec): boolean {
     if (!(this.input.shift || this.dragShift)) return false;
-    if (!this.placing) return !this.aimMode && !this.picking && !this.area && (uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected, true) !== null);
-    const at = placementTile(this.placing, mouse, this.mapSize);
-    if (this.dragFrom && (this.dragFrom.x !== at.x || this.dragFrom.y !== at.y)) return false;
-    return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected, false) !== null;
+    if (!this.placing) { if (this.aimMode || this.picking || this.area) return false; }
+    else if (this.dragFrom) {
+      const at = placementTile(this.placing, mouse, this.mapSize);
+      if (this.dragFrom.x !== at.x || this.dragFrom.y !== at.y) return false;
+    }
+    return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected) !== null;
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
     return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds, this.queueing(kind) ? this.selected : undefined);
@@ -1944,7 +1946,7 @@ export class Match {
     }
     if (!this.dragFrom) return;
     const mouse = this.renderer.screenToTile(sx, sy);
-    if (queuedDrag && this.removesQueued(mouse)) this.unqueueAt(mouse, false);
+    if (queuedDrag && this.removesQueued(mouse)) this.unqueueAt(mouse);
     else this.placeAt(sx, sy, queuedDrag);
     this.dragFrom = null;
     this.dragShift = false;

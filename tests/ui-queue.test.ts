@@ -175,12 +175,11 @@ describe('jonossa olevat haamurakennukset ja päällekkäisyydet', () => {
     expect(ghosts.map((g) => `${g.kind} ${g.x},${g.y}`)).toEqual(['farm 20,20', 'farm 12,12']);
   });
 
-  it('plannedAt löytää valittujen oman rakennuksen ensin ja muiden vain pyydettäessä', () => {
+  it('plannedAt löytää vain valittujen omassa jonossa olevan rakennuksen', () => {
     const planned = [{ kind: 'barracks' as const, x: 10, y: 10, by: [1] }, { kind: 'farm' as const, x: 11, y: 11, by: [2, 3] }];
-    expect(plannedAt(planned, { x: 11.5, y: 11.5 }, new Set([3]), true)).toEqual({ building: 'farm', x: 11, y: 11, by: [3] });
-    expect(plannedAt(planned, { x: 10.5, y: 10.5 }, new Set([3]), true)).toEqual({ building: 'barracks', x: 10, y: 10, by: [1] });
-    expect(plannedAt(planned, { x: 10.5, y: 10.5 }, new Set([3]), false)).toBeNull();
-    expect(plannedAt(planned, { x: 13, y: 13 }, new Set([1]), true)).toBeNull();
+    expect(plannedAt(planned, { x: 11.5, y: 11.5 }, new Set([3]))).toEqual({ building: 'farm', x: 11, y: 11, by: [3] });
+    expect(plannedAt(planned, { x: 10.5, y: 10.5 }, new Set([3]))).toBeNull();
+    expect(plannedAt(planned, { x: 13, y: 13 }, new Set([1]))).toBeNull();
   });
 
   it('uncollect ottaa kerätyn rakennuksen pois, ja rivistä lähtee vain osoitettu pala', () => {

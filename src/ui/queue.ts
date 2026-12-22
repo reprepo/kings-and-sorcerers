@@ -138,17 +138,13 @@ export function overlapsQueued(
 export const plannedBeside = (planned: readonly PlannedBuildView[] | undefined, kind: BuildingKind, tiles: readonly Vec[]): PlannedBuildView[] =>
   (planned ?? []).filter((p) => !tiles.some((t) => planOverlaps(p, kind, t)));
 
-/** Jonossa oleva rakennus pisteen kohdalla. Valittujen oma ensin, sitten muiden, jos others. */
-export function plannedAt(planned: readonly PlannedBuildView[] | undefined, p: Vec, selected: ReadonlySet<number>, others: boolean): { building: BuildingKind; x: number; y: number; by: number[] } | null {
-  let far: ReturnType<typeof plannedAt> = null;
+/** Valittujen omassa jonossa oleva rakennus pisteen kohdalla. Muiden työläisten jonoon ei kosketa. */
+export function plannedAt(planned: readonly PlannedBuildView[] | undefined, p: Vec, selected: ReadonlySet<number>): { building: BuildingKind; x: number; y: number; by: number[] } | null {
   for (const { kind, x, y, by } of planned ?? []) {
-    const { size } = BUILDINGS[kind];
-    if (p.x < x || p.y < y || p.x >= x + size || p.y >= y + size) continue;
-    const mine = by.filter((id) => selected.has(id));
-    if (mine.length > 0) return { building: kind, x, y, by: mine };
-    if (others) far ??= { building: kind, x, y, by };
+    const { size } = BUILDINGS[kind], mine = by.filter((id) => selected.has(id));
+    if (mine.length > 0 && p.x >= x && p.y >= y && p.x < x + size && p.y < y + size) return { building: kind, x, y, by: mine };
   }
-  return far;
+  return null;
 }
 
 /** Shiftillä kerätyt vaiheet ilman pisteen kohdalla olevaa rakennusta, tai null, jos siinä ei ole kerättyä rakennusta. */
