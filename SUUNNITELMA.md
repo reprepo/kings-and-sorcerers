@@ -184,7 +184,7 @@ Kaikki suunnitellut vaiheet (1–6) sekä Futuristic tech -radiokeskus on toteut
 ### Koodin säännöt
 
 * `src/sim` on deterministinen: ei DOMia, `Math.random`ia eikä kelloa.
-* `src/render` ja `src/ui` tuovat `src/sim`-kansiosta vain tiedostot `types.ts` ja `data.ts`. Lisäksi `src/ui` saa tuoda `game.ts`:n. `src/ai` tuo samat kolme.
+* `src/render` ja `src/ui` tuovat `src/sim`-kansiosta tyypit ja luvut (`types.ts`, `data.ts`) sekä laskenta-apureita ja vakioita muista tiedostoista (esimerkiksi `units.ts`, `weather.ts` ja `yard.ts`), mutta eivät ottelun tilaa (`World`, `Belief`). Lisäksi `src/ui` saa tuoda `game.ts`:n. `src/ai` tuo vain tiedostot `types.ts`, `data.ts` ja `game.ts`.
 * `GameView` ei saa paljastaa mitään, mitä pelaaja ei voi tietää.
 * Kommentit ovat lyhyitä ja suomeksi, tunnisteet englanniksi, pelin tekstit selkeää suomea.
 * Testejä ei poisteta eikä löysätä.
