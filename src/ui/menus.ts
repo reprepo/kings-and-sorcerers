@@ -69,7 +69,7 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
-      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus'],
+      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus (G ja W vievät kuorman, kun työläinen kantaa sitä)'],
       ['X', 'työmaa: peru rakentaminen'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
       ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
