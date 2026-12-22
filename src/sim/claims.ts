@@ -32,7 +32,7 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
     stance: order.stance ?? g.stance, hold: order.hold ?? g.hold, returnHome: order.returnHome ?? g.returnHome, repeat: order.repeat ?? g.repeat,
     autocast: order.autocast && canAutocast(g.kind, order.autocast.spell) ? { ...g.autocast, [order.autocast.spell]: order.autocast.on } : g.autocast,
     burrowed: g.burrowed, shieldWall: order.shieldWall !== undefined && g.kind === 'shieldBearer' ? order.shieldWall : g.shieldWall, landed: g.landed, trap, trapAll: order.trapAll ?? g.trapAll, fakeTree: trap && !busy && order.steps.length === 0, aboard: g.aboard, cargo: g.cargo.slice(), job: g.job, carrying: g.carrying, followId: halts ? 0 : g.followId, mana: g.mana, cloakUntil: g.cloakUntil, looks: g.looks,
-    tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [],
+    tick: visitTick(w, courier, c, at, g), ahead: [], trip: null, queue: [], loads: g.loads, // ruumasta ei opittu mitään uutta
     duty: order.kind !== 'stop' && order.steps.length === 0 ? g.duty : undefined, // uusi käsky päättää autolautan tehtävän
   };
   // Omistaja on jo itse nähnyt joukon käskyn lähdettyä tai korvannut käskyn uudella: hänen oma tietonsa jää voimaan.
