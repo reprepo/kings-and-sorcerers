@@ -1805,7 +1805,7 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 .dev-ylapalkki { display: inline-flex; align-items: center; gap: 6px; }
 .dev-merkki { background: var(--punainen); color: #fff3da; border-radius: 3px; padding: 1px 7px; font-size: 13px; letter-spacing: .04em; }
 .dev-piirros { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.dev-tiedot { position: absolute; left: 396px; bottom: 66px; max-width: calc(100vw - 396px - 372px); padding: 8px 13px; font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; }
+.dev-tiedot { position: absolute; left: calc(var(--pk) + 42px); top: calc(var(--ylapalkin-ala, 62px) + 14px); max-width: 380px; padding: 8px 13px; font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; }
 .dev-paikka { position: absolute; inset: 0; pointer-events: none; z-index: 26; } /* yläpalkin ja loppuruudun päällä, valikon alla */
 .dev-paneeli { position: absolute; right: 12px; top: max(76px, calc(var(--ylapalkin-ala, 62px) + 14px)); width: 348px; max-height: calc(100vh - 16px - max(76px, calc(var(--ylapalkin-ala, 62px) + 14px))); display: flex; flex-direction: column; gap: 8px; padding: 10px 13px 13px; pointer-events: auto; --revitty-suodin: url(#pergamentti-revitty-3); }
 .dev-paneeli button { font-size: 14px; min-height: 28px; padding: 3px 8px; }
@@ -1833,6 +1833,11 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 .dev-kentta select:hover { background-color: rgba(59, 38, 18, 0.08); }
 .dev-kentta option { background: var(--pergamentti-vaalea); }
 .dev-sisus > * { flex: none; }
+@media (max-height: 800px) {
+  .dev-paneeli { width: 372px; gap: 6px; }
+  .dev-sisus { gap: 7px; }
+  .dev-lista { gap: 1px; }
+}
 .ylapalkki .dev-nappi { padding-inline: 7px; }
 .ylapalkki.tiivis-4 .dev-merkki { display: none; } /* kapealla näytöllä punainen nappi on merkki */
 .dev-ohje { margin: 0; font-size: 13px; color: var(--muste-haalea); }
