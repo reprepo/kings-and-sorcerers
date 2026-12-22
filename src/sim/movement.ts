@@ -342,7 +342,7 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   u.checkX = u.x; u.checkY = u.y;
   const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = roughFor(w, u, way);
   const avoid = way === 'sail' ? iceToAvoid(w, u) : NO_TILES;
-  u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid, mud) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u));
+  u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid, mud) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u), u.safe);
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
   const N = w.mapSize;
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
@@ -420,9 +420,9 @@ function joinMate(w: World, u: Unit, goal: Vec, map: Uint8Array, mud: Uint8Array
 
 const aimCand: Vec = { x: 0, y: 0 };
 
-/** Soutajan (lähetti, scout) reitin osuus, joka jatkuu samassa maastossa: viimeinen kohta ennen rantaviivaa. Muilla koko reitti. */
-function legEnd(u: Unit, way: Way, wet: boolean, last: number): number {
-  if (way !== 'row') return last;
+/** Alun kotimatkalla olevan soutajan (scout, envoy.ts) reitin osuus, joka jatkuu samassa maastossa: viimeinen kohta ennen rantaviivaa. Muilla koko reitti. */
+function legEnd(u: Unit, split: boolean, wet: boolean, last: number): number {
+  if (!split) return last;
   let i = u.pathI;
   while (i <= last && (u.nav[u.path[i]] === T.WATER) === wet) i++;
   return i - 1;
@@ -448,9 +448,10 @@ function updateAim(w: World, u: Unit): void {
   const iceFine = !iceRisky(w) || u.nav[myTile] === T.ICE; // talvella jää on tavallista maata, sulavaa ei oikaista
   const mud = roughFor(w, u, way);
   const onMud = mud !== null && mud[myTile] !== 0;
-  // Soutaja oikaisee merellä vain vettä ja maalla vain maata pitkin: muuten ratsu vaihtuisi rannan mutkassa hetkeksi takaisin veneeksi.
-  const wet = u.nav[myTile] === T.WATER, end = Math.min(n - 1, u.pathI + LOOK_AHEAD), leg = legEnd(u, way, wet, end);
-  const legWay: Way = way !== 'row' ? way : wet ? 'sail' : 'walk';
+  // Alussa saapuva scout oikaisee merellä vain vettä ja maalla vain maata pitkin: muuten ratsu vaihtuisi rannan mutkassa hetkeksi takaisin veneeksi.
+  // Vain kotimatkalla (safe): kaikilla scouteilla ja läheteillä sääntö pidensi Saariston otteluita noin 7 minuuttia (24 siementä).
+  const split = way === 'row' && u.safe, wet = u.nav[myTile] === T.WATER, end = Math.min(n - 1, u.pathI + LOOK_AHEAD), leg = legEnd(u, split, wet, end);
+  const legWay: Way = !split ? way : wet ? 'sail' : 'walk';
   const near = !u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD, goalTile = near ? tileOf(u.goal!, N) : 0;
   if (near && leg === n - 1 && lineClear(u.nav, u, u.goal!, legWay, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = leg; i > u.pathI; i--) {

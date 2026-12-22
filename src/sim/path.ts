@@ -140,9 +140,10 @@ function sameRegionGoal(nav: Uint8Array, r: Regions, way: Way, start: number, go
  * Jos maaliin ei pääse, reitti vie saavutettavaan ruutuun, joka on lähinnä maalia.
  * mud = hitaat ruudut: kävelijälle muta, laivalle kartan miinat, jotka kierretään aina, kun muu reitti on olemassa.
  * iceCost = jään kustannuskerroin (talvella 1, sulamisvaroituksen aikana suurempi, jotta sulava jää kierretään).
+ * strictShore = alun kotimatkan scout (envoy.ts): vino askel ei vaihda hetkeksi venettä ja ratsua.
  * regions = Saariston saaret ja merialueet: mahdoton matka toiselle saarelle tai merelle hylätään heti (sameRegionGoal).
  */
-export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null): number[] {
+export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk', mud?: Uint8Array | null, iceCost = 1, regions: Regions | null = null, strictShore = false): number[] {
   const N = mapSizeOf(nav), N2 = N * N;
   const open = OPEN[way];
   const hasMud = mud != null && mud.length === N2 && way !== 'fly' && way !== 'dig';
@@ -191,8 +192,8 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
-      // Soutaja ei hipaise vinottain veden kulmaa maalla eikä maan kulmaa merellä: se vaihtaisi hetkeksi venettä ja ratsua.
-      if (diagonal && way === 'row') {
+      // strictShore: soutaja ei hipaise vinottain veden kulmaa maalla eikä maan kulmaa merellä: se vaihtaisi hetkeksi venettä ja ratsua.
+      if (strictShore && diagonal && way === 'row') {
         const wet = kind === WATER;
         if ((nav[cur] === WATER) === wet && ((nav[cy * N + x] === WATER) !== wet || (nav[y * N + cx] === WATER) !== wet)) continue;
       }
