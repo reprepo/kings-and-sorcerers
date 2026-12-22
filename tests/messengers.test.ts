@@ -237,6 +237,25 @@ describe('koulutettava viestinviejä ja kohtaaminen', () => {
     setLang('fi');
   });
 
+  it('pimeässä kuollutta viestinviejää ei löydy: haamu merkitään kadonneeksi, eikä kuningas hae sitä uudelleen', () => {
+    // FFA h4-f0: kuollut viestinviejä jäi vapaaksi haamuksi. Kuningas kävi hakemassa sitä joka käskyllä, eikä yksikään käsky lähtenyt.
+    const a = arena();
+    const king = a.me.king;
+    const m = a.put(0, 'messenger', king.x + 24, king.y);
+    a.run(5);
+    expect(a.own(m)!.live).toBe(false);
+    kill(m);
+    const u = a.put(0, 'swordsman', 55.5, 15.5);
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 30.5 }] });
+    expect(king.dispatches).toHaveLength(1);
+    a.until(() => king.dispatches.length === 0, 2000);
+    expect(a.own(m)).toMatchObject({ missing: true, lost: true });
+
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 35.5 }] });
+    expect(king.dispatches).toHaveLength(0);
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+  });
+
   it('kuningas ja viestinviejä kävelevät toisiaan vastaan, ojentavat käskyn ja viestinviejä palaa uudelleen käytettäväksi', () => {
     const a = arena();
     const king = a.me.king;
