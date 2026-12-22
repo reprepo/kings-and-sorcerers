@@ -19,8 +19,8 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   castle: { size: 3, cost: { gold: 0, wood: 0 }, seconds: 0, hp: 3000, food: 10, light: 15, makes: ['worker', 'messenger', 'minicommander', 'pigeon'] }, // vain fortressin päivityksenä; ampuu nuolia
   barracks: { size: 3, cost: { gold: 150, wood: 100 }, seconds: 45, hp: 800, food: 0, light: 7, makes: ['swordsman', 'spearman', 'archer', 'shieldBearer', 'scout', 'giant', 'spy'] },
   farm: { size: 2, cost: { gold: 60, wood: 60 }, seconds: 25, hp: 400, food: 8, light: 7, makes: [] },
-  lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: [] },
-  blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor'], requires: ['fortress', 'barracks'] },
+  lumberMill: { size: 2, cost: { gold: 80, wood: 80 }, seconds: 30, hp: 500, food: 0, light: 7, makes: ['bows', 'arrows'] },
+  blacksmith: { size: 2, cost: { gold: 150, wood: 100 }, seconds: 40, hp: 600, food: 0, light: 7, makes: ['weapons', 'armor', 'siege'], requires: ['fortress', 'barracks'] },
   stable: { size: 3, cost: { gold: 200, wood: 150 }, seconds: 50, hp: 800, food: 0, light: 7, makes: ['cavalry', 'centaur'], requires: ['fortress', 'blacksmith'] },
   workshop: { size: 3, cost: { gold: 250, wood: 200 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['catapult', 'mole', 'decoy', 'powderCart'], requires: ['castle', 'blacksmith'] },
   airComplex: { size: 3, cost: { gold: 300, wood: 250 }, seconds: 60, hp: 900, food: 0, light: 7, makes: ['fighter', 'bomber', 'airTransport', 'flyingWagon', 'griffinRider'], requires: ['fortress', 'lumberMill', 'blacksmith'] },
@@ -87,7 +87,7 @@ export const PROMOTION: { cost: Cost; food: number; seconds: number } = {
 /** Tutoriaalissa ylennys on auki vasta, kun sekä oppilas että velho on sallittu. */
 export const canPromoteIn = (t: { products: readonly ProductKind[] }): boolean => t.products.includes('apprentice') && t.products.includes('sorcerer');
 
-/** Blacksmithin kehitystasot: hinta, aika ja vaadittu päärakennuksen taso (1 = town hall, 2 = fortress, 3 = castle). */
+/** Blacksmithin ja sahan kehitystasot: hinta, aika ja vaadittu päärakennuksen taso (1 = town hall, 2 = fortress, 3 = castle). */
 export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requires: readonly BuildingKind[] }[]> = {
   weapons: [
     { cost: { gold: 120, wood: 60 }, seconds: 40, requires: ['main'] },
@@ -99,7 +99,26 @@ export const UPGRADES: Record<UpgradeKind, { cost: Cost; seconds: number; requir
     { cost: { gold: 220, wood: 120 }, seconds: 55, requires: ['fortress'] },
     { cost: { gold: 350, wood: 200 }, seconds: 70, requires: ['castle'] },
   ],
+  siege: [
+    { cost: { gold: 120, wood: 100 }, seconds: 40, requires: ['main'] },
+    { cost: { gold: 200, wood: 160 }, seconds: 55, requires: ['fortress'] },
+    { cost: { gold: 320, wood: 240 }, seconds: 70, requires: ['castle'] },
+  ],
+  // Sahan kehitykset koskevat vain jousimiehiä, joten ne ovat halvempia kuin sepän.
+  bows: [
+    { cost: { gold: 80, wood: 80 }, seconds: 35, requires: ['main'] },
+    { cost: { gold: 140, wood: 140 }, seconds: 50, requires: ['fortress'] },
+    { cost: { gold: 220, wood: 220 }, seconds: 65, requires: ['castle'] },
+  ],
+  arrows: [
+    { cost: { gold: 80, wood: 60 }, seconds: 35, requires: ['main'] },
+    { cost: { gold: 150, wood: 110 }, seconds: 50, requires: ['fortress'] },
+    { cost: { gold: 240, wood: 170 }, seconds: 65, requires: ['castle'] },
+  ],
 };
+export const isUpgrade = (k: ProductKind): k is UpgradeKind => k in UPGRADES;
+/** Lähtötilanne: ei yhtään valmista tasoa. */
+export const NO_UPGRADES: Readonly<Record<UpgradeKind, number>> = Object.freeze({ weapons: 0, armor: 0, siege: 0, bows: 0, arrows: 0 });
 /** Viisaiden tornin kehitykset. Kukin tehdään kerran ja on pysyvä, vaikka torni tuhoutuisi. Mitä kukin avaa, lukee joukkojen kohdalla (TrainInfo.research). */
 export const RESEARCH: Record<ResearchKind, { cost: Cost; seconds: number; faction?: Faction; maps?: readonly MapKind[] }> = {
   explosives: { cost: { gold: 200, wood: 120 }, seconds: 45 },

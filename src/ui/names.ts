@@ -4,7 +4,7 @@ import {
   UNIT_NAMES_EN, UNIT_NAMES_FI, UPGRADE_NAMES_EN, UPGRADE_NAMES_FI,
   buildingInline, cap, getLang, localizedRecord, requiresBuildingText, requiresResearchText, researchName, tr,
 } from '../i18n';
-import { isBuildingUpgrade, isResearch, unlockedBy } from '../sim/data';
+import { isBuildingUpgrade, isResearch, isUpgrade, unlockedBy } from '../sim/data';
 import type { BuildingKind, Faction, MapKind, ProductKind, ResearchKind, SpellKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 
 export { buildingInline, cap, requiresResearchText };
@@ -40,8 +40,8 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   castle: 'Strongest main building with the widest sight, firing arrows up to 8 tiles away. Unlocks the workshop, cannon tower, and level 3 upgrades.',
   barracks: 'Trains troops.',
   farm: 'Provides 8 food.',
-  lumberMill: 'Wood can also be delivered here. Build it next to a forest.',
-  blacksmith: 'Improves weapons and armor.',
+  lumberMill: 'Wood can also be delivered here. Build it next to a forest. Improves the bows and arrows of archers.',
+  blacksmith: 'Improves weapons, armor and catapults.',
   stable: 'Trains cavalry and centaurs.',
   workshop: 'Builds war machines and decoys.',
   airComplex: 'Builds aircraft.',
@@ -63,8 +63,8 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   castle: 'Vahvin päärakennus, laajin näkökenttä ja ampuu nuolia 8 ruudun päähän. Avaa työpajan, tykkitornin ja 3. tason kehitykset.',
   barracks: 'Kouluttaa joukkoja.',
   farm: 'Tuo 8 ruokaa.',
-  lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen.',
-  blacksmith: 'Parantaa aseita ja haarniskoja.',
+  lumberMill: 'Myös tänne voi tuoda puuta. Rakenna se metsän viereen. Parantaa jousimiesten jousia ja nuolia.',
+  blacksmith: 'Parantaa aseita, haarniskoja ja katapultteja.',
   stable: 'Kouluttaa ratsuväkeä ja kentaureja.',
   workshop: 'Rakentaa sotakoneita ja valejoukkoja.',
   airComplex: 'Rakentaa ilmajoukkoja.',
@@ -158,7 +158,6 @@ const UNIT_HELP_FI: Record<TrainableKind, string> = {
 export const UNIT_HELP: Record<TrainableKind, string> = localizedRecord(UNIT_HELP_EN, UNIT_HELP_FI);
 
 const UPGRADE_NAMES: Record<UpgradeKind, string> = localizedRecord(UPGRADE_NAMES_EN, UPGRADE_NAMES_FI);
-export const isUpgrade = (k: ProductKind): k is UpgradeKind => k === 'weapons' || k === 'armor';
 export const productName = (k: ProductKind): string =>
   (isUpgrade(k) ? UPGRADE_NAMES[k] : isResearch(k) ? researchName(k) : isBuildingUpgrade(k) ? BUILDING_NAMES[k] : cap(KIND_NAMES[k][0]));
 export const SPELL_NAMES: Record<SpellKind, string> = localizedRecord(SPELL_NAMES_EN, SPELL_NAMES_FI);
@@ -191,6 +190,9 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
     rocketTower: 'Hits only flying units, 9 tiles away.',
     weapons: 'Soldiers deal 10% more damage per level.',
     armor: 'Soldiers gain 1.5 armor per level.',
+    siege: 'Catapults deal 15% more damage per level, on top of weapon levels.',
+    bows: 'Archers shoot half a tile farther per level.',
+    arrows: 'Archers deal 10% more damage per level, on top of weapon levels.',
   },
   {
     fortress: 'Näkee kauemmas. Avaa sepän pajan, jousitornin ja portin, ja sepän pajan kanssa tallin, taian pyhäkön ja viisaiden tornin.',
@@ -199,6 +201,9 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
     rocketTower: 'Osuu vain lentäviin, 9 ruudun päähän.',
     weapons: 'Sotilaiden vahinko kasvaa 10 % tasoa kohti.',
     armor: 'Sotilaiden panssari kasvaa 1,5 tasoa kohti.',
+    siege: 'Katapulttien vahinko kasvaa 15 % tasoa kohti, aseiden tasojen lisäksi.',
+    bows: 'Jousimiehet ampuvat puoli ruutua kauemmas tasoa kohti.',
+    arrows: 'Jousimiesten vahinko kasvaa 10 % tasoa kohti, aseiden tasojen lisäksi.',
   },
 ), (text, k) => text + seaExtra(k as BuildingKind));
 

@@ -17,7 +17,7 @@ import {
   ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
   type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
 } from '../src/sim/types';
-import { BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
+import { NO_UPGRADES, BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
 import { checkYard } from '../src/sim/yard';
 import { CANNON_SPEED, STONE_SPEED, heightAt } from '../src/sim/units';
 import { buildingIcon, magicIcon, unitIcon } from '../src/render/icons';
@@ -39,7 +39,7 @@ const faction = (q.get('faction') ?? 'noble') as Faction;
 const view: GameView = {
   tick: 4 * MARK_FADE_TICKS, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 76.5 },
   chart: { terrain: new Uint8Array(N * N).fill(T.UNKNOWN), seenAt: new Int32Array(N * N).fill(-1), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
-  faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { weapons: 0, armor: 0 }, commandAreas: [], enemyBuildings: [], trails: [],
+  faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute', upgrades: { ...NO_UPGRADES }, commandAreas: [], enemyBuildings: [], trails: [],
   resources: { gold: 550, wood: 200, foodUsed: 3, foodCap: 10 }, buildings: [],
   chartVersion: 1, lights: [], liveTerrain: new Uint8Array(N * N).fill(T.UNKNOWN), liveTerrainVersion: 1,
   own: [], enemies: [], pending: [], routes: [], log: [], hits: [], mines: [], allyUnits: [], allyBuildings: [],

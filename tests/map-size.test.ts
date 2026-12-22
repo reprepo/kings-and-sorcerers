@@ -1,3 +1,4 @@
+import { NO_UPGRADES } from '../src/sim/data';
 import { describe, expect, it } from 'vitest';
 import { createAi } from '../src/ai/index';
 import { commandUnits } from '../src/sim/belief';
@@ -444,7 +445,7 @@ describe('UI-apufunktiot mukautetuilla karttakoilla (72, 192 ja 288)', () => {
       return {
         tick: 100, mapSize: size, result: null, base: { x: 20, y: 20 }, faction: 'brute', enemyFaction: 'noble',
         resources: { gold: 400, wood: 200, foodUsed: 0, foodCap: 10 },
-        upgrades: { weapons: 0, armor: 0 },
+        upgrades: { ...NO_UPGRADES },
         buildings: [], mines: [], commander: { x: 20, y: 20 }, commandAreas: [],
         chart: { terrain, seenAt: new Int32Array(size * size), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() },
         chartVersion: 1, lights: [], liveTerrain: terrain, liveTerrainVersion: 1,
