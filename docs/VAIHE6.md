@@ -613,3 +613,15 @@ Käyttämättömän kullan pienentämiseksi kokeiltiin tavallisella (`saari0..5`
 | L: täyden ruoan kanssa laivoja odotetaan 6 eikä 3 minuuttia | 2/6 | 5 800 | 18 427 |
 
 Mikään ei pienentänyt kultaa ratkenneiden kärsimättä, joten mitään ei otettu käyttöön. Seurannassa maihinnousu (noin 30 joukkoa kolmella laivalla) nousee maihin, mutta kotona odottaa yli sadan ruoan armeija; aallot hukkuvat rannalle, ja seuraava lähtee vasta, kun edellisen laivat ovat palanneet. Kulta kertyy, koska ruoka on täynnä eikä tappioita tule tarpeeksi.
+
+## Bugijahdin ja saaristokorjausten yhdistäminen (22.12.2026)
+
+Molemmat haarat muuttivat maihinnousua (`stepSail`, `planRescue`), joten samat siemenet ajettiin yhdistetyllä versiolla. Main = 53a43b7:n mittaukset yllä.
+
+| Asetelma | Ratkesi mainissa | Yhdistettynä |
+|---|---|---|
+| FFA vaikea, `h4-f0..f5`, 60 min | 3/6 | 5/6 (h4-f0 ei) |
+| Saaristo tavallinen, `saari0..11`, 45 min | 4/12 | 5/12 |
+| Saaristo vaikea, `saari0..5`, 45 min | 5/6 | 5/6 |
+
+Siemeniin sidotut testit: `ai-ffa-end` h4-f0 → h4-f1 ja `ai-naval` tavallinen–tavallinen saari7 → saari11.

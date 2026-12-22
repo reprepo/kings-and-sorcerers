@@ -253,7 +253,7 @@ describe('koulutettava viestinviejä ja kohtaaminen', () => {
 
     a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 35.5 }] });
     expect(king.dispatches).toHaveLength(0);
-    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä');
+    expect(a.texts().at(-1)).toBe('Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.');
   });
 
   it('kuningas ja viestinviejä kävelevät toisiaan vastaan, ojentavat käskyn ja viestinviejä palaa uudelleen käytettäväksi', () => {
