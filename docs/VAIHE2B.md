@@ -22,7 +22,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Kaikki luvut ovat oletuk
 | Minikomentaja | 260 | 14–18 | 4 | 1.4 | 1.2 | 2.3 | 8 | Käskyalue 8 ruutua |
 | Jätti (Brute) | 550 | 29–40 | 2 | 2.2 | 1.6 | 1.6 | 7 | Lyö kaikkia 1,6 ruudun säteellä kohteesta: muut kuin kohde saavat 35 % vahingosta. 2,5× rakennuksiin |
 | Flying wagon (Brute) | 450 | 45–60 | 0 | 2.8 | 3.5 | 1.2 | 9 | Lentää kaiken yli, pommi (säde 1,25), osuu maahan ja maan alle. Siihen osuvat vain jousimiehet ja archer towerit |
-| Vakooja (Noble) | 60 | – | 0 | – | – | 2.4 | 8 | Katso alta |
+| Vakooja (Noble) | 60 | 3–5 | 0 | 1.5 | 1.1 | 2.4 | 8 | Katso alta |
 | M.O.L.E (Noble) | 420 | 25–34 | 3 | 1.6 | 1.3 | 2.0 | 7 | Katso alta |
 
 Factionin kertoimet eivät koske omia erikoisyksiköitä.
@@ -36,7 +36,7 @@ Bruten joukoilla on 10 % enemmän HP:ta ja 5 % enemmän vahinkoa kuin Noblen jou
 
 Perushinnat (kulta / puu / ruoka, ennen kerrointa): miekkamies 95/0/2, keihäsmies 50/20/1, jousimies 60/30/2, ratsuväki 115/20/3, katapultti 160/140/4, minikomentaja 250/50/4. Omat yksiköt valmiine hintoineen: jätti 380/100/6, flying wagon 350/250/6, vakooja 100/0/1, M.O.L.E 260/160/5.
 
-**Vakooja** näyttää vihollisen silmin omalta joukolta, joten vihollinen ei hyökkää sen kimppuun. Se piirtää karttaa kuten scout ja tuo piirroksen kotiin. Vihollisen kuningas ja tornit huomaavat sen 3 ruudun päästä, ja silloin se on 8 sekuntia tavallinen vihollinen kaikille. *(oletus)*
+**Vakooja** näyttää vihollisen silmin omalta joukolta, joten vihollinen ei hyökkää sen kimppuun. Se piirtää karttaa kuten scout ja tuo piirroksen kotiin. Vihollisen kuningas ja tornit huomaavat sen 3 ruudun päästä, ja silloin se on 8 sekuntia tavallinen vihollinen kaikille. *(oletus)* Se lyö tikarilla vain hyökkäyskäskystä, ja jokainen isku paljastaa sen samoin 8 sekunniksi, myös yöllä.
 
 **M.O.L.E** voi kaivautua maan alle ja nousta pintaan (painike paneelissa, vaihto kestää 1 s).
 - Maan alla se kulkee joukkojen, rakennusten ja muurien ali, mutta ei veden eikä vuorten. Nopeus on 1,5. *(oletus)*
