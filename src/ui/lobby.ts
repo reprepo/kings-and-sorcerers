@@ -12,13 +12,12 @@ import { icon } from './icons';
 import { inkPlainButtons } from './ink';
 import { KING_NAMES_KEY } from './hotkeys';
 import { FactionPicker, kingNamesLabel, sureButton, TogglePicker } from './menus';
-import { FACTION_NAMES } from './names';
+import { FACTION_NAMES, FACTION_ORDER } from './names';
 import { Pages } from './pages';
 import { restoringPercent, canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
 const supabaseCrowded = (): string => tr('With more than 4 players, Supabase may lag or disconnect players.', 'Yli neljän pelaajan ottelussa Supabase voi pätkiä tai katkaista yhteyksiä.');
-const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const LEVELS: readonly AiLevel[] = ['easy', 'normal', 'hard'];
 
 /** Nappirivi, jossa yksi on valittuna. Lukittuna (muut kuin huoneen luoja) sama rivi näkyy haaleana eikä sitä voi muuttaa. */
@@ -429,8 +428,8 @@ class RoomCard {
   }
   private row(p: SeatRow): HTMLElement {
     const { lobby } = this, level: AiLevel = p.ai ?? 'normal';
-    const side = p.own ? group(tr('Your faction', 'Puolesi'), FACTIONS, FACTION_NAMES, p.faction, (f) => { lobby.setFaction(f); this.onfaction(f); })
-      : p.ai ? group(tr('AI faction', 'Tekoälyn puoli'), FACTIONS, FACTION_NAMES, p.faction, (f) => lobby.setAi(p.seat, level, f))
+    const side = p.own ? group(tr('Your faction', 'Puolesi'), FACTION_ORDER, FACTION_NAMES, p.faction, (f) => { lobby.setFaction(f); this.onfaction(f); })
+      : p.ai ? group(tr('AI faction', 'Tekoälyn puoli'), FACTION_ORDER, FACTION_NAMES, p.faction, (f) => lobby.setAi(p.seat, level, f))
         : p.state !== 'open' && p.state !== 'closed' ? h('span', { class: 'puolinimi' }, FACTION_NAMES[p.faction]) : null;
     const swatch = p.color ? h('span', { class: 'varipiste', style: `background:${p.color}`, 'aria-hidden': 'true' }) : null;
     return h('div', { class: `paikka ${p.state}${p.own ? ' oma' : ''}` },

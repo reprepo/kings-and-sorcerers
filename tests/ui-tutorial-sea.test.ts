@@ -74,10 +74,10 @@ describe('tutoriaalin valitsin', () => {
     expect(pressed(parts)).toEqual(['true', 'false', 'false']);
     const groups = el.all((e) => e.getAttribute('role') === 'group');
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Valitse tutoriaali', 'Valitse puolesi']);
-    expect(cards.map((c) => c.textContent)).toEqual(['NobleTiedustelija + Velhon oppilas', 'BruteTiedustelija + Velhon oppilas']);
+    expect(cards.map((c) => c.textContent)).toEqual(['BruteTiedustelija + Velhon oppilas', 'NobleTiedustelija + Velhon oppilas']);
   });
   it('Saaristo vaihtaa kuvauksen ja korttien erikoisjoukot, ja paluu palauttaa ne', () => {
-    for (const [lang, sea] of [['fi', ['NobleSukellusvene', 'BruteTulilaiva + Lentävä vaunu']], ['en', ['NobleSubmarine', 'BruteFire ship + Flying wagon']]] as const) {
+    for (const [lang, sea] of [['fi', ['BruteTulilaiva + Lentävä vaunu', 'NobleSukellusvene']], ['en', ['BruteFire ship + Flying wagon', 'NobleSubmarine']]] as const) {
       setLang(lang);
       const { chooser, el, parts, cards } = make();
       const help = (): string => el.all((e) => e.getAttribute('role') === 'status')[0]!.textContent;
@@ -97,7 +97,7 @@ describe('tutoriaalin valitsin', () => {
     parts[2]!.click();
     cards[0]!.click();
     cards[1]!.click();
-    expect(started).toEqual([['noble', 'basics'], ['noble', 'sea'], ['brute', 'sea']]);
+    expect(started).toEqual([['brute', 'basics'], ['brute', 'sea'], ['noble', 'sea']]);
   });
   it('kohdistus menee valittuun tutoriaaliin, ja odotuksen ajan vain puolet ovat estettyjä', () => {
     const { chooser, parts, cards } = make();

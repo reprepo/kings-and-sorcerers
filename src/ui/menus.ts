@@ -10,7 +10,7 @@ import { KING_NAMES_KEY } from './hotkeys';
 import { icon, unitPictureRow } from './icons';
 import { ensureInkFilters, inkBox, inkCrestSvg, inkPlainButtons, inkRuleSvg } from './ink';
 import { formatTime, randomSeed } from './logic';
-import { FACTION_NAMES, FACTION_TRAITS } from './names';
+import { FACTION_NAMES, FACTION_ORDER, FACTION_TRAITS } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
 import { moveFocusByArrow, PagedList, Pages } from './pages';
@@ -232,7 +232,7 @@ export class FactionPicker {
   constructor(onpick: (f: Faction) => void) {
     this.el = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
     const cards = factionCards();
-    for (const f of ['brute', 'noble'] as const) {
+    for (const f of FACTION_ORDER) {
       const c = cards[f];
       const b = h('button', { type: 'button', class: 'puoli', title: FACTION_TRAITS[f], onclick: () => onpick(f) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), h('span', {}, c.army)),
@@ -393,7 +393,7 @@ export class TutorialChooser {
       picker.append(b);
     }
     const factions = h('div', { class: 'puolet', role: 'group', 'aria-label': tr('Choose your faction', 'Valitse puolesi') });
-    for (const f of ['noble', 'brute'] as const) {
+    for (const f of FACTION_ORDER) {
       const units = h('span'), pictures = h('span');
       const btn = h('button', { type: 'button', class: 'puoli', onclick: () => onstart(f, this.current) },
         h('span', { class: 'teksti' }, h('strong', {}, FACTION_NAMES[f]), units), pictures);
