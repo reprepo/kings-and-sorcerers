@@ -209,8 +209,10 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi mudan, jään ja säävelhon vastatuulen). */
 export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number; shieldWall?: boolean; iceStuck?: number; dived?: boolean; safe?: boolean }): number {
   if ((u.iceStuck ?? 0) > w.tick) return 0; // jääsilta jäätyi laivan ympärille
-  const base = speedOf(u) * ((isShip(u.kind) && !u.dived) || flies(u.kind) ? spellWind(w, u) : 1);
-  if (isShip(u.kind)) {
+  const ship = isShip(u.kind);
+  if (!ship && u.kind !== 'pigeon' && w.spellAreas.length === 0 && !w.climate.mudActive) return speedOf(u); // tavallisin tapaus: mikään ei hidasta
+  const base = (ship && !u.dived) || flies(u.kind) ? speedOf(u) * spellWind(w, u) : speedOf(u);
+  if (ship) {
     // Jäätä rikkova laiva kulkee puolella nopeudella (naval.ts, Unit.iceSlow). Sukellusvene sukeltaa jään alta täydellä nopeudella.
     if (u.kind === 'submarine') return base;
     if ((u.iceSlow ?? 0) > w.tick) return base * SHIP_ICE_SPEED;

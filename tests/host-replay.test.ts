@@ -297,6 +297,68 @@ describe('ottelun uudelleentoisto', () => {
     B.hub.dispose();
   }, 60_000);
 
+  it('jokainen askel tallentuu heti: kaatuessa menetetään enintään viimeinen askel', async () => {
+    fake();
+    const inner = memorySaveDb();
+    let writes = 0;
+    const db: SaveDb = { ...inner, write: (m, c) => { writes++; return inner.write(m, c); } };
+    const A = makeHub(db, 'heti');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    guest.send({ t: 'join', code: host.last('room')!.room.code, name: 'Eero', faction: 'noble' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    const match = A.matches[0]!;
+    await vi.advanceTimersByTimeAsync(100 * STEP_MS);
+    expect(writes).toBeGreaterThanOrEqual(90); // noin kerran askeleessa, ei sekunnin välein
+    const king = match.seat(1 as PlayerId).view().own.find((u) => u.kind === 'commander')!;
+    guest.send({ t: 'cmd', spec: { unitIds: [king.id], kind: 'move', points: [{ x: king.x + 2, y: king.y + 1 }] } });
+    await vi.advanceTimersByTimeAsync(STEP_MS);
+    // Sivu kaatuu tässä: flushia ei kutsuta, silti tallennus on ajan tasalla.
+    const saved = (await db.load('heti'))!;
+    expect(saved.meta.tick).toBe(match.tick);
+    expect(saved.entries.some((e) => e[2].startsWith('{"t":"cmd"'))).toBe(true);
+    A.hub.dispose();
+  }, 60_000);
+
+  it('hidas tallennus ei kasaa kirjoituksia: kesken olevan aikana kertyneet askeleet tallentuvat yhtenä palana ehjinä', async () => {
+    fake();
+    const inner = memorySaveDb(), ticks: number[] = [];
+    let open: () => void = () => {};
+    const gate = new Promise<void>((ok) => { open = ok; });
+    const db: SaveDb = { ...inner, write: async (m, c) => { ticks.push(m.tick); await gate; await inner.write(m, c); } };
+    const A = makeHub(db, 'hidas2');
+    const host = player(A.hub), guest = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    guest.send({ t: 'join', code: host.last('room')!.room.code, name: 'Eero', faction: 'noble' });
+    guest.send({ t: 'ready', ready: true });
+    host.send({ t: 'begin' });
+    const match = A.matches[0]!;
+    for (let n = 0; n < 40; n++) {
+      await vi.advanceTimersByTimeAsync(5 * STEP_MS);
+      const v = match.seat(1 as PlayerId).view(), u = v.own[n % v.own.length]!;
+      guest.send({ t: 'cmd', spec: { unitIds: [u.id], kind: 'move', points: [{ x: v.base.x + (n % 5) - 2, y: v.base.y + (n % 3) - 1 }] } });
+    }
+    expect(ticks).toEqual([0]); // ensimmäinen kirjoitus on yhä kesken
+    const at = match.tick;
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ticks.slice(0, 2)).toEqual([0, at]); // kaikki kertynyt yhdellä kirjoituksella
+    await vi.advanceTimersByTimeAsync(20 * STEP_MS);
+    const tick = match.tick, before = stateOf(match, 2);
+    const saved = (await db.load('hidas2'))!;
+    expect(saved.meta.tick).toBe(tick);
+    expect(saved.entries.filter((e) => e[2].startsWith('{"t":"cmd"')).length).toBe(40);
+    const B = makeHub(await copyOf(db, 'hidas2'), 'hidas2');
+    A.hub.dispose();
+    let ok: boolean | null = null;
+    void B.hub.restore((await B.journal.load())!).then((v) => { ok = v; });
+    while (ok === null) await vi.advanceTimersByTimeAsync(1);
+    expect(ok).toBe(true);
+    expect(stateOf(B.matches[0]!, 2) === before).toBe(true);
+    B.hub.dispose();
+  }, 60_000);
+
   it('palaava pelaaja näkee edistymisen, ja toiston aikana tullut luovutus tehdään sen jälkeen', async () => {
     fake();
     const db = memorySaveDb(), A = makeHub(db, 'x');

@@ -6,6 +6,7 @@ import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
 import { hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
+import { dutyOf } from './ferry';
 import { idx, T, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
@@ -70,6 +71,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.lost) item.lost = true;
     if (hasAutocast(g.kind) && !g.thrall) item.autocast = g.autocast;
     if (g.aboard) item.aboard = g.aboard;
+    if (g.duty) item.duty = g.duty;
     const pupil = g.live && g.kind === 'apprentice' && !g.thrall ? unitOf(w, b, g.id) : null, rise = pupil?.promotion;
     if (rise) item.promoting = 1 - rise.left / rise.total;
     else if (pupil?.current?.kind === 'promote') item.promoting = 0;
@@ -280,6 +282,7 @@ function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number
     if (!u?.area) return null;
     return { kind: u.area.kind, at: { x: u.area.center.x, y: u.area.center.y }, radius: u.area.radius, ...(u.area.resource ? { resource: u.area.resource } : {}) };
   }
+  if (!g.trip?.stop.areaRadius) return null; // matkalla oleva käsky voi vain poistaa vaiheen
   const { trip } = believedSteps(b, g);
   const st = trip?.stop;
   if (!st?.areaRadius) return null;
@@ -326,7 +329,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
         ...(w.tick < u.cloakUntil ? { hiddenUntil: u.cloakUntil } : {}),
         ...(hasAutocast(u.kind) ? { autocast: u.autocast } : {}),
         ...(u.courier || u.meetChiefId ? { busy: true } : {}), ...(u.raised ? { raised: { until: u.raised.until, by: u.raised.by } } : {}),
-        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}),
+        ...(u.aboard ? { aboard: u.aboard } : {}), ...(u.cargo.length > 0 ? { cargo: u.cargo.slice() } : {}), ...(dutyOf(u) ? { duty: dutyOf(u)! } : {}),
         ...(u.rowing ? { rowing: true as const } : {}), ...(u.landed ? { landed: true as const } : {}), ...(u.dived ? { submerged: true as const } : {}), ...poseOf(w, u),
       });
     } else if (!u.burrowed && !u.aboard) {

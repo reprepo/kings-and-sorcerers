@@ -530,6 +530,7 @@ export type LogMsg =
   | { k: 'noFreeMessengers' }
   | { k: 'ferryNoShore' } | { k: 'ferryNoMessenger' } | { k: 'ferryComing' } | { k: 'ferryComingAir' }
   | { k: 'noFreeCarrier' } // autolautta: toiselle saarelle lähteville ei ole vapaata kuljetusta
+  | { k: 'ferryLate' } // autolautta ei tullut ajoissa: joukot jatkavat ilman sitä
   | { k: 'kingOnlyMain' }
   | { k: 'needBuilding'; building: BuildingKind }
   | { k: 'cantBuildThere' }
@@ -656,6 +657,8 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
       return fi ? 'Kuljetusalus hakee joukot rannasta.' : 'A transport will pick the units up at the shore.';
     case 'ferryComingAir':
       return fi ? 'Ilmakuljetus hakee joukot.' : 'An air transport will pick the units up.';
+    case 'ferryLate':
+      return fi ? 'Kuljetusalus ei tullut ajoissa: joukot jatkavat ilman sitä.' : 'The transport did not arrive in time: the units carry on without it.';
     case 'kingOnlyMain':
       return fi ? 'Kuningas voi aloittaa vain päärakennuksen.' : 'The king can only start a town hall.';
     case 'needBuilding':

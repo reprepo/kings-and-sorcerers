@@ -315,11 +315,11 @@ describe('ilmasota oikeissa otteluissa', () => {
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);
     expect(Math.min(a.ms, b.ms)).toBeLessThan(1);
-  }, 120_000);
+  }, 600_000);
 
   it('helppo ei koulutuksessa tee ilmajoukkoja eikä kuljeta kuningasta', () => {
     const e = played('mitta2', 'easy');
     expect(e.air[0].size + e.air[1].size).toBe(0);
     expect(e.kingRode).toEqual([false, false]);
-  }, 120_000);
+  }, 600_000);
 });

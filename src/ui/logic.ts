@@ -3,7 +3,7 @@
 import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isShip } from '../sim/data';
 import { STATS, TOWERS, canAttack, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
-import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
+import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, FerryDuty, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
 import { canStart, isBuilder, type Resource } from './economy';
 
 // ---- Yksikkölajit ----
@@ -329,10 +329,10 @@ export function routeMisses(path: readonly Vec[], to: Vec, type: StepIntent['typ
 export interface Requested { stance?: Stance; hold?: boolean; returnHome?: boolean; repeat?: boolean; burrow?: boolean; autocast?: Partial<AutoCast>; shieldWall?: boolean; land?: boolean; trap?: boolean; trapAll?: boolean }
 export type Tally = 'all' | 'some' | 'none';
 export interface Switch { count: number; of: number; tally: Tally; onWayOn: number; onWayOff: number }
-/** Mitä joukko tekee pelaajalle näytettynä: työ ja seuranta kertovat enemmän kuin liikkuminen. */
-export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'dismantle' | 'follow';
-export const activity = (u: Pick<OwnView, 'state' | 'job'> & { followId?: number | null }): Activity =>
-  u.state === 'fighting' || u.state === 'blocked' ? u.state : u.job ?? (u.followId ? 'follow' : u.state);
+/** Mitä joukko tekee pelaajalle näytettynä: työ, autolautan tehtävä ja seuranta kertovat enemmän kuin liikkuminen. */
+export type Activity = UnitState | 'gold' | 'wood' | 'build' | 'repair' | 'dismantle' | 'follow' | FerryDuty;
+export const activity = (u: Pick<OwnView, 'state' | 'job'> & { followId?: number | null; duty?: FerryDuty }): Activity =>
+  u.state === 'fighting' || u.state === 'blocked' ? u.state : u.duty ?? u.job ?? (u.followId ? 'follow' : u.state);
 export interface Summary {
   total: number;
   thralls: OwnView[]; // hallitut eivät ole mukana lajien laskureissa
@@ -357,7 +357,7 @@ export interface Summary {
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
   'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
-const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'follow', 'moving', 'idle'];
+const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'riders', 'shuttle', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 
 export function summarize(units: readonly OwnView[], requested: ReadonlyMap<number, Requested> = new Map()): Summary {

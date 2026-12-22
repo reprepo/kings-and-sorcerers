@@ -12,7 +12,7 @@ import { recordCorpses, skeletonStep, stepCorpses } from './corpses';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { GRIFFIN } from './data';
-import { ferryHold } from './ferry';
+import { ferryHold, shuttleStep, startShuttle, unloadHold } from './ferry';
 import { followUnitStep } from './follow';
 import { griffinStep, stepGriffins } from './griffins';
 import { castStep, release, stepMagic } from './magic';
@@ -124,10 +124,17 @@ export function stepScenario(s: Scenario): boolean {
         u.stepDone = true;
       }
     }
-    else holdPost(w, u);
+    else if (u.shuttle) shuttleStep(w, u); // autolautta sukkuloi keräävien työläisten kuormia
+    else {
+      holdPost(w, u);
+      if (u.loads && (tick + u.id) % TPS === 0) unloadHold(w, u); // sukkuloinnista jääneet kuormat puretaan varastosaaren rantaan
+    }
     if (u.stepDone) {
-      if (u.current?.kind === 'unload') unloadAll(w, u);
+      const ferried = u.current?.kind === 'unload' && u.current.riders !== undefined;
+      const landed = u.current?.kind === 'unload' ? unloadAll(w, u) : [];
+      if (ferried) { u.ferry = null; startShuttle(w, u, landed); }
       nextStep(w, u);
+      if (u.shuttle && u.active?.home) { u.active = null; halt(u); u.post = vec(u); } // sukkula ei palaa kotiin
     }
   }
   for (const p of w.players) stepErrands(w, p, (courier, e) => { if (p.belief) noteCourierDeparted(w, p.belief, courier, e.order, e.targets); });
@@ -192,10 +199,10 @@ export function stepScenario(s: Scenario): boolean {
   }
   for (let i = 0; i < w.units.length; i++) {
     const u = w.units[i];
-    if (u.dead || !canHealPassively(u.kind)) continue;
-    const maxHp = maxHpOf(w, u);
-    if (u.hp >= maxHp || u.target !== 0 || u.siege !== 0) continue;
+    if (u.dead || u.target !== 0 || u.siege !== 0 || !canHealPassively(u.kind)) continue;
     if (w.tick - Math.max(u.attackedAt, u.foughtAt) > HEAL_REST) {
+      const maxHp = maxHpOf(w, u);
+      if (u.hp >= maxHp) continue;
       const heal = u.kind === 'commander' ? KING_HEAL : maxHp * (u.landed ? GRIFFIN.healPerSecond / TPS : PASSIVE_HEAL_RATE);
       u.hp = Math.min(maxHp, u.hp + heal);
     }

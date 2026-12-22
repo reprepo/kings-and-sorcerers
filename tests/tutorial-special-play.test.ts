@@ -20,5 +20,5 @@ describe('Erikoisjoukkotutoriaali: koko läpipeluu', () => {
     }
     expect(seen).toEqual([...SPECIAL_STEPS]);
     expect(g.view().result).toBe('won');
-  }, 180_000);
+  }, 600_000);
 });

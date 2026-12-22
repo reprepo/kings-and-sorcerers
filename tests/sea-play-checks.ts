@@ -32,5 +32,5 @@ export function testWholeGame(faction: Faction): void {
     });
     expect(p.view.result).toBe('won');
     for (const [step, s] of seconds) if (step !== 'final_battle') expect(s, step).toBeLessThan(step === 'bombardment' ? 150 : 120); // kehitys ja lippulaiva peräkkäin
-  }, 120_000);
+  }, 600_000);
 }

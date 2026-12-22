@@ -197,6 +197,8 @@ class Room {
     this.seats[i] = null;
     if (p.hold) clearTimeout(p.hold);
     this.hub.forget(p);
+    // Luojan selain ajaa huonetta: tarkoituksella poistuva luoja lopettaa sen, joten ottelua ei säilytetä paluuta varten.
+    if (this.host === p && this.phase === 'match') this.hub.options.journal?.end();
     if (this.host === p) this.host = this.humans.find((h) => h.conn) ?? this.humans[0] ?? null;
     tell(p.conn, { t: 'left' });
     p.conn = null;
@@ -217,9 +219,10 @@ class Room {
     if (this.cleanup) clearTimeout(this.cleanup);
     this.cleanup = this.humans.some((h) => h.conn) ? null : setTimeout(() => this.hub.close(this), this.hub.emptyRoomMs);
   }
-  dispose(): void {
+  /** keep = palvelin sammuu luojan yhteyden katkettua: kesken oleva ottelu jää talteen, jotta luoja voi palata. */
+  dispose(keep = false): void {
     if (this.cleanup) clearTimeout(this.cleanup);
-    if (this.runner) { this.runner.stop(); this.hub.options.journal?.end(); }
+    if (this.runner) { this.runner.stop(); if (keep) this.hub.options.journal?.keep(); else this.hub.options.journal?.end(); }
     for (const p of this.humans) { if (p.hold) clearTimeout(p.hold); this.hub.forget(p); }
   }
   /** Ottelu on käynnissä (myös palautumassa kirjauksesta). */
@@ -365,6 +368,7 @@ class Room {
         players: active.map((a, i) => ({
           faction: a.occ.faction, team: a.team, control: 'seat', name: names[i]!, // nimi näkyy myös liittolaisille
           ...(ffa ? { color: a.lobbySeat } : {}),
+          ...(a.occ.kind === 'ai' ? { bot: true } : {}), // tekoälyn reittejä ei lasketa turhaan
         })),
       },
       players: active.map((a, i) => ({ team: a.team, human: a.occ.kind === 'human', name: names[i]!, faction: a.occ.faction, color: a.lobbySeat })),
@@ -456,7 +460,8 @@ class Room {
       },
     }, { ...TIMING, ...this.hub.options.timing }, {
       ffa: record.ffa, spectator: { ...record.spectator },
-      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush(), ...(journal.image ? { image: (im) => journal.image!(im) } : {}) } : {}),
+      // Kirjaus tallentuu joka askeleen jälkeen, joten luojan sivun kaatuessa menetetään enintään viimeinen askel.
+      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush(), stepped: () => journal.flush(), ...(journal.image ? { image: (im) => journal.image!(im) } : {}) } : {}),
       ...(restore ? { restore } : {}),
     });
     if (!restore) journal?.begin(record, () => this.journalState());
@@ -568,6 +573,7 @@ export class Hub {
   }
   /** Sivun sulkeutuessa huonetta ei suljeta, jos ottelu on kesken ja tallessa: luoja voi palata siihen. */
   get resumable(): boolean { return this.options.journal?.live === true && [...this.rooms.values()].some((r) => r.inMatch); }
-  close(room: Room): void { room.dispose(); this.rooms.delete(room.code); }
-  dispose(): void { for (const r of this.rooms.values()) this.close(r); }
+  close(room: Room, keep = false): void { room.dispose(keep); this.rooms.delete(room.code); }
+  /** keep = kesken oleva ottelu jää talteen (journal.keep), muuten tallennus poistetaan. */
+  dispose(keep = false): void { for (const r of this.rooms.values()) this.close(r, keep); }
 }

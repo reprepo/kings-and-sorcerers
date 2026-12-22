@@ -4,6 +4,8 @@ import { enterAsGuest, enterAsHost, fromGuest, fromHost, guestLeft, hostLost, ty
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { LobbyClient, type SocketLike, type TokenStore } from '../src/net/client';
 import { createHostLink, type HostIn, type HostOut, type WorkerLike } from '../src/net/host-link';
+import { createHostSocket, defaultHubOptions, type HostBackend } from '../src/net/host-socket';
+import { Hub } from '../src/server/hub';
 import { createRelayHost, createRelayTransport, type RelaySocket } from '../src/net/relay';
 import { isRelayCode } from '../src/net/relay-codes';
 import { HOST_GRACE_MS, REC, RELAY_CLOSE, packRecords, readRecords } from '../src/net/relay-wire';
@@ -167,7 +169,7 @@ describe('luojan palvelin taustasäikeessä', () => {
       const say = (data: HostOut): void => void setTimeout(() => w.onmessage?.({ data }), 0);
       setTimeout(() => {
         if (m.t === 'start') { s = createRelayHost({ url: m.config.url, dial }); s.onmessage = (e) => say({ t: 'data', data: e.data }); s.onclose = (e) => say({ t: 'close', code: e.code }); }
-        else if (m.t === 'send') s?.send(m.raw); else if (m.t === 'close') { s?.close(); say({ t: 'done' }); } else s?.unload();
+        else if (m.t === 'send') s?.send(m.raw); else if (m.t === 'close') { s?.close(); say({ t: 'done' }); } else if (m.t === 'flush') s?.flush(); else s?.unload();
       }, 0);
     } };
     return w;
@@ -255,6 +257,18 @@ describe('hiljainen yhteys', () => {
     vi.advanceTimersByTime(200);
     expect(q.closed()).toBe(1);
   });
+  it('palautuvan ottelun luoja ei katkaise omaa yhteyttään, vaikka huone ei ole vielä auki muille', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    let closed = 0;
+    const backend: HostBackend = { open() {}, close() { closed++; }, unload() {} };
+    const s = createHostSocket(new Hub(defaultHubOptions()), backend, 5_000, new Promise<void>(() => {})); // toisto kesken
+    const c = new LobbyClient({ store: memoryStore(), connect: () => s });
+    c.restoreHost('paikka', () => s);
+    vi.advanceTimersByTime(60_000);
+    expect(closed).toBe(0);
+    expect(c.state.connection).toBe('connecting');
+    c.leave();
+  });
   it('nukkunut laite ei sulje yhteyttä, ennen kuin palvelin on saanut vastata', () => {
     const q = quiet(), now = performance.now.bind(performance);
     vi.spyOn(performance, 'now').mockImplementation(() => now() + 20_000); // kello kulki, ajastimet eivät
@@ -333,6 +347,48 @@ describe('luojan paluu', () => {
     host2.leave();
     await waitFor(() => guest.state.room === null);
     expect(guest.state.error).toBe('Huoneen luoja sulki huoneen.');
+    await waitFor(() => db.metas.size === 0);
+  }, 30_000);
+
+  it('luojan oma yhteys katkeaa sivun ollessa auki: tallennus säilyy, vieraat odottavat, ja luoja palaa samaan otteluun', async () => {
+    const relay = fakeRelay(), db = memorySaveDb(), url = 'https://relay.test';
+    const first = createRelayHost({ url, dial: relay.dial, save: { id: 'tallennus', restore: false, db } });
+    const hostStore = memoryStore();
+    const host = new LobbyClient({ store: hostStore, connect: createRelayTransport({ url, dial: relay.dial, store: hostStore, host: () => first }) });
+    const guest = client(relay.dial);
+    host.create('Aino', 'brute', 'small');
+    await waitFor(() => host.state.room !== null);
+    const code = host.state.room!.code;
+    guest.join(code, 'Eero', 'noble');
+    await waitFor(() => guest.state.room !== null);
+    guest.setReady(true);
+    await waitFor(() => host.state.room?.seats[1]?.ready === true);
+    host.begin();
+    await waitFor(() => host.state.game !== null && guest.state.game !== null);
+    const game = guest.state.game!;
+    await waitFor(() => { while (game.buffered > 0) game.step(); return game.view().tick > 30; });
+
+    // LobbyClient toteaa luojan yhteyden poikki (kuten hiljaisuusvahti): huonetta ei suljeta eikä tallennusta poisteta.
+    first.onclose?.({ code: 1006 });
+    await waitFor(() => guest.state.hostAway && guest.state.connection === 'retrying');
+    expect(guest.state.error).toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(db.metas.size).toBe(1);
+    const tick = (await db.load('tallennus'))!.meta.tick;
+    expect(tick).toBeGreaterThan(30);
+
+    const saved = (await findResumable(db, Date.now(), new Set()))!;
+    expect(saved.record.room.code).toBe(code);
+    const store2 = memoryStore();
+    const host2 = new LobbyClient({ store: store2, connect: createRelayTransport({ url, dial: relay.dial, store: store2 }) });
+    host2.restoreHost(saved.token, () => createRelayHost({ url, dial: relay.dial, save: { id: saved.id, restore: true, db } }));
+    await waitFor(() => host2.state.game !== null, 10_000);
+    expect(host2.state.game!.view().tick).toBeGreaterThanOrEqual(tick);
+    await waitFor(() => guest.state.connection === 'online' && !guest.state.hostAway, 10_000);
+    expect(guest.state.game).toBe(game);
+
+    host2.leave();
+    await waitFor(() => guest.state.room === null);
     await waitFor(() => db.metas.size === 0);
   }, 30_000);
 

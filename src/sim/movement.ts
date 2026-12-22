@@ -8,7 +8,7 @@ import { homeSpot, isHome } from './places';
 import { OPEN, findPath, lineClear, openTo, searchCost, type Way } from './path';
 import type { Regions } from './regions';
 import { stunned } from './shield';
-import { MAP_SIZE, T, TPS, idx, passable, type PlayerId, type Vec } from './types';
+import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
 import { groundGun, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
 import { anyIce } from './weather';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
@@ -180,6 +180,7 @@ function marchPace(w: World, u: Unit, baseSpeed: number): number {
       if (s < minSpeed) minSpeed = s;
       const pr = progs[i];
       if (pr < minProg) minProg = pr;
+      if (minSpeed === c.minSpeed && minProg === c.minProg && count > 1) break; // pienempää ei koko ryhmässä ole
     }
     if (count <= 1) return baseSpeed;
   }
@@ -240,12 +241,15 @@ export function lookAround(w: World, u: Unit): void {
   u.navTile = tile;
   const r = unitSight(w, u.kind, u), ground = w.ground[u.team];
   let news = false;
-  for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(N - 1, Math.floor(u.y + r)); y++) {
-    for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(N - 1, Math.floor(u.x + r)); x++) {
-      const dx = x + 0.5 - u.x, dy = y + 0.5 - u.y;
-      if (dx * dx + dy * dy > r * r) continue;
-      const i = idx(x, y, N);
-      if (u.nav[i] !== ground[i]) { u.nav[i] = ground[i]; news = true; }
+  const nav = u.nav, r2 = r * r;
+  const x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(N - 1, Math.floor(u.x + r)), y1 = Math.min(N - 1, Math.floor(u.y + r));
+  for (let y = Math.max(0, Math.floor(u.y - r)); y <= y1; y++) {
+    const dy = y + 0.5 - u.y, row = y * N;
+    for (let x = x0; x <= x1; x++) {
+      const i = row + x;
+      if (nav[i] === ground[i]) continue; // lähes aina: etäisyys lasketaan vain muuttuneille
+      const dx = x + 0.5 - u.x;
+      if (dx * dx + dy * dy <= r2) { nav[i] = ground[i]; news = true; }
     }
   }
   if (news && u.goal) checkPath(w, u);
@@ -436,8 +440,8 @@ function updateAim(w: World, u: Unit): void {
   const iceFine = !iceRisky(w) || u.nav[myTile] === T.ICE; // talvella jää on tavallista maata, sulavaa ei oikaista
   const mud = roughFor(w, u, way);
   const onMud = mud !== null && mud[myTile] !== 0;
-  const goalTile = tileOf(u.goal!, N);
-  if (!u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD && lineClear(u.nav, u, u.goal!, way, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
+  const near = !u.cut && !u.partial && n - u.pathI <= LOOK_AHEAD, goalTile = near ? tileOf(u.goal!, N) : 0;
+  if (near && lineClear(u.nav, u, u.goal!, way, !iceFine && u.nav[goalTile] !== T.ICE, !onMud && mud && mud[goalTile] === 0 ? mud : null)) { u.pathI = n; u.aim = u.goal; return; }
   for (let i = Math.min(n - 1, u.pathI + LOOK_AHEAD); i > u.pathI; i--) {
     const t = path[i];
     aimCand.x = (t % N) + 0.5;
