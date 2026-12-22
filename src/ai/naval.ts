@@ -513,7 +513,11 @@ export function seaLane(m: Mind, drop: Vec): (ship: Vec) => { points: Vec[]; len
   return (ship) => {
     const tiles = trace(field, openNear(sea, ship)).reverse(), points: Vec[] = [];
     for (let i = 9; i < tiles.length - 7; i += 9) points.push(pointOf(tiles[i]!, N));
-    return { points, length: tiles.length * 1.15 };
+    // Matka ruutuina: vinoaskel on 1,41 ruutua. Arvio 1,15 ruutua askelta kohti alitti vinon väylän pituuden viidenneksellä, ja
+    // ajoissa oleva laiva tulkittiin myöhästyneeksi (stepSail). Suoralla väylällä arvio pysyy ennallaan, ettei aikaraja kiristy.
+    let real = 0;
+    for (let i = 1; i < tiles.length; i++) real += tiles[i]! % N !== tiles[i - 1]! % N && Math.floor(tiles[i]! / N) !== Math.floor(tiles[i - 1]! / N) ? Math.SQRT2 : 1;
+    return { points, length: Math.max(tiles.length * 1.15, real) };
   };
 }
 

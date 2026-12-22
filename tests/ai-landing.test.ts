@@ -51,6 +51,16 @@ describe('reitti merellä', () => {
   });
 });
 
+describe('väylän pituus', () => {
+  it('vino väylä on pidempi kuin sen ruutujen määrä: aikaraja ei alita todellista matkaa', () => {
+    const s = stage((v) => { harbour(v, 15); v.chart.terrain.fill(T.WATER); }), m = mind(s);
+    const diagonal = seaLane(m, { x: 10.5, y: 10.5 })({ x: 70.5, y: 70.5 }), straight = seaLane(m, { x: 10.5, y: 70.5 })({ x: 70.5, y: 70.5 });
+    expect(diagonal.length).toBeGreaterThan(Math.hypot(60, 60) - 2);
+    expect(straight.length).toBeGreaterThan(60);
+    expect(straight.length).toBeLessThan(60 * 1.15 + 4); // suoran väylän arvio ei muuttunut
+  });
+});
+
 describe('purku ja johto', () => {
   it('joukko saa käskyt pian ensimmäisen maihin noustua, vaikka joku jäi rannalla pimeään', () => {
     const s = stage((v) => { harbour(v, 15); foeHall(v); }), m = mind(s), nav = navy(m);
