@@ -110,57 +110,72 @@ function landing(r: Regions, map: Uint8Array, island: number, target: Vec): Vec 
 }
 
 // ---- Kohtaamispaikka ----
-const STRAIGHT = 5, DIAGONAL = 7;   // ruudun hinta matkakentässä: suoraan ja vinottain (7 / 5 ≈ √2)
+const STRAIGHT = 5, DIAGONAL = 7;   // ruudun hinta matkakentässä: suoraan ja vinottain (7 / 5 ≈ √2). DIAGONAL on myös lokeroiden maski
 const EARLY = 1.01;                 // yhtä nopeista paikoista valitaan se, jossa kohdataan aikaisimmin
+const MAX_SPOTS = 3;                // näin monesta lähtöpaikasta kävely lasketaan enintään erikseen
 const SAME_SPOT = 3;                // näin lähekkäin seisovien matkustajien matka lasketaan yhteisenä
 
-/** Matka paikasta from jokaiseen ruutuun, johon pääsee ruutuja open pitkin. Yksikkö on viidesosaruutu, -1 = ei pääse. Kulmia ei oiota. */
-function reachMap(from: Vec, N: number, open: (i: number) => boolean): Int32Array {
+/** Matka paikasta from jokaiseen ruutuun, johon pääsee avoimia ruutuja (open 1) pitkin. Yksikkö on viidesosaruutu, -1 = ei pääse.
+ *  Kulmia ei oiota. Reunaruutuja ei avata, joten naapureita ei tarvitse tarkistaa kartan rajoihin. */
+function reachMap(from: Vec, N: number, open: Uint8Array): Int32Array {
   const cost = new Int32Array(N * N).fill(-1), x0 = Math.floor(from.x), y0 = Math.floor(from.y);
-  if (!inMap(x0, y0, N)) return cost;
-  const ring: number[][] = Array.from({ length: DIAGONAL + 1 }, () => []); // ruudut hinnan mukaan: hinta kasvaa enintään DIAGONALin
+  if (x0 < 1 || y0 < 1 || x0 >= N - 1 || y0 >= N - 1) return cost;
+  // Ruudut hinnan mukaan: hinta kasvaa kerralla enintään DIAGONALin verran, joten kahdeksan lokeroa riittää (hinta & 7).
+  const ring = Array.from({ length: DIAGONAL + 1 }, () => new Int32Array(N * N)), size = new Int32Array(DIAGONAL + 1);
   const start = idx(x0, y0, N);
-  cost[start] = 0; ring[0].push(start);
+  cost[start] = 0; ring[0][0] = start; size[0] = 1;
+  const put = (j: number, c: number): void => {
+    if (cost[j] !== -1 && cost[j] <= c) return;
+    cost[j] = c;
+    const k = c & DIAGONAL;
+    ring[k][size[k]++] = j;
+  };
   for (let d = 0, idle = 0; idle <= DIAGONAL; d++) {
-    const now = ring[d % ring.length];
-    if (now.length === 0) { idle++; continue; }
+    const now = d & DIAGONAL, n = size[now], cells = ring[now];
+    if (n === 0) { idle++; continue; }
     idle = 0;
-    for (const i of now) {
+    for (let k = 0; k < n; k++) {
+      const i = cells[k];
       if (cost[i] !== d) continue; // löytyi jo lyhyempi matka
-      const x = i % N, y = (i - x) / N;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if ((dx === 0 && dy === 0) || !inMap(x + dx, y + dy, N)) continue;
-        const j = idx(x + dx, y + dy, N), slant = dx !== 0 && dy !== 0;
-        if (!open(j) || (slant && (!open(idx(x + dx, y, N)) || !open(idx(x, y + dy, N))))) continue;
-        const c = d + (slant ? DIAGONAL : STRAIGHT);
-        if (cost[j] !== -1 && cost[j] <= c) continue;
-        cost[j] = c;
-        ring[c % ring.length].push(j);
-      }
+      const l = open[i - 1], r = open[i + 1], u = open[i - N], b = open[i + N];
+      if (l) put(i - 1, d + STRAIGHT);
+      if (r) put(i + 1, d + STRAIGHT);
+      if (u) { put(i - N, d + STRAIGHT); if (l && open[i - N - 1]) put(i - N - 1, d + DIAGONAL); if (r && open[i - N + 1]) put(i - N + 1, d + DIAGONAL); }
+      if (b) { put(i + N, d + STRAIGHT); if (l && open[i + N - 1]) put(i + N - 1, d + DIAGONAL); if (r && open[i + N + 1]) put(i + N + 1, d + DIAGONAL); }
     }
-    ring[d % ring.length] = [];
+    size[now] = 0;
   }
   return cost;
+}
+/** Avoimet ruudut kentän laskentaan. Kartan reuna jää aina kiinni. */
+function openTiles(N: number, ok: (i: number) => boolean): Uint8Array {
+  const open = new Uint8Array(N * N);
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const i = idx(x, y, N); if (ok(i)) open[i] = 1; }
+  return open;
 }
 const ticks = (cost: number, kind: UnitKind): number => cost / STRAIGHT / STATS[kind].speed;
 
 /** Milloin viimeinen matkustajista on ruudussa i. Infinity = joku ei pääse sinne. */
 function walkers(r: Regions, map: Uint8Array, island: number, riders: readonly Rider[]): (i: number) => number {
   const N = r.size;
-  const open = (i: number): boolean => (r.island[i] === island ? standable(map[i]) || map[i] === T.UNKNOWN || map[i] === T.GATE : map[i] === T.ICE && r.shore[i] === island);
-  const spots: { at: Rider; cost: Int32Array; slow: number }[] = []; // slow = hitain samassa paikassa: askelta viidesosaruutua kohden
-  for (const g of riders) {
-    let s = spots.find((o) => dist(o.at, g) <= SAME_SPOT && (o.at.delay ?? 0) === (g.delay ?? 0));
-    if (!s) spots.push((s = { at: g, cost: reachMap(g, N, open), slow: 0 }));
-    s.slow = Math.max(s.slow, ticks(1, g.kind));
+  const open = openTiles(N, (i) => (r.island[i] === island ? standable(map[i]) || map[i] === T.UNKNOWN || map[i] === T.GATE : map[i] === T.ICE && r.shore[i] === island));
+  // Lähekkäin seisovat lasketaan yhtenä. Hajallaan olevalle ryhmälle etäisyyttä kasvatetaan, kunnes paikkoja on enintään MAX_SPOTS.
+  let crowds: Rider[][] = [];
+  for (let near = SAME_SPOT; near === SAME_SPOT || crowds.length > MAX_SPOTS; near *= 2) {
+    crowds = [];
+    for (const g of riders) {
+      const mates = crowds.find((o) => dist(o[0], g) <= near && (o[0].delay ?? 0) === (g.delay ?? 0) || near > N);
+      if (mates) mates.push(g); else crowds.push([g]);
+    }
   }
-  return (i) => spots.reduce((worst, s) => Math.max(worst, s.cost[i] < 0 ? Infinity : s.cost[i] * s.slow + (s.at.delay ?? 0)), 0);
+  const spots = crowds.map((us) => ({ cost: reachMap(us[0], N, open), slow: Math.max(...us.map((g) => ticks(1, g.kind))), delay: Math.max(...us.map((g) => g.delay ?? 0)) })); // slow = hitain: askelta viidesosaruutua kohden
+  return (i) => spots.reduce((worst, s) => Math.max(worst, s.cost[i] < 0 ? Infinity : s.cost[i] * s.slow + s.delay), 0);
 }
 
 /** Rannan kohta, josta laiva ja matkustajat ovat aikaisimmin purkupaikalla: molemmat lähtevät heti kohti rantaa, ja hitaampi
  *  ratkaisee, milloin sieltä päästään lähtemään. null = yhteistä rantaa ei löydy. */
 function meetAshore(r: Regions, map: Uint8Array, island: number, c: Carrier, riders: readonly Rider[], drop: Vec, taken: readonly Vec[]): { water: Vec; land: Vec } | null {
-  const N = r.size, sea = seaAt(r, c), open = (i: number): boolean => r.sea[i] === sea;
+  const N = r.size, sea = seaAt(r, c), open = openTiles(N, (i) => r.sea[i] === sea);
   const walk = walkers(r, map, island, riders), sail = reachMap(c, N, open), haul = reachMap(drop, N, open);
   let best: { water: Vec; land: Vec } | null = null, bestT = Infinity;
   for (let i = 0; i < r.sea.length; i++) {
