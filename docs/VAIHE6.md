@@ -484,3 +484,22 @@ Mittaus: iso Saaristo (166), siemenet `saari0..5`, raja 45 min, paikat vaihdeltu
 | Brute – Noble, tavallinen | 0–0–6 | 1–0–5 | 17,1 | 3,7 | 13 500 | 12 800 |
 
 Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 → 8 400): ennen jouten olleet hakkaavat nyt puuta, mutta ilman kultaa puulle ei ole käyttöä. Kulta kertyy yhä, kun ruoka on täynnä ja maihinnousut upotetaan matkalla; se on merisodan asia, ei talouden.
+
+## Ratkeamattomat ottelut maalla (22.12.2026)
+
+Bugijahdissa osa Classicin otteluista ei ratkennut koskaan, tai toinen puoli ei hyökännyt kertaakaan. Syyt ja korjaukset (`defence.ts`, `mind.ts`, `scouting.ts`, `war.ts`, `economy.ts`):
+
+- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa eikä vapaassa ottelussa.
+- **Vihollinen siirsi tukikohtansa** (`foeLost`): kun kaikki tunnetut rakennukset ovat kadonneet, scoutit etsivät ensin sieltä, missä on käyty kauimmin sitten, eivätkä vanhan arvauksen suunnasta, ja kuninkaan etsintä alkaa aiemmin.
+- **Arvattuun tukikohtaan ei päässyt** (`reachableNear`): maaliksi valittiin lähin vapaa ruutu, vaikka se oli vuorten tai metsän sulkema, ja hyökkäys jäi lähtemättä. Nyt mennään lähimpään ruutuun, johon pääsee.
+- **Tyhjä nurkka pysyi arvauksena** (`foeHomesChecked`): ehdokas, josta on nähty vähintään 60 % eikä mitään löytynyt, on viimeisenä vuorossa.
+- **Täysi kaivos jätti työläisen seisomaan** myös Classicissa: varalla hakataan puuta.
+
+Mittaus, yksi ottelu siementä kohti (siemen ja kartan koko, ennen → nyt):
+
+| Ottelu | Ennen | Nyt |
+|---|---|---|
+| ha-7 (72), kulta loppu | ei ratkea 45 min | 29 min |
+| hb-5 (166), siirtynyt tukikohta | ei ratkea 60 min | 48 min |
+| pu-3 (72), helppo | ei ratkea 60 min, ei hyökkäyksiä | 30 min |
+| hb-1 (72), työläisten joutoaika | 16,6 % | 0,8 % |

@@ -152,4 +152,110 @@ describe('autolautta', () => {
     a.until(() => us[0].aboard === 0 && us[0].x > 45, 60 * TPS);
     expect(us[1].x).toBeLessThan(31);
   }, 120_000);
+
+  it('ryhmän uusi kohde samalla saarella: jo matkalla oleva lautta hakee heidät silti', () => {
+    for (const partly of [false, true]) {
+      const a = setup();
+      const ship = a.put(0, 'transportShip', 33.5, partly ? 16.5 : 20.5), us = [...squad(a, 2), a.put(0, 'swordsman', partly ? 8.5 : 24.5, 18.5)], ids = us.map((u) => u.id);
+      a.command({ unitIds: ids, points: [TARGET], ferry: true });
+      if (partly) a.until(() => ship.cargo.length === 2, 60 * TPS); else a.run(20);
+      a.command({ unitIds: ids, points: [{ x: 66.5, y: 20.5 }], ferry: true });
+      expect(noCarrier(a)).toBe(false);
+      a.until(() => us.every((u) => u.aboard === 0 && gap(u, { x: 66.5, y: 20.5 }) < 4), 180 * TPS);
+    }
+  }, 120_000);
+
+  it('kyydissä olevien uusi kohde kolmannella saarella: lautta vie heidät sinne', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 3), ids = us.map((u) => u.id), far = { x: 70.5, y: 80.5 };
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    a.until(() => ship.cargo.length === 3, 60 * TPS);
+    a.run(20);
+    a.command({ unitIds: ids, points: [far], ferry: true });
+    a.until(() => us.every((u) => u.aboard === 0 && u.y > 58), 180 * TPS);
+  }, 120_000);
+
+  it('toisen ryhmän lautta ei vaihda kohdetta', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    a.command({ unitIds: [us[0].id], points: [{ x: 70.5, y: 80.5 }], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+    a.until(() => us[1].aboard === 0 && us[1].x > 45 && us[1].y < 45, 120 * TPS);
+    expect(ship.cargo).toEqual([]);
+  }, 120_000);
+
+  it('tiedustelija soutaa itse: ei lauttaa eikä ilmoitusta', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), scout = a.put(0, 'scout', 28.5, 16.5);
+    a.command({ unitIds: [scout.id], points: [TARGET], ferry: true });
+    expect(ship.current).toBeNull();
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => gap(scout, TARGET) < 3, 40 * TPS);
+  });
+
+  it('lautan käskyn vieneen lähetin kaaduttua joukot eivät jää rantaan odottamaan', () => {
+    const a = setup();
+    const m = a.put(0, 'messenger', 25.5, 16.5);
+    a.put(0, 'transportShip', 38.5, 36.5);
+    const us = squad(a, 2);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    a.run(30);
+    expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
+    m.hp = 0; m.dead = true;
+    a.until(() => us.every((u) => u.current?.kind !== 'board'), 240 * TPS);
+  }, 120_000);
+
+  it('uusi kohde, kun lautan käsky on vielä viestinviejällä: toinen lähetti vie uuden käskyn', () => {
+    const a = setup();
+    a.put(0, 'messenger', 25.5, 16.5); a.put(0, 'messenger', 25.5, 17.5);
+    a.put(0, 'transportShip', 38.5, 36.5);
+    const us = squad(a, 2), ids = us.map((u) => u.id), next = { x: 64.5, y: 22.5 };
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    a.run(30);
+    a.command({ unitIds: ids, points: [next], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => us.every((u) => u.aboard === 0 && gap(u, next) < 4), 240 * TPS);
+  }, 120_000);
+
+  it('merelle pysäytetty lautta vie kyydissä olevat heidän uuteen kohteeseensa', () => {
+    const a = setup();
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 3), ids = us.map((u) => u.id);
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    a.until(() => ship.x > 37 && ship.cargo.length === 3, 90 * TPS);
+    a.command({ unitIds: [ship.id], kind: 'stop', points: [] });
+    a.run(5 * TPS);
+    a.command({ unitIds: ids, points: [TARGET], ferry: true });
+    a.until(() => us.every((u) => u.aboard === 0 && gap(u, TARGET) < 4), 120 * TPS);
+  }, 120_000);
+
+  it('nähty kyyhkyn kuolema vapauttaa sen viemää lauttaa odottavat', () => {
+    const a = setup();
+    a.raise('fortress', 18, 22);
+    for (let i = 0; i < 2; i++) a.put(0, 'pigeon', 18.5, 21.5);
+    a.put(0, 'transportShip', 38.5, 36.5);
+    const us = squad(a, 2);
+    a.run(40);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true, pigeon: true });
+    a.run(25);
+    const bird = a.w.units.find((u) => u.kind === 'pigeon' && u.courier)!;
+    expect(bird).toBeDefined();
+    bird.hp = 0; bird.dead = true;
+    a.until(() => us.every((u) => u.current?.kind !== 'board'), 10 * TPS);
+  }, 120_000);
+
+  it('kaukaisen lautan kaappaus tai uppoaminen ei näy matkustajista ennen kuin omistaja kuulee siitä', () => {
+    for (const fate of ['thrall', 'sunk'] as const) {
+      const a = setup();
+      const m = a.put(0, 'messenger', 25.5, 16.5);
+      const ship = a.put(0, 'transportShip', 38.5, 36.5), us = squad(a, 2);
+      a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+      a.run(5);
+      m.stunUntil = a.w.tick + 1000 * TPS; // käsky ei ehdi perille
+      if (fate === 'sunk') { ship.hp = 0; ship.dead = true; } else ship.owner = 1;
+      a.run(10 * TPS);
+      expect(us.every((u) => u.current?.kind === 'board')).toBe(true);
+      a.until(() => us.every((u) => u.current?.kind !== 'board'), 240 * TPS); // lähetti on myöhässä
+    }
+  }, 120_000);
 });

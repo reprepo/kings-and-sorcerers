@@ -20,7 +20,7 @@ describe('joukon arvot paneelissa', () => {
 
   it('aseettomalla ei ole vahinkoa eikä kantamaa, ja kuningas ei saa factionin kertoimia', () => {
     expect(unitStats('scout', 'brute', { weapons: 3, armor: 3 })).toMatchObject({ damage: null, range: null });
-    expect(unitStats('worker', 'brute', { weapons: 3, armor: 3 })).toEqual({ armor: 0, damage: [3, 5], range: 'short', sight: 6 }); // kirves
+    expect(unitStats('worker', 'brute', { weapons: 3, armor: 3 })).toEqual({ armor: 0, damage: [3, 5], range: 'short', reach: STATS.worker.weapon!.range, sight: 6 }); // kirves
     expect(unitStats('commander', 'brute', null).damage).toEqual([18, 24]);
   });
 

@@ -5,7 +5,7 @@ import {
 } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { pickBotNames } from '../sim/bot-names';
-import type { Journal, MatchRecord, RoomRecord, SavedMatch, SavedOccupant } from './journal';
+import type { Journal, JournalState, MatchRecord, RoomRecord, SavedMatch, SavedOccupant } from './journal';
 import { Runner, TIMING, type MatchLike, type RunnerRestore, type Timing } from './runner';
 
 const randomBytes = (n: number): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(n));
@@ -408,7 +408,7 @@ class Room {
     this.host = host?.kind === 'human' ? host : this.humans[0] ?? null;
     if (r.customSeed) { this.seed = saved.record.seed; this.seedBy = this.host; }
     this.run(saved.record, {
-      entries: saved.entries, tick: saved.tick,
+      entries: saved.entries, tick: saved.tick, ...(saved.clock ? { clock: saved.clock } : {}),
       done: (ok) => {
         if (ok && saved.check && this.runner && this.runner.fingerprint() !== saved.check) console.warn('Palautettu ottelu ei ole täsmälleen sama kuin tallennettu.');
         if (ok) this.hub.options.journal?.resume(() => this.journalState());
@@ -417,8 +417,8 @@ class Room {
     });
     this.touch();
   }
-  private journalState(): { tick: number; check: string } {
-    return { tick: this.runner?.tick ?? 0, check: this.runner?.fingerprint() ?? '' };
+  private journalState(): JournalState {
+    return { tick: this.runner?.tick ?? 0, check: this.runner?.fingerprint() ?? '', ...(this.runner ? { clock: this.runner.clock() } : {}) };
   }
 
   /** Ottelu alkaa (restore = null) tai rakennetaan uudestaan kirjauksesta. */
@@ -446,7 +446,7 @@ class Room {
       },
     }, { ...TIMING, ...this.hub.options.timing }, {
       ffa: record.ffa, spectator: { ...record.spectator },
-      ...(journal ? { log: (e) => journal.add(e) } : {}),
+      ...(journal ? { log: (e) => journal.add(e), clockChanged: () => journal.flush() } : {}),
       ...(restore ? { restore } : {}),
     });
     if (!restore) journal?.begin(record, () => this.journalState());
