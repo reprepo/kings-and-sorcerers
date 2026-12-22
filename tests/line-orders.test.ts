@@ -39,6 +39,13 @@ describe('linjakäskyn piirto', () => {
     expect(s.show()).toEqual(['fight']);
   });
 
+  it('Shift-jonon linja säilyy, vaikka jono tyhjenee näytöltä ennen lähetystä', () => {
+    const s = setup('attack');
+    expect(s.lines.visible([], new Set(s.ids), [], 0)).toEqual([]);
+    give(s, { ...s.spec, append: true });
+    expect(s.show()).toEqual(['attack']);
+  });
+
   it('valitsemattomien perille menneen käskyn linjaa ei näytetä, eikä peruttua jonoa', () => {
     const s = setup();
     expect(s.lines.visible([], new Set(s.ids), [LINE], 0).map((l) => l.kind)).toEqual(['move']);

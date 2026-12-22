@@ -43,8 +43,8 @@ export class LineOrders {
 
   /** Nyt näkyvät linjat: valittujen käskyt, matkalla olevat käskyt ja lähettämätön jono (queued = sen linjat). */
   visible(routes: readonly RouteView[], selected: ReadonlySet<number>, queued: readonly (readonly Vec[])[], tick: number): LineView[] {
-    this.drafts = this.drafts.filter((d) => queued.includes(d.curve));
-    const out: LineView[] = this.drafts.map((d) => ({ kind: d.kind, curve: d.curve, slots: d.slots, goal: d.at, faint: false }));
+    // Luonnos unohdetaan vasta lähetyksessä: jono tyhjenee näytöltä juuri ennen kuin sen käskyt lähtevät.
+    const out: LineView[] = this.drafts.filter((d) => queued.includes(d.curve)).map((d) => ({ kind: d.kind, curve: d.curve, slots: d.slots, goal: d.at, faint: false }));
     this.orders = this.orders.filter((o) => tick - o.seenAt <= FORGET);
     for (const o of this.orders) {
       let goal: Vec | null = null, chosen = false, pending = false;
