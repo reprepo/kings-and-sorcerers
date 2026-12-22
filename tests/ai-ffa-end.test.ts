@@ -7,6 +7,7 @@
 // minuutissa (p0, ei jumia: se odottaa kotona tiedustelutietoa viimeisestä vihollisesta). Siemenillä h4-f0..f5 ja h4-af
 // ratkesi 60 minuutissa ennen ja jälkeen 4/7, ja h4-f2..f5 pysyivät samoina (docs/VAIHE6.md). Siemen pidetään h4-f0:na,
 // koska juuri se jäi jumiin.
+// 23.12. tyhjien aloituspaikka-arvausten karsinnan ja jumiin jääneiden kutsun jälkeen (war.ts) h4-f0 ratkeaa 40,4 minuutissa.
 import { expect, it } from 'vitest';
 import { playAis } from './ai-match';
 
