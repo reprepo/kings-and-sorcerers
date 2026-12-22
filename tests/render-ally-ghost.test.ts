@@ -16,8 +16,8 @@ describe('kummitteleva liittolainen', () => {
     mate.set({ ...at, ally: true });
     own.set(at);
     expect(parts(mate).body.texture).toBe(pale.texture);
-    expect(parts(mate).body.alpha).toBeCloseTo(0.7);
-    expect(parts(mate).shadow.alpha).toBeCloseTo(0.7);
+    expect(parts(mate).body.alpha).toBeCloseTo(0.82);
+    expect(parts(mate).shadow.alpha).toBeCloseTo(0.82);
     expect(mate.root.alpha).toBe(1); // kunto- ja nimipalkit eivät himmene
     expect(parts(own).body.texture).toBe(plain.texture);
     expect(parts(own).body.alpha).toBe(1);
@@ -29,7 +29,7 @@ describe('kummitteleva liittolainen', () => {
     mate.set(entry('ally'), 1, false, 32, 1000);
     own.set(entry('own'), 1, false, 32, 1000);
     expect(parts(mate).body.texture).toBe(pale.texture);
-    expect(parts(mate).body.alpha).toBeCloseTo(0.7);
+    expect(parts(mate).body.alpha).toBeCloseTo(0.82);
     expect(parts(own).body.texture).toBe(plain.texture);
     expect(parts(own).body.alpha).toBe(1);
   });

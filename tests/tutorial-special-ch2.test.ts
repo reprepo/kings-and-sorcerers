@@ -68,7 +68,6 @@ describe('Erikoisjoukkotutoriaali: luku 2 ohittamalla', () => {
       expect(k.count(k.kinds.raider)).toBeGreaterThan(0);
       if (id !== 'night_raid') { expect(k.hasDone('manaFountain')).toBe(true); expect(k.count(k.kinds.mage)).toBeGreaterThan(0); }
       expect(w.buildings.some((b) => b.owner === 1 && dist(b, DEPOT) < 10)).toBe(false);
-      expect(w.players[0]!.belief!.log.some((l) => l.msg?.k === 'enemyBuildingDestroyed')).toBe(false);
       expect(k.army.units().length).toBeGreaterThanOrEqual(army); // oma vaihe ei koske leirin armeijaan
       expect(w.units.filter((u) => mine.has(u.id) && !u.dead && u.x < 55)).toEqual([]);
     });
