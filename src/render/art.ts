@@ -257,7 +257,7 @@ for (const look of ['own', 'enemy', 'ghost', 'mark'] as const) {
   for (const kind of ['centaur', 'pigeon'] as const) for (const f of FACTIONS) beast(`unit.${kind}.${f}.${look}`, kind, f, look);
   beast(`unit.griffinRider.${look}`, 'griffinRider', 'noble', look); beast(`unit.griffinRider.landed.${look}`, 'griffinLanded', 'noble', look);
   // Ilmajoukot: ankkuri koneen pohjassa, lentokorkeus lisätään piirrettäessä.
-  for (const kind of ['fighter', 'bomber', 'airTransport'] as const) for (const f of FACTIONS) { const b = AIR_BOX[kind]; def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look)); }
+  for (const kind of ['fighter', 'bomber', 'airTransport', 'scoutPlane'] as const) for (const f of FACTIONS) { const b = AIR_BOX[kind]; def(`unit.${kind}.${f}.${look}`, b.w, b.h, 1.4, b.ax, b.ay, b.tiles, (c) => drawAircraft(c, kind, f, look)); }
   // Laivat: ankkuri vesirajassa. Soutuvene korvaa lähetin ja scoutin vedessä.
   for (const kind of SHIP_KINDS) {
     const b = SHIP_BOX[kind];
