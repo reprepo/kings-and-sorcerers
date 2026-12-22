@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
+import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isScout, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -103,6 +103,9 @@ export const STATS: Record<UnitKind, Stats> = {
     weapon(FIRE_SHIP.damage, FIRE_SHIP.damage, 1, FIRE_SHIP.reach, { splash: FIRE_SHIP.radius, look: 'fireball' })),
   // Sukellusvene ei hyökkää. Se piirtää karttaa kuten scout, ja sen näkemä pinta-ala on kaksinkertainen (9 × √2 ≈ 12,7).
   submarine: stats(120, 0, 1.65, 12.7),
+  // Lentävä ja purjehtiva tiedustelija: aseettomia ja hauraita, mutta nopeampia kuin mikään, mikä niitä ampuu. Näkevät hieman kauemmas kuin scout.
+  scoutPlane: stats(90, 0, 4.3, 10),
+  scoutShip: stats(100, 0, 2.9, 10),
   // Uudet joukot (UUDET_JOUKOT.md, luku 1)
   shieldBearer: stats(160, 3, 2.0, 7, weapon(6, 9, 1.5, 1.1)),
   centaur: stats(80, 0, 3.3, 8, weapon(11, 15, 1.5, 5.5, { hits: AIRBORNE, look: 'arrow' })),
@@ -185,7 +188,7 @@ export const isSoldier = (k: UnitKind): boolean => hasMainGun(k) && !isChief(k) 
 export const SEA_MINE_WEAPON: Weapon = weapon(SEA_MINE.damage, SEA_MINE.damage, 1, 0, { splash: SEA_MINE.radius, hits: NAVAL, look: 'fireball', building: 0 });
 
 /** Piirtää karttaa ja tuo piirroksen kotiin. */
-export const sketches = (k: UnitKind): boolean => k === 'scout' || k === 'spy' || k === 'submarine';
+export const sketches = (k: UnitKind): boolean => isScout(k) || k === 'spy' || k === 'submarine';
 export const flies = (k: UnitKind): boolean => AIRCRAFT.has(k);
 /** Taistelujoukot, komentajat ja laivat kulkevat käskynsä kartan mukaan ja pysähtyvät, jos kartta oli väärä. Muut kiertävät itse.
  *  Siksi väärennetty saari tai salmi johtaa laivastonkin harhaan. */

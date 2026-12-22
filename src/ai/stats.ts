@@ -12,7 +12,7 @@ const TOWER: Partial<Record<BuildingKind, number>> = { archerTower: 80, cannonTo
 export const SPEED: Partial<Record<UnitKind, number>> = {
   catapult: 1.3, giant: 1.6, flyingWagon: 1.2, fighter: 4.0, bomber: 2.2, airTransport: 2.6, mole: 1.5, cavalry: 3.9, scout: 3.8,
   shieldBearer: 2.0, centaur: 3.3, powderCart: 2.6, griffinRider: 3.6, pigeon: 7.0, minelayer: 1.8,
-  transportShip: 1.8, fighterShip: 2.55, antiAirShip: 1.95, battleship: 1.125, flagship: 0.675, fireShip: 2.7, submarine: 1.65,
+  transportShip: 1.8, fighterShip: 2.55, antiAirShip: 1.95, battleship: 1.125, flagship: 0.675, fireShip: 2.7, submarine: 1.65, scoutPlane: 4.3, scoutShip: 2.9,
 };
 
 /** Yhden terveen joukon voima. Factionin kertoimet ja kehitykset muuttavat sitä vähän. */
@@ -34,11 +34,11 @@ export const foodOf = (kind: UnitKind): number => (kind in TRAINING ? TRAINING[k
 
 // ---- Ilmasota ----
 
-const FLIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport', 'griffinRider', 'pigeon']);
+const FLIERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['flyingWagon', 'fighter', 'bomber', 'airTransport', 'griffinRider', 'pigeon', 'scoutPlane']);
 /** Lentää: kulkee kaiken yli, ja siihen osuvat vain ilmaan ampuvat. */
 export const flies = (kind: UnitKind): boolean => FLIERS.has(kind);
-/** Vaatiiko lentävä ilmatorjuntaa. Viestikyyhky ei satuta ketään: se ei saa pelotella rakentamaan rocket towereita tai hävittäjiä. */
-export const isRaider = (kind: UnitKind): boolean => flies(kind) && kind !== 'pigeon';
+/** Vaatiiko lentävä ilmatorjuntaa. Viestikyyhky ja tiedustelukone eivät satuta ketään: ne eivät saa pelotella rakentamaan rocket towereita tai hävittäjiä. */
+export const isRaider = (kind: UnitKind): boolean => flies(kind) && kind !== 'pigeon' && kind !== 'scoutPlane';
 const SHOOTERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['archer', 'centaur', 'skeletonArcher', 'sorcerer', 'weatherMage', 'necromancer']);
 /** Ampuu lentäviin ja laivoihin: jousimies, kentauri, loitsijoiden energiaisku ja (vain lentäviin) hävittäjä. */
 export const hitsAir = (kind: UnitKind): boolean => SHOOTERS.has(kind) || kind === 'fighter';

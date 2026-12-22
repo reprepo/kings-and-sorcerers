@@ -6,7 +6,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
+import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -265,7 +265,7 @@ function findPrimaryContact(w: World, b: Belief): void {
       contact.set(u.id, true);
       if (!u.dead) {
         const r = unitSight(w, u.kind, u);
-        b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r, scout: u.kind === 'scout' || u.kind === 'spy' });
+        b.lights.push({ x: u.x, y: u.y, px: u.px, py: u.py, r, scout: isScout(u.kind) || u.kind === 'spy' });
       }
     }
   }
@@ -914,7 +914,7 @@ function spellTarget(b: Belief, { spell, targetId, points }: QueueStep): Vec | n
   }
   const t = b.enemies.find((e) => e.id === targetId) ?? b.chart.marks.get(targetId);
   if (t && spell === 'lightning') return vec(t);
-  if (!t || isChief(t.kind) || isSkeleton(t.kind) || (flies(t.kind) && t.kind !== 'pigeon') || t.kind === 'decoy') return null;
+  if (!t || isChief(t.kind) || isSkeleton(t.kind) || (flies(t.kind) && !isCarrierOfNews(t.kind)) || t.kind === 'decoy') return null; // lentävistä vain kyyhky ja tiedustelukone
   return vec(t);
 }
 
@@ -1310,11 +1310,11 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
 
 const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona, sukellusvene vain oman telakan luona. */
+/** Scout luovuttaa piirroksensa minkä tahansa valmiin päärakennuksen luona, laivat vain oman telakan luona. */
 function collectSketches(w: World, b: Belief): void {
   for (const u of w.units) {
     if (!u.sketch || !mine(b, u)) continue;
-    if (!(u.kind === 'submarine' ? atYard(w, u) : atMain(w, u))) { b.away.add(u.id); continue; }
+    if (!(isShip(u.kind) ? atYard(w, u) : atMain(w, u))) { b.away.add(u.id); continue; }
     if (u.thrall) continue;
     const back = b.away.has(u.id);
     if (!back && (w.tick + u.id) % MERGE_EVERY !== 0) continue;

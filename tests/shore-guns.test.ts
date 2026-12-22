@@ -26,10 +26,10 @@ const lost = (u: Unit): number => 1e6 - u.hp;
 const GUNS = ['fighterShip', 'antiAirShip', 'transportShip'] as const;
 
 describe('lyhyt maatykki', () => {
-  it('kaikilla laivoilla paitsi sukellusveneellä ja aseettomalla miinalaivalla on keino osua maalle', () => {
+  it('kaikilla laivoilla paitsi sukellusveneellä sekä aseettomilla miinalaivalla ja tiedustelulaivalla on keino osua maalle', () => {
     for (const k of SHIPS) {
       const { weapon, shore } = STATS[k];
-      expect(Boolean(weapon?.hits.includes('ground') || shore?.hits.includes('ground')), k).toBe(k !== 'submarine' && k !== 'minelayer');
+      expect(Boolean(weapon?.hits.includes('ground') || shore?.hits.includes('ground')), k).toBe(k !== 'submarine' && k !== 'minelayer' && k !== 'scoutShip');
     }
     const dps = (k: UnitKind): number => { const g = STATS[k].shore!; return (g.dmgMin + g.dmgMax) / 2 / (g.cooldown / TPS); };
     for (const k of GUNS) expect(STATS[k].shore, k).toMatchObject({ range: 3, building: 0.5, splash: 0, hits: ['ground'] });
