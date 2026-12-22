@@ -649,3 +649,27 @@ Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
 | h4-f5 | p1, 36,0 | p1, 45,4 | p1, 47,8 |
 
 **Avoin: h4-f0 mainissa.** p0 hävisi noin 35. minuutilla. p2:lla oli 95 sotilasta ja 3 000–6 000 kultaa, mutta se ei tuntenut yhtään p1:n rakennusta. Se marssi arvaukseen 29,83 ja etsi p0:n entisen kodin seudulta (20,105) 60. minuuttiin asti, eikä mennyt p1:n aloituspaikalle 30,20. Sotilaat kävivät 40. minuutilla 15–25 ruudun päässä siitä. p1 ei pystynyt enää mihinkään: kultaa 7, kaivosta ei ollut, sotilaita ei ollut, ja puuta kertyi 36 000. Seuraava korjaus voisi olla, että `foeBase` tai `hunt` valitsee ehdokkaista lähimmän armeijan nykyiseen sijaintiin nähden eikä kodin, tai että viimeisen vihollisen etsintä käy läpi kaikki karsimattomat ehdokkaat.
+
+## FFA h4-f0: viimeisen vihollisen paennut kuningas (22.12.2026)
+
+Seuranta (main 3e0baaa, p2:n sodan tila 10 sekunnin välein ja pelaajien todellinen tila) näytti, että syy oli toinen kuin edellinen arvio. p2 löysi p1:n kodin 41. minuutilla ja tuhosi sen 46.–47. minuutilla kokonaan (35 rakennusta). p1:n kuningas pakeni yksin ruutuun 56,15 eikä liikkunut sen jälkeen. p2 ei nähnyt pakoa, joten se ei tuntenut yhtään rakennusta eikä kuningasta. Silloin `foeBase` palautti lähimmän aloituspaikka-arvauksen 30,84. Se on vuorten saartama, eikä sen keskustaa nähty koskaan, joten sitä ei karsittu eikä edes siirretty viimeiseksi (`foeHomesChecked`). Toinen jäljellä oleva arvaus 84,30 oli jo tarkistettu. Koska arvauksia oli kaksi, `beaten` ei noussut eikä `hunt` alkanut. 45 sotilaan joukko kiersi 47.–56. minuutilla vuorten ympäri (kaksi `detour`ia ja 17 välipisteen reitti) ja vaihteli lopuksi piirityksen ja marssin välillä, kun joukon keskipiste oli vuorotellen alle ja yli 28 ruudun päässä arvauksesta. Marssi tyhjensi `searched`-listan joka kerta, joten haku ei koskaan päättynyt.
+
+Korjaus (`ai/mind.ts`): tekoäly muistaa, kenen päärakennus kullakin aloituspaikalla nähtiin ensimmäisenä (`homeOwners`), ja kun sellainen kotipesä todetaan tuhotuksi omistajan vielä eläessä, paikka jää muistiin (`ruins`). FFA:ssa, kun vihollisia on jäljellä enää yksi, sen kotipesä on tuhottu eikä muita rakennuksia tunneta, `foeBase` palauttaa rauniot (`fledFrom`) eikä aloituspaikka-arvausta. Armeija etsii raunioiden ympäriltä (`nextTarget`), ja kun sieltä ei löydy mitään, `hunt` haravoi kartan raunioista alkaen. Kotipesän ehto on tarpeen:
+
+- Viimeisen vihollisen mikä tahansa tuhottu päärakennus (ensimmäinen kokeilu) kaatoi h4-f2:n (p1, 43,3 → ratkaisematta). p1 tuhosi 17. minuutilla p2:n laajennuksen ja jäi haravoimaan pienillä ryhmillä, kun p2:n oikea koti oli muualla.
+- Päärakennus aloituspaikan kohdalla ilman omistajan tarkistusta hidasti h4-f3:a (p2, 31,7 → 37,9) ja h4-f2:a (43,3 → 53,1). h4-f3:ssa p1 oli rakentanut päärakennuksen kaatuneen p0:n entiselle aloituspaikalle, ja sen tuhoaminen käänsi p2:n etsimään, vaikka p1:n koti oli toisella aloituspaikalla.
+- `beaten`in nostaminen myös raunioilla (`war.ts`, `consider`) ei muuttanut yhdenkään siemenen tulosta, joten `war.ts` jäi ennalleen.
+
+Vaikea Noble/Brute/Noble, FFA, 166, raja 60 min:
+
+| Siemen | Main 3e0baaa | Mikä tahansa päärakennus | Päärakennus aloituspaikalla | Kotipesä: ensimmäinen omistaja (valittu) |
+|---|---|---|---|---|
+| h4-f0 | ratkaisematta | p2, 47,7 | p2, 47,7 | p2, 47,7 |
+| h4-f1 | p0, 22,0 | – | p0, 22,0 | p0, 22,0 |
+| h4-af | p2, 37,8 | – | p2, 37,8 | p2, 37,8 |
+| h4-f2 | p1, 43,3 | ratkaisematta | p1, 53,1 | p1, 36,0 |
+| h4-f3 | p2, 31,7 | – | p2, 37,9 | p2, 31,7 |
+| h4-f4 | p0, 44,1 | – | p0, 44,1 | p0, 44,1 |
+| h4-f5 | p1, 47,8 | – | p1, 47,8 | p1, 47,8 |
+
+Ratkenneita 7/7 (ennen 6/7), eikä yksikään ratkennut ottelu hidastunut: h4-f2 ratkeaa 7,3 minuuttia aiemmin, muut ovat samat. Keskiarvo 6 aiemmin ratkenneesta 37,8 → 36,6 min. Mainin `c365eff` (katselmoinnin korjaukset) muuttaa vain Saariston lähettiä ja verkkokoodia, ja valittu versio mitattiin sen päällä. `tests/ai-ffa-end.test.ts` ajaa nyt myös h4-f0:n ja vaatii voittajan 55 minuutissa.
