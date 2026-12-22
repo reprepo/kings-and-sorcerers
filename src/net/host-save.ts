@@ -50,6 +50,7 @@ const tokenOf = (r: MatchRecord): string => { const s = r.room.seats[r.room.host
 export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineServer; key: () => string }, flushMs = FLUSH_MS): SaveJournal {
   let record: MatchRecord | null = null, state: (() => JournalState) | null = null;
   let picture: SavedImage | null = null; // seuraavan tallennuksen kuva
+  let pictures = true;                   // false = kuvat eivät mahdu tallennuspaikkaan, ja pelkkä kirjaus riittää
   let pending: JournalEntry[] = [], seq = 0, count = 0, ok = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let chain: Promise<void> = Promise.resolve();
@@ -75,7 +76,12 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     pending = []; picture = null;
     const chunk = entries.length > 0 ? { seq: seq++, entries } : null;
     const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, ...(st.clock ? { clock: st.clock } : {}), seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
-    queue(() => db.write(meta, chunk, im));
+    queue(async () => {
+      if (im && pictures) {
+        try { await db.write(meta, chunk, im); return; } catch (e) { pictures = false; console.warn('Ottelun kuva ei tallentunut, joten paluu toistaa ottelun alusta tai edellisestä kuvasta:', e); }
+      }
+      await db.write(meta, chunk);
+    });
   };
   const tick = (): void => { if (timer) clearInterval(timer); timer = setInterval(flush, flushMs); };
   return {
@@ -99,7 +105,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       if (++count > MAX_ENTRIES) { stop(); queue(() => db.remove(id)); }
     },
     image(im) {
-      if (!ok || !state) return;
+      if (!ok || !state || !pictures) return;
       picture = im;
       flush();
     },

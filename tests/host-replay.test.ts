@@ -192,6 +192,25 @@ describe('ottelun uudelleentoisto', () => {
     expect(made).toEqual([1, 1, 2, 2]); // rikkinäinen kuva: toinen, alusta toistettu ottelu
   }, 120_000);
 
+  it('jos kuva ei mahdu tallennuspaikkaan, kirjaus jatkuu ilman kuvia', async () => {
+    fake();
+    const db = memorySaveDb(), write = db.write.bind(db);
+    let tried = 0;
+    db.write = async (meta, chunk, image) => { if (image) { tried++; throw new Error('tila loppui'); } await write(meta, chunk); };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const A = makeHub(db, 'täynnä'), host = player(A.hub);
+    host.send({ t: 'create', name: 'Aino', faction: 'brute', mapSize: 'small' });
+    host.send({ t: 'setSeat', seat: 1, use: 'ai', level: 'normal', faction: 'noble' });
+    host.send({ t: 'begin' });
+    await vi.advanceTimersByTimeAsync((2 * IMAGE_EVERY + 40) * STEP_MS);
+    const saved = (await db.load('täynnä'))!;
+    expect(tried).toBe(1);
+    expect(A.journal.live).toBe(true);
+    expect(saved.image).toBeUndefined();
+    expect(saved.meta.tick).toBeGreaterThan(2 * IMAGE_EVERY);
+    A.hub.dispose();
+  }, 60_000);
+
   it('tauolla ollut ottelu palaa tauolle, ja käytetyt tauot pysyvät käytettyinä', async () => {
     fake();
     const db = memorySaveDb(), A = makeHub(db, 'tauko');
@@ -324,6 +343,7 @@ describe.runIf(process.env.MITTAA_TOISTO)('uudelleentoiston nopeus', () => {
     const t0 = process.hrtime.bigint();
     for (let i = 0; i < minutes * 60; i++) await vi.advanceTimersByTimeAsync(1000);
     const live = Number(process.hrtime.bigint() - t0) / 1e6;
+    if (!A.journal.live) { console.log(`ottelu päättyi ennen aikaa: askel ${A.matches[0]!.tick}, ohi ${A.matches[0]!.over}`); return; }
     A.journal.flush();
     await vi.advanceTimersByTimeAsync(0);
     const alku = process.env.MITTAA_KUVATTA, tick = A.matches[0]!.tick, B = makeHub(await copyOf(db, 'm', (im) => (alku ? null : im)), 'm');
