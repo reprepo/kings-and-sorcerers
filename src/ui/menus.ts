@@ -13,7 +13,7 @@ import { formatTime, randomSeed } from './logic';
 import { FACTION_NAMES, FACTION_TRAITS } from './names';
 import { CLIMATE_PACE_CHOICES, MAP_KIND_CHOICES, MAP_SIZE_CHOICES, SEASON_CHOICES, fixLineup, playerCount, sizeAllowed, withMapKind, type Settings } from './settings';
 import { LineupEditor, lineupNote } from './lineup';
-import { moveFocusByArrow, Pages } from './pages';
+import { moveFocusByArrow, PagedList, Pages } from './pages';
 import type { ShowcaseInfo } from './showcase';
 
 /** Ohjeen rivi: otsikko, teksti ja karttatyyppi, jolla rivi näkyy (puuttuu = molemmilla). */
@@ -1062,18 +1062,23 @@ export class EndScreen {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
+      const list = lies.length ? new PagedList(tr('Forgeries', 'Väärennökset'), lies.map((t) => h('li', {}, t))) : null;
       this.lies.replaceChildren(
         h('h2', {}, lies.length
           ? (fi ? `Ottelun väärennökset (${lies.length})` : `Match forgeries (${lies.length})`)
           : tr('Match forgeries', 'Ottelun väärennökset')),
         lies.length
-          ? h('ol', { tabindex: '0', 'aria-label': tr('Forgeries', 'Väärennökset') }, ...lies.map((t) => h('li', {}, t)))
+          ? list!.el
           : h('p', {}, tr('No one forged anything.', 'Kukaan ei väärentänyt mitään.')),
         h('p', { class: 'selitys' }, tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
       );
       this.lies.hidden = false;
       this.truth.hidden = true;
       this.el.classList.add('sivussa');
+      if (list) {
+        list.fit();
+        new ResizeObserver(() => { if (list.el.isConnected) list.fit(); }).observe(document.documentElement);
+      }
     }, { cls: o.first ? '' : 'paanappi' });
     this.primary = o.first ?? this.truth;
     this.el = h('section', { class: `loppu ${o.tone}`, 'aria-label': tr('Match ended', 'Ottelu päättyi') },

@@ -23,6 +23,7 @@ export class PanelFit {
     this.set(level);
     while (level < PANEL_LEVELS && this.overflows(box)) this.set(++level);
     this.level = level;
+    this.corner.parentElement?.style.setProperty('--kulma-korkeus', `${this.corner.offsetHeight}px`); // ilmoitukset ja ryhmäpalkki leveimmän paneelin yläpuolella
   }
   private set(level: number): void {
     this.corner.classList.toggle('leveys-2', level === 2);

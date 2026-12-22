@@ -300,14 +300,14 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 .kaskyt .koti:not(.toisto) { flex-wrap: wrap; gap: 1px 6px; white-space: normal; }
 /* Lähes koko armeija matalassa ikkunassa: yhden lajin omat osat näkyvät, kun lajin valitsee luettelosta */
 .kulma.karsittu :is(.toimet :is(.ylennys, .valittu, .valeasu), .tiedot > .tila, .tiedot > .tilarivi, .kaskyt > .lajin-oma) { display: none !important; }
-.kulma.karsittu > .paneeli { --palsta: 384px; column-gap: 12px; }
+.kulma.karsittu > .paneeli { --palsta: 392px; column-gap: 12px; }
 .kulma.karsittu .tiivis :is(.lajirivi, .laji) { min-height: 20px; line-height: 17px; }
 .kulma.karsittu .tiivis .laji { padding: 0 0 3px; border-width: 0; }
 .kulma.karsittu .tiivis .kuva { width: 18px; height: 18px; }
 .kulma.karsittu .loitsu { padding-block: 2px 5px; min-height: 0; }
 .kulma.karsittu .loitsut { row-gap: 3px; }
 .kulma.karsittu .kaskyt { gap: 2px 5px; }
-.kulma.karsittu .kaskyt button { min-height: 32px; }
+.kulma.karsittu .kaskyt button { min-height: 30px; padding-block: 2px; }
 .kulma.leveys-3 .lajit.monta .statsit { display: none; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt { flex-direction: row; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .kokoontuminen .kaskyt > div { flex: 1 1 auto; flex-wrap: nowrap; }
@@ -315,7 +315,15 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .ylennys { display: flex; align-items: center; gap: 12px; }
 .kulma.leveys-2 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(4, 1fr); }
 .kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(6, 1fr); }
-.hud:has(> .kulma.leveys-2) > .ryhmapalkki { left: calc(2 * var(--palsta) + 78px); right: 364px; width: fit-content; max-width: none; margin-inline: auto; transform: none; flex-wrap: wrap; }
+.kulma.leveys-3 > .rakennus .osto > .kuva { width: 30px; height: 31px; }
+.kulma.leveys-3 > .rakennus .ostot:has(> :nth-child(7)) .osto { min-height: 0; }
+.kulma.leveys-3 > .rakennus:has(.osto:nth-child(7)) :is(.vieritys > .selitys, .koulutus > h3:first-child) { display: none; }
+/* Ryhmät, siepatut kirjeet ja ilmoitus: kahden palstan paneelin ja lokin välissä, kolmen palstan paneelin yläpuolella */
+.hud:has(> .kulma.leveys-2) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * var(--palsta) + 78px); right: calc(var(--loki, 340px) + 26px); width: fit-content; max-width: 480px; margin-inline: auto; transform: none; flex-wrap: wrap; justify-content: center; }
+.hud:has(> .kulma.leveys-2) > .siepatut { max-width: 380px; }
+.hud:has(> .kulma.leveys-3) { --pohja: calc(var(--kulma-korkeus, 0px) + 10px); }
+.hud:has(> .kulma.leveys-3) > .ryhmapalkki { left: calc(var(--pk) + 40px); transform: none; }
+.hud:has(> .kulma.leveys-3) > .ilmoitus { left: auto; right: calc(var(--loki, 340px) + 26px); bottom: calc(12px + var(--pohja)); max-width: 320px; transform: none; }
 .pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
 .pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 13px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
 /* Viisi nappia, kun minikomentajia on */
@@ -583,7 +591,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .pingi-kentta input { width: 380px; max-width: calc(100vw - 40px); font-size: 17px; }
 @media (prefers-reduced-motion: reduce) { .pingi > i, .pingi-nelio { animation: none; } .pingi > i + i { display: none; } }
 #ui .ilmoitus button { background: none; border: 0; border-image: none; box-shadow: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.ilmoitus { position: absolute; left: 50%; bottom: calc(24px + var(--ryhmat, 0px) + var(--kirjeet, 0px)); transform: translateX(-50%); background: var(--muste); color: #fbf1d8; padding: 7px 14px; border-radius: 3px; max-width: 480px; }
+.ilmoitus { position: absolute; left: 50%; bottom: calc(24px + var(--pohja, 0px) + var(--ryhmat, 0px) + var(--kirjeet, 0px)); transform: translateX(-50%); background: var(--muste); color: #fbf1d8; padding: 7px 14px; border-radius: 3px; max-width: 480px; }
 /* Alareunassa päällekkäin: ryhmäpalkki, siepatut kirjeet ja ilmoitus.
    :has() katsoo vain tunnetun polun (> tai > * >): koko HUDin läpikäynti joka tyylilaskennassa vei ottelussa millisekunteja. */
 .hud:has(> .ryhmapalkki:not([hidden])) { --ryhmat: 60px; }
@@ -594,7 +602,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .ryhmapalkki {
   position: absolute;
   left: 50%;
-  bottom: 12px;
+  bottom: calc(12px + var(--pohja, 0px));
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -1113,6 +1121,7 @@ input::placeholder { color: #75603f; }
   .kulma { width: 420px; }
   .hud { --palsta: 392px; }
   .oikea { width: 400px; }
+  .hud { --loki: 400px; }
   .loki ol { height: 210px; font-size: 16px; }
   .lajirivi { grid-template-columns: minmax(156px, max-content) 1fr auto; }
   .hud { --pk: 228px; }
@@ -1235,7 +1244,9 @@ input::placeholder { color: #75603f; }
 
 /* Muokkaustila on paneelin ja pikavalintojen paikalla, ja tavoite väistyy kartan tieltä */
 .muokkaa .tavoite, .muokkaa .hallitut { display: none; } /* hallittujen luettelo ei toimi muokatessa, ja muokkauksen kyltti peittäisi sen */
-.muokataan > .paneeli:not(.muokkaus), .muokataan > .pikavalinnat { display: none; }
+.muokataan > .paneeli:not(.muokkaus), .muokataan > .pikavalinnat { display: none !important; }
+.muokkaa > :is(.ryhmapalkki, .siepatut) { display: none; }
+.muokkaa { --ryhmat: 0px !important; --kirjeet: 0px !important; }
 .paneeli.muokkaus { border: 2px solid #54308c; border-radius: 3px; }
 .tyokalut > button { flex: 1 1 auto; padding: 4px 5px; font-size: 14px; line-height: 1.1; }
 .muokkaus .ryhma > button { min-height: 34px; }
@@ -1249,6 +1260,9 @@ input::placeholder { color: #75603f; }
 /* Väärennetyn käskyn saajat, joita ei ole omalla kartalla */
 .saajat:empty { display: none; }
 .saajat { display: flex; flex-direction: column; gap: 4px; }
+.kulma:is(.leveys-2, .leveys-3) .saajat { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 26px; }
+.kulma.leveys-3 .saajat { grid-template-columns: repeat(3, 1fr); }
+.kulma .saajat > h3 { grid-column: 1 / -1; }
 .saajarivi { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .saajarivi > span { flex: 1 1 auto; }
 .saajarivi > b { min-width: 2.2em; text-align: center; }
@@ -1263,7 +1277,7 @@ input::placeholder { color: #75603f; }
 .hallitut .loppuu b { color: var(--punainen); }
 
 /* Vihollisen kyyhkyiltä poimitut kirjeet: nappi, josta kirje avautuu */
-.siepatut { position: absolute; left: 50%; bottom: calc(12px + var(--ryhmat, 0px)); transform: translateX(-50%); max-width: 380px; padding: 7px 10px 8px; z-index: 3; }
+.siepatut { position: absolute; left: 50%; bottom: calc(12px + var(--pohja, 0px) + var(--ryhmat, 0px)); transform: translateX(-50%); max-width: 380px; padding: 7px 10px 8px; z-index: 3; }
 .siepatut p { margin: 2px 0; }
 /* Kapealla ruudulla kirje täyttää paneelin ja lokin välin eikä mene niiden päälle */
 @media (max-width: 1170px) { .siepatut:has(> div:not([hidden])) { left: 392px; right: 360px; transform: none; max-width: none; } }
@@ -1280,7 +1294,11 @@ input::placeholder { color: #75603f; }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
 /* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin */
-.valheet ol { margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 430px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 470px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+.valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.valheet .selaus[hidden] { display: none; }
+.valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
+.valheet .selaus button[aria-disabled='true'] { opacity: .45; cursor: default; }
 .valheet ol li { margin: 0; padding: 4px 0; }
 .valheet ol li + li { border-top: 1px solid #3b2a1a33; }
 
@@ -1558,7 +1576,7 @@ button.bar.tulossa .bar-ind i, button.bar3.tulossa .bar-ind i { animation: bar-i
 
 /* ---- Tuotantorakennuksen Jono/Kiintiö ---- */
 .osto { position: relative; }
-.osto .tuotantolaskuri { position: absolute; top: 2px; right: 3px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muste); color: var(--pergamentti-vaalea); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
+.osto .tuotantolaskuri { grid-column: 1 / -1; position: absolute; top: 2px; right: 3px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--muste); color: var(--pergamentti-vaalea); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
 .osto .tuotantolaskuri:empty { display: none; }
 .osto:has(> .tuotantolaskuri:not(.kiintio):not(:empty)) > .nimi { padding-right: 19px; } /* pitkä nimi rivittyy eikä jää jonon määrän alle */
 .osto .tuotantolaskuri.kiintio { right: auto; left: 3px; background: var(--sininen); }

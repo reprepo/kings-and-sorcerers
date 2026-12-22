@@ -1,4 +1,5 @@
 // Sivut: pitkä ikkuna jaetaan välilehtiin, jottei mitään näkymää tarvitse vierittää.
+import { tr } from '../i18n';
 import { button, h, setAttr } from './dom';
 
 const ARROW_STEP: Partial<Record<string, -1 | 1>> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
@@ -55,5 +56,50 @@ export class Pages {
     this.now = i;
     this.buttons.forEach((b, k) => setAttr(b, 'aria-pressed', String(k === i)));
     this.pages.forEach((p, k) => p.classList.toggle('poissa', k !== i));
+  }
+}
+
+/**
+ * Numeroitu luettelo, joka kasvaa rajatta: sivulla on niin monta kohtaa kuin luettelon enimmäiskorkeuteen (style.css) mahtuu.
+ * Kutsu fit(), kun luettelo on näkyvissä, ja uudestaan, kun ikkunan koko vaihtuu.
+ */
+export class PagedList {
+  readonly el: HTMLElement;
+  private list: HTMLOListElement;
+  private at = h('span', { 'aria-live': 'polite' });
+  private back: HTMLButtonElement;
+  private next: HTMLButtonElement;
+  private nav: HTMLElement;
+  private starts: number[] = [0];
+  private now = 0;
+
+  constructor(label: string, private items: readonly HTMLLIElement[]) {
+    this.list = h('ol', { 'aria-label': label }, ...items);
+    this.back = button(tr('Previous', 'Edelliset'), () => this.show(this.now - 1));
+    this.next = button(tr('Next', 'Seuraavat'), () => this.show(this.now + 1));
+    this.nav = h('div', { class: 'selaus', role: 'group', 'aria-label': tr('Pages', 'Sivut'), hidden: true }, this.back, this.at, this.next);
+    this.el = h('div', { class: 'sivutettu' }, this.list, this.nav);
+  }
+  fit(): void {
+    const first = this.starts[this.now] ?? 0;
+    for (const li of this.items) li.hidden = false;
+    const room = parseFloat(getComputedStyle(this.list).maxHeight) || Infinity;
+    const starts = [0];
+    let top = this.items[0]?.offsetTop ?? 0;
+    this.items.forEach((li, i) => {
+      if (i && li.offsetTop + li.offsetHeight - top > room) { starts.push(i); top = li.offsetTop; }
+    });
+    this.starts = starts;
+    this.nav.hidden = starts.length < 2;
+    this.show(starts.filter((s) => s <= first).length - 1);
+  }
+  private show(page: number): void {
+    this.now = Math.max(0, Math.min(this.starts.length - 1, page));
+    const from = this.starts[this.now]!, to = this.starts[this.now + 1] ?? this.items.length;
+    this.items.forEach((li, i) => { li.hidden = i < from || i >= to; });
+    this.list.start = from + 1;
+    this.at.textContent = `${this.now + 1} / ${this.starts.length}`;
+    setAttr(this.back, 'aria-disabled', String(this.now === 0));
+    setAttr(this.next, 'aria-disabled', String(this.now === this.starts.length - 1));
   }
 }
