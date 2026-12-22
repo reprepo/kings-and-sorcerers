@@ -1,0 +1,84 @@
+# Kings and Sorcerers
+
+Selaimessa pelattava RTS-peli: TypeScript, Vite ja Pixi.js. Simulaatio on deterministinen, verkkopeli ja
+tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-viestit ovat suomeksi.
+
+## Komennot
+
+- `npm run dev` käynnistää kehityspalvelimen, `npm run host` verkkopelin palvelimen.
+- `npx vitest run tests/X.test.ts --maxWorkers=1` ajaa yhden testitiedoston.
+- `npx vitest run` ajaa koko sarjan (yli 2 000 testiä, vie paljon muistia).
+- `npx tsc --noEmit` on tyyppitarkistus. Se kattaa myös `tests`-kansion.
+
+## Rakenne
+
+- `src/sim` on pelin säännöt ja tila. Sama syöte tuottaa aina saman tuloksen: ei `Math.random`ia eikä kelloa.
+- `src/ai` on tekoäly. Se pelaa samalla `Game`-rajapinnalla kuin ihminen, näkee vain oman `GameView`nsä ja
+  saa tuoda `src/sim`-kansiosta vain `types.ts`:n, `data.ts`:n ja `game.ts`:n. Se ei saa käyttää tietoa,
+  jota se ei ole itse nähnyt.
+- `src/net` ja `src/server` ovat verkkopeli, `src/render` piirto, `src/ui` käyttöliittymä, `src/audio` äänet.
+- `tests/ai-match.ts`: `playAis(seed, sides, minuutit, { ffa, mapSize, mapKind, each })` pelaa tekoälyottelun.
+- `docs/VAIHE1.md`–`VAIHE6.md` ovat suunnitelmat ja mittaukset, `docs/VERKKOPALVELIMET.md` palvelimet ja julkaisu.
+
+## Tiimityö
+
+Tässä projektissa työskentelee usein monta Claude Code -istuntoa rinnakkain: lisäysistuntoja (`/lisays`),
+bugijahti (`/bugijahti`) ja katselmus (`/katselmus`). Yleiset säännöt: `~/.claude/tiimi/SAANNOT.md`.
+Tämä osio täsmentää ne tälle projektille.
+
+### Haarat ja työpuut
+
+- Päähaara: `main`. Pääkopio (hakemisto `Kings-and-Sorcerers`) pysyy puhtaana, siinä ei tehdä muutoksia.
+- Työpuu: `git worktree add ../Kings-and-Sorcerers-<nimi> -b feat/<nimi> origin/main`
+- Riippuvuudet työpuuhun: `ln -s ../Kings-and-Sorcerers/node_modules node_modules` (työpuun juuressa).
+- Työpuun luonti on jokaisen muutostyön ensimmäinen askel.
+
+### Testit
+
+- Yksi tiedosto: `npx vitest run tests/X.test.ts --maxWorkers=1`
+- Koko sarja: `npx vitest run`. Vain koordinoiva istunto, kerran ennen mergeä, eikä samaan aikaan muiden
+  ajojen kanssa.
+- Tyyppitarkistus: `npx tsc --noEmit`
+- `tests/speed.test.ts` mittaa aikaa ja epäonnistuu kuormitetulla koneella. Aja se yksin hiljaisena hetkenä
+  ennen kuin pidät sitä rikkinäisenä.
+- vitest piilottaa konsolitulosteen: kirjoita mittausten tulokset tiedostoon (`writeFileSync`).
+
+### Kuorma
+
+- Rinnakkaisia toteuttavia tai metsästäviä aliagentteja enintään 2. Viisi agenttia, jotka ajoivat koko
+  testisarjaa, kaatoi koko istunnon kahdesti.
+- Vapaata muistia pidetään vähintään 2 500 Mt (`free -m`). Jos se alittuu, vähennä agentteja.
+
+### Push
+
+- Kaikki roolit (lisäys, bugijahti ja katselmus) saavat tehdä merge-commitin ja pushata mainiin ilman
+  erillistä lupaa, kun koko testisarja ja tyyppitarkistus ovat vihreät.
+- Jos testi on punainen samalla tavalla myös koskemattomassa mainissa, yritä korjata se ensin.
+- Push mainiin julkaisee pelin GitHub Pagesiin (`.github/workflows/deploy.yml`).
+- Merge-commitin muoto: `Merge branch 'feat/<nimi>': <mitä muuttui>`.
+
+### Avoimet asiat
+
+- Lista: `docs/KORJAUSOHJEET.txt`. Se on commitoimaton ja on vain pääkopiossa.
+- Kun otat kohdan työn alle, merkitse siihen haarasi. Muokkaa vain omia kohtiasi.
+
+### Tarkoitukselliset valinnat
+
+Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
+
+- Vihollinen näkee kuljetusaluksen tarkan miehistömäärän (`src/sim/belief.ts`, `labourOf`).
+- Tekoälyä voi huijata väärennetyillä silloilla, armeijoilla ja käskyillä samoin kuin ihmistä.
+
+### Sudenkuopat
+
+- **Unit-literaali:** älä lisää kenttiä `addUnit`in `Unit`-literaaliin (`src/sim/world.ts`). Kun kenttiä on
+  128 tai enemmän, V8 muuttaa yksiköt hitaiksi hajautustauluiksi ja simulaation askel hidastuu
+  kaksinkertaiseksi. Uudet kentät asetetaan literaalin jälkeen tai tehdään valinnaisiksi.
+- **Tekoälytestien siemenet:** tekoälyn muutos voi siirtää yksittäisen siemenen tulosta. Mittaa usealla
+  siemenellä ennen ja jälkeen samalta pohjalta. Jos keskiarvo pysyy, vaihda testin siemen ja kirjaa syy
+  testin kommenttiin ja `docs/VAIHE6.md`:hen. Tarkista tulos lopuksi siemenillä, joita ei käytetty
+  kehityksessä. Älä tee sääntöä, joka auttaa vain yhtä siementä.
+- **Mainin liike:** mainiin tulee muutoksia muista istunnoista kesken työn. Yhdistä tuore `origin/main`
+  ennen lopullista mittausta ja ennen mergeä.
+- **Käyttöliittymä:** mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään 1366 × 650.
+  Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan.
