@@ -22,12 +22,13 @@
 import { BUILDINGS, FOOD_MAX, cargoSize, canBoard, isMain, isShip, TRANSPORT_SLOTS, type Cost } from '../sim/data';
 import { T, type BuildingKind, type OwnView, type QueueStep, type Vec } from '../sim/types';
 import { hold, release } from './air';
+import { digAhead } from './economy';
 import type { Threat } from './defence';
-import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, warships, type Fleet } from './fleet';
-import { MINUTE, SECOND, centreOf, gap, least, middle, pointOf, reaches, sum, tileAt } from './geo';
+import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, type Fleet } from './fleet';
+import { MINUTE, SECOND, centreOf, distanceTo, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace, explore, type Field } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
-import { SPEED, flies, foodOf, isSoldier, valueOf } from './stats';
+import { SEA_TOWER, SPEED, flies, foodOf, hitsSea, isSoldier, valueOf } from './stats';
 import { homeTroops, landed, waveCap, type SeaHooks, type War } from './war';
 
 // ---- Saaret ----
@@ -140,9 +141,25 @@ export function beaches(m: Mind, isle: number, count: number, cost: (p: Vec) => 
 
 /** Purkupaikat, joilta pääsee kävellen kohteeseen (saarella voi olla vuoria ja metsää välissä). */
 export function landings(m: Mind, isle: number, count: number, goal: Vec, cost: (p: Vec) => number, also: ((p: Vec) => boolean) | null = null): Vec[] {
-  const field = fieldFrom(m, 'maihin', goal);
-  return beaches(m, isle, count, cost, (p) => reaches(field, p) && (!also || also(p)));
+  const field = fieldFrom(m, 'maihin', goal), found = beaches(m, isle, count, cost, (p) => reaches(field, p) && (!also || also(p)));
+  if (found.length > 0) return found;
+  const near = approach(m, isle, goal);
+  return near ? beaches(m, isle, count, cost, (p) => reaches(near, p) && (!also || also(p))) : found;
 }
+/**
+ * Kohteeseen ei pääse kartan mukaan yhdeltäkään rannalta: vihollisen päärakennus on sen omien rakennusten, metsän ja kaivoksen
+ * välissä umpinaisessa taskussa. Silloin kelpaavat rannat, joilta pääsee kohteen lähelle: piiritys purkaa tien rakennus kerrallaan.
+ * Ennen maihinnousu jäi odottamaan ("noDrop") loppuottelun ajaksi täyden ruoan ja 20 000 kullan kanssa (saari3, saari4).
+ */
+function approach(m: Mind, isle: number, goal: Vec): Field | null {
+  const spots = beaches(m, isle, 6, (p) => gap(p, goal));
+  for (const p of spots) {
+    const field = fieldFrom(m, 'lahelle', p);
+    if (reachableNear(field, goal, APPROACH) >= 0) return field;
+  }
+  return null;
+}
+const APPROACH = 14;
 
 // ---- Tila ----
 
@@ -164,6 +181,7 @@ export interface Voyage {
   back: Vec;                  // minne laivat palaavat purun jälkeen
   at: number; due: number;    // vaiheen alku ja aikaraja
   idle: Map<number, number>;  // laiva → milloin se pysähtyi lasti kyydissä
+  touch: Map<number, number>; // laiva → milloin sen ensimmäinen matkustaja nähtiin rannalla
   tries: number;
 }
 export interface Naval {
@@ -270,18 +288,32 @@ function dockSide(land: Uint8Array, x: number, y: number, N: number): boolean {
 }
 
 /** Tarvitaanko uusi kuljetuslaiva (telakka kysyy). */
-export function shipProduct(m: Mind): boolean {
+export const shipProduct = (m: Mind): boolean => shipsWanted(m) > 0;
+/** Montako kuljetuslaivaa puuttuu tavoitteesta. */
+export function shipsWanted(m: Mind): number {
   const nav = fleets.get(m);
-  return nav !== undefined && unitCount(m, SHIP) < nav.shipGoal;
+  return nav ? Math.max(0, nav.shipGoal - unitCount(m, SHIP) + silentShips(m, nav)) : 0;
+}
+/**
+ * Kuljetuslaivat, joista ei ole kuulunut minuuttiin eikä niiden matkan aikarajaan asti: yleensä upotettu vihollisen rannalla. Tieto
+ * uppoamisesta tulee vasta viestinviejän mukana (isGone), ja siihen asti haamut täyttivät laivojen tavoitteen: uusia ei tehty, ja
+ * täyden ruoan maihinnousu lähti kahdella laivalla, vaikka kotona oli yli 80 sotilasta (docs/VAIHE6.md, Saariston maihinnousut 2).
+ */
+function silentShips(m: Mind, nav: Naval): number {
+  const due = new Map<number, number>();
+  for (const v of nav.voyages) for (const id of v.ships) due.set(id, v.tries === 0 ? v.due : 0);
+  return ships(m).filter((u) => !u.live && m.tick - u.seenAt > MINUTE && m.tick > (due.get(u.id) ?? 0)).length;
 }
 
 /**
- * Ruoka on täynnä ja kultaa kertyy (tavallinen ja vaikea): kotiin jäävä armeija ei enää kasva, joten maihinnousuun lähtee
+ * Ruoka on täynnä tai armeija on suuri, ja kultaa kertyy (tavallinen ja vaikea): laivat rajoittavat, joten maihinnousuun lähtee
  * laivojen tilan verran kotijoukkoja, ja laivoja saa olla kaksi tason rajaa enemmän. Ennen aalto oli sodan hyökkäyserän
  * kokoinen (waveCap), ja tavallinen–tavallinen-ottelut jäivät ratkaisematta täyden ruoan ja tuhansien kultien kanssa:
  * pienet maihinnousut hukkuivat kotijoukkojen alle rannalla (docs/VAIHE6.md, Saariston maihinnousut).
  */
-const glutted = (m: Mind): boolean => m.skill.landing !== 'bare' && m.v.resources.foodUsed >= FOOD_MAX - 12 && m.v.resources.gold > 1500;
+export const glutted = (m: Mind): boolean => m.skill.landing !== 'bare' && m.v.resources.gold > 1500
+  && (m.v.resources.foodUsed >= FOOD_MAX - 12 || sum(m.soldiers, (u) => foodOf(u.kind)) >= BIG_ARMY);
+const BIG_ARMY = 100; // ruokaa sotilaissa: enempää kuin tämä ei mahdu laivoihin kerralla
 
 /** Laivoja yksi valtausta varten, ja hyökkäyksiin niin monta, että aalto mahtuu kyytiin (enintään tason raja). */
 function shipGoal(m: Mind, nav: Naval): number {
@@ -289,8 +321,8 @@ function shipGoal(m: Mind, nav: Naval): number {
   const army = sum(m.soldiers, (u) => foodOf(u.kind));
   let goal = 1;
   if (army >= 14 || minute(m) >= nav.war.opening + 3) goal = Math.max(goal, Math.min(2, Math.ceil(army / 20)), Math.ceil(waveCap(m, nav.war) / 16));
-  // Lisälaivat vasta, kun sota-aluksia on kaksi: täyden ruoan kanssa kuljetukset veisivät muuten sota-alusten ruoan.
-  if (glutted(m) && warships(m).length >= 2) return m.skill.ships + 2;
+  // Lisälaivat heti: kahden sota-aluksen odotus piti rikkaan pelaajan neljässä laivassa ja 130 sotilasta kotona (saari3).
+  if (glutted(m)) return m.skill.ships + 2;
   return Math.min(m.skill.ships, goal);
 }
 
@@ -366,7 +398,7 @@ export function embark(
   const length = Math.max(...loaded.map((s, i) => gap(s, pickup[i]))), walk = Math.max(...used.map((u) => gap(u, pickup[0])));
   const v: Voyage = {
     kind, phase: 'board', ships: loaded.map((s) => s.id), riders: used.map((u) => u.id), seat, plan, fliers: fliers.map((u) => u.id), pickup, drop, failed: [],
-    isle: to.isle, goal: to.goal, site: to.site ?? null, back, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), tries: 0,
+    isle: to.isle, goal: to.goal, site: to.site ?? null, back, at: m.tick, due: m.tick + Math.round((Math.max(length / SAIL_SPEED, walk / 1.5) * 1.5 + 40) * SECOND), idle: new Map(), touch: new Map(), tries: 0,
   };
   hold(m, v.riders.concat(v.fliers));
   nav.voyages.push(v);
@@ -405,7 +437,7 @@ function stepBoard(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): v
     // Nousu katkesi (laiva oli vielä matkalla tai liian kaukana rannasta): uusi yritys.
     if ((m.tick - v.at) % (8 * SECOND) < m.skill.pace) {
       for (const sid of v.ships) {
-        const lost = v.riders.filter((id) => v.seat.get(id) === sid && !own.get(id)?.aboard).map((id) => own.get(id)!).filter((u) => u.live && u.state === 'idle' && !u.awaiting);
+        const lost = v.riders.filter((id) => v.seat.get(id) === sid && !own.get(id)?.aboard).map((id) => own.get(id)!).filter((u) => u.live && (u.state === 'idle' || u.state === 'blocked') && !u.awaiting);
         for (const u of lost) boardShip(m, [u], sid, v.plan.get(u.id) ?? '[]');
       }
     }
@@ -430,24 +462,66 @@ function stepBoard(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): v
 
 /** Lastatut laivat lähtevät kohteeseen ja palaavat purun jälkeen telakalle. Tyhjät laivat vapautuvat. */
 function sail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): void {
-  const loaded: number[] = [];
+  const loaded: number[] = [], lane = seaLane(m, v.drop[0]);
+  let longest = 0;
   v.ships.forEach((sid, i) => {
-    if (v.riders.some((id) => v.seat.get(id) === sid)) { loaded.push(sid); unload(m, sid, [v.drop[i] ?? v.drop[0]], v.back); }
+    if (!v.riders.some((id) => v.seat.get(id) === sid)) return;
+    const s = own.get(sid), route = s ? lane(s) : null;
+    loaded.push(sid);
+    longest = Math.max(longest, route?.length ?? 0);
+    unload(m, sid, [v.drop[i] ?? v.drop[0]], v.back, route?.points);
   });
   v.drop = loaded.map((sid) => v.drop[v.ships.indexOf(sid)] ?? v.drop[0]);
   v.pickup = loaded.map((sid) => v.pickup[v.ships.indexOf(sid)] ?? v.pickup[0]);
   v.ships = loaded;
   escortFor(m, nav, v);
   if (v.fliers.length > 0) order(m, v.fliers.map((id) => ({ id })), 'attack', [v.goal], { returnHome: false });
-  const far = Math.max(...v.ships.map((sid, i) => { const s = own.get(sid); return s ? gap(s, v.drop[i]) : 0; }));
-  v.phase = 'sail'; v.at = m.tick; v.due = m.tick + Math.round((far / SAIL_SPEED * 1.8 + 60) * SECOND); v.idle.clear();
+  const far = Math.max(longest, ...v.ships.map((sid, i) => { const s = own.get(sid); return s ? gap(s, v.drop[i]) : 0; }));
+  v.phase = 'sail'; v.at = m.tick; v.due = m.tick + Math.round((v.kind !== 'invade' ? far / SAIL_SPEED * 1.8 + 60 : longest > 0 ? far / SAIL_SPEED * 1.15 + 20 : far / SAIL_SPEED * 1.4 + 30) * SECOND); v.idle.clear();
+  // Aikaraja on tiukka: ennen se oli 2–4 minuuttia, ja upotettua maihinnousua odotettiin loppuun, ennen kuin seuraava lähti.
   if (v.kind === 'invade') nav.stats.invasions++;
 }
 
-/** Laiva purkaa kyydissä olevat rantaan ja jatkaa sitten after-pisteeseen. */
-function unload(m: Mind, ship: number, drop: Vec[], after: Vec | null): void {
+const OFF_SHORE = 8;  // näin läheltä vieraan saaren rantaa ei ajeta: jousimies ja torni yltävät laivaan noin 7 ruudun päästä
+/**
+ * Kuljetusten reitti avomerellä purkupaikalle: vieraiden saarten rannat ja äskettäin nähdyt laivoja ampuvat viholliset kierretään.
+ * Suorin reitti kulki saarten rantoja pitkin, ja kaksi jousimiestä välisaaren rannalla upotti saari4:ssä viisi peräkkäistä
+ * maihinnousua (docs/VAIHE6.md, Saariston maihinnousut 2). Palauttaa haun, joka antaa laivan välipisteet ja matkan ruutuina.
+ */
+export function seaLane(m: Mind, drop: Vec): (ship: Vec) => { points: Vec[]; length: number } {
+  const N = m.mapSize, is = m.isles!, own = ownIsles(m), sea = new Uint8Array(N * N), extra = new Uint8Array(N * N);
+  const depth = new Uint8Array(N * N).fill(255), queue: number[] = [];
+  for (let t = 0; t < sea.length; t++) {
+    const k = is.walk[t], wet = k === T.WATER || k === T.ICE;
+    sea[t] = wet ? T.GRASS : T.MOUNTAIN;
+    if (!wet && !own.has(is.id[t])) { depth[t] = 0; queue.push(t); }
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const t = queue[head]!, d = depth[t]!, x = t % N;
+    if (d >= OFF_SHORE) continue;
+    for (const n of [x > 0 ? t - 1 : -1, x < N - 1 ? t + 1 : -1, t - N, t + N]) if (n >= 0 && n < depth.length && depth[n] === 255) { depth[n] = d + 1; queue.push(n); }
+  }
+  for (let t = 0; t < sea.length; t++) if (depth[t]! <= OFF_SHORE) extra[t] = 15;
+  const danger = (p: Vec, r: number, by: number): void => {
+    for (let y = Math.max(0, Math.floor(p.y - r)); y <= Math.min(N - 1, p.y + r); y++) for (let x = Math.max(0, Math.floor(p.x - r)); x <= Math.min(N - 1, p.x + r); x++) {
+      if (gap({ x: x + 0.5, y: y + 0.5 }, p) <= r) extra[y * N + x] = Math.min(200, extra[y * N + x]! + by);
+    }
+  };
+  for (const f of m.foes.values()) if (hitsSea(f.kind) && m.tick - f.tick < 4 * MINUTE) danger(f, isShip(f.kind) ? 11 : 8.5, 25);
+  for (const b of m.foeBuildings.values()) if (SEA_TOWER[b.kind] !== undefined) danger(centreOf(b), SEA_TOWER[b.kind]! + 2, 40);
+  const field = explore(sea, drop, extra);
+  return (ship) => {
+    const tiles = trace(field, openNear(sea, ship)).reverse(), points: Vec[] = [];
+    for (let i = 9; i < tiles.length - 7; i += 9) points.push(pointOf(tiles[i]!, N));
+    return { points, length: tiles.length * 1.15 };
+  };
+}
+
+/** Laiva purkaa kyydissä olevat rantaan ja jatkaa sitten after-pisteeseen. via = välipisteet, joita pitkin se myös palaa. */
+function unload(m: Mind, ship: number, drop: Vec[], after: Vec | null, via: Vec[] = []): void {
   const steps: QueueStep[] = [{ kind: 'unload', points: [drop[drop.length - 1]] }];
-  if (after) steps.push({ kind: 'move', points: [after] });
+  if (after) steps.push({ kind: 'move', points: [...[...via].reverse(), after] });
+  if (via.length > 0) { m.game.command({ unitIds: [ship], kind: 'move', points: via, then: steps }); return; }
   m.game.command({ unitIds: [ship], kind: 'unload', points: [drop[drop.length - 1]], then: steps.slice(1) });
 }
 
@@ -465,6 +539,13 @@ function stepSail(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): vo
     // Laiva on pimeässä (vanha tieto), mutta sen matkustajat näkyvät maissa: purku on tehty.
     const seated = v.riders.filter((id) => v.seat.get(id) === sid).map((id) => own.get(id));
     if (!s.live && seated.length > 0 && seated.every((u) => u && u.live && !u.aboard)) return;
+    // Joku kyydistä on jo rannalla: muut nousevat perässä sekunneissa. Ennen yksikin pimeään jäänyt matkustaja piti
+    // koko joukon rannalla ilman johtoa aikarajaan asti (saari4: 36 sotilasta kaatui minuutin odotuksen aikana).
+    if (v.kind === 'invade' && seated.some((u) => u && u.live && !u.aboard)) {
+      const since = v.touch.get(sid) ?? m.tick;
+      v.touch.set(sid, since);
+      if (m.tick - since >= 5 * SECOND) return;
+    }
     // Myöhässä oleva laiva pimeässä on voinut upota: maihin päässeitä ei jätetä odottamaan sitä ilman käskyjä.
     if (v.kind === 'invade' && !s.live && m.tick > v.due && v.riders.some((id) => { const u = own.get(id); return !!u && u.live && !u.aboard; })) return;
     busy++;
@@ -594,18 +675,19 @@ function planSettle(m: Mind, nav: Naval): void {
   // Kultaa, jota voi vielä kaivaa (saaret, joilla on valmis päärakennus). Kun se on vähissä, uuteen päärakennukseen
   // säästetään aina: ilman kultaa peli on menetetty.
   const income = sum(list.filter((i) => i && i.readyMains > 0), (i) => sum(i.mines, (o) => o.gold));
-  if (income < 2500) nav.saving = true;
+  const low = Math.max(2500, digAhead(m));
+  if (income < low) nav.saving = true;
   // Kotisaaren kulta on lopussa: työläiset ensin saarelle, jolla kultaa jo kaivetaan.
   if (!homeGold && relocate(m, nav, home)) return;
   if (m.idleIsles.length > 0 && rehome(m, nav)) return;
-  if (settled >= nav.plan && income >= 2500) { nav.expand = false; nav.saving = false; return; }
+  if (settled >= nav.plan && income >= low) { nav.expand = false; nav.saving = false; return; }
   if (m.tick - m.alarm < 20 * SECOND || nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) return;
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
   // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 10,3 / 12,5 / 14,8 min, tavallinen 12 / 15 / 18, helppo 13,3.
-  if (settled > 0 && income >= 2500 && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.75 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
+  if (settled > 0 && income >= low && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.75 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
   const target = settleTarget(m, nav);
   nav.expand = target !== null && settled === 0;
-  if (!target) return;
+  if (!target) { nav.saving = false; return; } // ei tiedossa olevaa saarta: joukot saavat kullan
   const homeWorkers = m.workers.filter((u) => u.live && isleOf(m, u) === home && u.job !== 'build' && u.job !== 'repair');
   const want = m.skill.settlers;
   if (homeWorkers.length < want + (homeGold ? 3 : 0) || ownCount(m, 'shipyard') === 0) return;
@@ -682,10 +764,19 @@ function rehome(m: Mind, nav: Naval): boolean {
 
 // ---- Maihinnousu ja paluu ----
 
-/** Maihinnousun paikat: kohteen saaren ranta noin 12 ruudun päässä kohteesta, tornien kantaman ulkopuolella. */
-function landingBeaches(m: Mind, isle: number, goal: Vec, count: number, from: Vec): Vec[] {
-  const risk = (p: Vec): number => towersNear(m, p, 10).length * 30 + foePower(m, foesNear(m, p, 9, 2 * MINUTE)) / 15;
-  return landings(m, isle, count, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08);
+const GROUP = 14; // näin lähellä ensimmäistä laivaa muut purkavat
+/**
+ * Maihinnousun paikat: kohteen saaren ranta noin 12 ruudun päässä kohteesta, tornien kantaman ja vihollisen telakan ulkopuolella.
+ * Kaikki laivat purkavat samaan paikkaan. Ennen paikat hajaantuivat kehäksi kohteen ympärille jopa 30 ruudun päähän toisistaan,
+ * ja kymmenen sotilaan ryhmät kaatuivat yksitellen (docs/VAIHE6.md, Saariston maihinnousut 2).
+ */
+export function landingBeaches(m: Mind, isle: number, goal: Vec, count: number, from: Vec): Vec[] {
+  const yards = [...m.foeBuildings.values()].filter((b) => b.kind === 'shipyard').map(centreOf);
+  const risk = (p: Vec): number => towersNear(m, p, 10).length * 30 + foePower(m, foesNear(m, p, 9, 2 * MINUTE)) / 15 + (yards.some((c) => gap(c, p) < 12) ? 25 : 0);
+  const first = landings(m, isle, 1, goal, (p) => Math.abs(gap(p, goal) - 12) + risk(p) + gap(p, from) * 0.08)[0];
+  if (!first || count <= 1) return first ? [first] : [];
+  const field = fieldFrom(m, 'purku', first);
+  return landings(m, isle, count, goal, (p) => (gap(p, first) > GROUP ? Infinity : gap(p, first) + risk(p) * 0.3), (p) => distanceTo(field, p) < GROUP * 1.6);
 }
 
 /**
@@ -763,7 +854,9 @@ function crossing(m: Mind, nav: Naval, troops: OwnView[], goal: Vec, why: string
     endSweep(m, nav);
   }
   const riders = mini ? [mini, ...picked] : picked;
-  const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [goal] }]), fliers);
+  // Minikomentajan kanssa joukko kokoontuu ensin rantaan, ja sota (landed) johtaa sen kohteeseen yhdessä: suoraan kohteeseen
+  // käsketyt jonottivat vihollisen joukkojen eteen yksi kerrallaan.
+  const v = embark(m, nav, 'invade', riders, fleetUsed, { isle: to, goal, drop }, (u) => (u.kind === 'minicommander' ? [] : [{ kind: 'attack', points: [mini ? toward(drop[0], goal, 3) : goal] }]), fliers);
   if (!v) { why.push('noEmbark'); return 'wait'; }
   nav.waitSeen = -1e9; nav.seaSeen = -1e9; // seuraava aalto odottaa omat laivansa alusta
   return 'took';
@@ -825,6 +918,8 @@ function planRescue(m: Mind, nav: Naval): void {
     if (spare.length < SPARE_MIN || foesNear(m, at, 14, MINUTE).length > 0) groups.delete(isle);
     else groups.set(isle, spare);
   }
+  // Yksittäisiä ei haeta vihollisen saarelta: laiva (120 kultaa, 140 puuta) upotettiin rantaan lähes joka kerta.
+  for (const [isle, us] of groups) if (us.length < 3 && (survey(m)[isle]?.foe ?? 0) > 0) groups.delete(isle);
   const best = least([...groups.entries()], ([, us]) => -us.length);
   if (!best) return;
   // Yritys lasketaan vasta, kun laiva löytyi: muuten laivaa odottavat jäisivät saarelle lopullisesti.
@@ -961,9 +1056,21 @@ function recallShips(m: Mind, nav: Naval): void {
   const busy = busyIds(nav), home = centreOf(yard);
   const lost = ships(m).filter((u) => !u.live && !busy.has(u.id) && !(u.cargo?.length) && m.tick - u.seenAt > 40 * SECOND && gap(u, home) > 12
     && m.tick - (nav.recalled.get(u.id) ?? -1e9) > 2 * MINUTE);
-  if (lost.length === 0) return;
   for (const u of lost) nav.recalled.set(u.id, m.tick);
-  order(m, lost, 'move', [home]);
+  if (lost.length > 0) order(m, lost, 'move', [home]);
+  bringBack(m, nav, busy, home);
+}
+
+/**
+ * Lastattu laiva, jolla ei ole enää matkaa: matka peruttiin, kun laiva oli pimeässä eikä sen lastista tiedetty (stepBoard), tai
+ * purku jäi kesken. Tyhjiä laivoja etsivät (freeShips, recallShips) ohittivat sen, ja joukot jäivät kyytiin loppuottelun ajaksi
+ * (saari4: 25 sotilasta 9 minuuttia). Lasti puretaan kotirantaan.
+ */
+function bringBack(m: Mind, nav: Naval, busy: ReadonlySet<number>, home: Vec): void {
+  const laden = ships(m).filter((u) => !busy.has(u.id) && u.cargo?.length && !u.awaiting && (u.live ? u.state !== 'moving' : m.tick - u.seenAt > 40 * SECOND) && m.tick - (nav.recalled.get(u.id) ?? -1e9) > MINUTE);
+  if (laden.length === 0) return;
+  const drop = landings(m, homeIsle(m), laden.length, home, (p) => gap(p, home));
+  laden.forEach((u, i) => { const at = drop[i] ?? drop[0]; if (at) { nav.recalled.set(u.id, m.tick); unload(m, u.id, [at], home); } });
 }
 
 /** Vaurioituneet laivat korjataan telakalla: ne ovat koneita eivätkä parane itsestään. */
