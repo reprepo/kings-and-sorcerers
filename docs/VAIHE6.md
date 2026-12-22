@@ -721,3 +721,43 @@ feat/avoimet-haaran karttakorjaus (`chart.ts`, `scouts.ts`, `forge.ts`) muutti k
 Mainissa 29a318e ratkesi 5/7, korjauksen kanssa 7/7: h4-f0 ja h4-f5 ratkeavat nyt (h4-f5:tä ei seurattu). Hinta on hitaampi loppu kolmessa ottelussa: h4-f2 +1,9, h4-f3 +8,0 ja h4-f4 +7,7 minuuttia. Todennäköisesti raunioilta alkava haravointi löytää niissä viimeisen vihollisen myöhemmin kuin aloituspaikka-arvaukset, mutta sitä ei ole seurattu. Keskiarvo viidestä molemmissa ratkenneesta 39,2 → 42,7 min. Seuraavaksi voisi kokeilla, että raunioiden ympäristön jälkeen käydään ensin läpi karsimattomat ja saavutettavat aloituspaikka-arvaukset ja vasta sitten haravoidaan.
 
 `tests/ai-ffa-end.test.ts` ajaa nyt myös h4-f0:n ja vaatii voittajan 60 minuutissa.
+
+## Classic: otteluiden pituus kultasäästön jälkeen (22.12.2026)
+
+Edellisessä mittauksessa (`kulta0..7`) keskiarvo pysyi, mutta `kulta2` piteni 31,7 → 48 ja `kulta4` 28,8 → 50,3 minuuttiin. Epäilty syy oli
+`economy.ts`:n `dwindling` (uuteen kaivokseen säästetään, kun kotikaivokset ehtyvät). Mitattiin 20 siementä main 0befd10:n päällä: vaikea – vaikea,
+Classic, 60 min, parittomissa Noble aloittaa. Vertailuversiossa `dwindling` palauttaa aina false.
+
+| Siemen | Aloittaja | Nyt | `dwindling` = false |
+|---|---|---|---|
+| kulta0 | Brute | Brute 31,0 | Brute 31,1 |
+| kulta1 | Noble | Noble 26,4 | Noble 37,3 |
+| kulta2 | Brute | Brute 36,6 | Noble 27,3 |
+| kulta3 | Noble | Brute 31,3 | Brute 31,3 |
+| kulta4 | Brute | Brute 31,7 | Brute 31,4 |
+| kulta5 | Noble | Noble 17,4 | Noble 17,4 |
+| kulta6 | Brute | Brute 39,8 | Brute 34,6 |
+| kulta7 | Noble | Brute 31,7 | Brute 31,7 |
+| kulta8 | Brute | Brute 32,9 | Brute 30,6 |
+| kulta9 | Noble | Brute 33,4 | Brute 30,3 |
+| kulta10 | Brute | Brute 16,1 | Brute 16,1 |
+| kulta11 | Noble | Noble 13,9 | Noble 13,9 |
+| kulta12 | Brute | Noble 30,2 | Noble 30,2 |
+| kulta13 | Noble | Brute 34,7 | Noble 29,8 |
+| kulta14 | Brute | Noble 21,2 | Noble 21,2 |
+| kulta15 | Noble | Noble 16,7 | Noble 16,7 |
+| kulta16 | Brute | Noble 22,9 | Noble 27,7 |
+| kulta17 | Noble | Noble 37,5 | Brute 36,7 |
+| kulta18 | Brute | Noble 18,0 | Noble 18,0 |
+| kulta19 | Noble | Noble 20,0 | Noble 17,8 |
+
+| | Nyt | `dwindling` = false |
+|---|---|---|
+| Ratkesi | 20/20 | 20/20 |
+| Keskiarvo / mediaani (min) | 27,2 / 30,6 | 26,6 / 30,0 |
+| Yli 45 min | 0 | 0 |
+| Noblen voitot | 10 | 11 |
+| Voittajan kulta lopussa (ka) | 394 | 280 |
+
+Päätössääntö oli: jos säästön kanssa yli 45 minuutin otteluita on vähintään 4 enemmän, syy etsitään. Kumpikaan versio ei tuottanut yhtään yli
+45 minuutin ottelua, ja `kulta2` ja `kulta4` ratkesivat nyt 36,6 ja 31,7 minuutissa. Kohta suljetaan vaihteluna, eikä koodia muutettu.
