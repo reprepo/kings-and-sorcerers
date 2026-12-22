@@ -66,7 +66,7 @@ export function nextCarrier(own: readonly OwnView[], units: readonly OwnView[], 
 }
 /** Pelkkä tilannekysely: sen vie aina viestinviejä, koska kyyhky ei tuo tietoja takaisin. */
 export const isStatusQuery = (s: CommandSpec): boolean => s.kind === 'none' && !s.then?.length
-  && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks].every((v) => v === undefined);
+  && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks, s.unqueue].every((v) => v === undefined);
 /** Omat joukot ilman hallittuja. */
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 

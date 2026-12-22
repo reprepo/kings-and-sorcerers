@@ -436,6 +436,22 @@ export function beginBuild(w: World, u: Unit, site: Site, tiles: Vec[] | undefin
   return first && { ...first, since: 0, tiles: tiles ?? null, dodged: false };
 }
 
+/** Onko paikan rakennus jo valmis tai toinen oma rakennus sen tiellä: jonossa ollut käsky raukeaa hiljaa. */
+export const siteGone = (w: World, owner: PlayerId, s: Site): boolean => {
+  const { size } = BUILDINGS[s.kind];
+  return w.buildings.some((b) => b.owner === owner && (b.kind === s.kind && b.x === s.x && b.y === s.y ? b.done
+    : s.x < b.x + b.size && b.x < s.x + size && s.y < b.y + b.size && b.y < s.y + size));
+};
+
+/** Poistaa rakentajan työstä paikan, jota ei ole vielä aloitettu. Jos se oli juuri vuorossa, siirrytään seuraavaan. */
+export function skipSite(w: World, u: Unit, q: { x: number; y: number }): void {
+  const s = u.build!;
+  if (s.tiles) s.tiles = s.tiles.filter((t) => t.x !== q.x || t.y !== q.y);
+  if (s.x !== q.x || s.y !== q.y) return;
+  u.active = null;
+  moveOn(w, u);
+}
+
 /** Rakentajan paikka työmaan vieressä. Tulevan muurin kohdalle ei jäädä seisomaan. */
 export function buildSpot(w: World, u: Unit): Vec | null {
   return ringSpot(w, u, siteRect(u.build!), spotCost(w, u, u.build!));
