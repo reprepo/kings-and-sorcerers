@@ -64,4 +64,21 @@ describe('velhon oppilas scoutin veneessä, kun kotimatka keskeytyy', () => {
       expect(wet, seed).toBe(0);
     }
   });
+
+  it('reitti ei oikaise rannan yhden vesiruudun loven läpi: vene ja ratsu vaihtuvat kotimatkalla vain kerran', () => {
+    // ranta3 (pelaaja 1): suorin reitti kulki maihinnousun jälkeen yhden vesiruudun yli, ja scout kävi 10 askelta veneessä.
+    const s = createScenario({ seed: 'ranta3', mapKind: 'archipelago', mapSize: MAP_SIZES.large, startSeason: 'summer', players: [seat(0, 'brute'), seat(1, 'noble')] }), w = s.world;
+    for (const p of w.players.slice(0, 2)) finishBuilding(w, addBuilding(w, p.id, 'main', Math.floor(p.base.x) - 1, Math.floor(p.base.y) - 1));
+    const flips = [0, 0], last: (boolean | null)[] = [null, null];
+    for (let t = 0; t < 110 * TPS; t++) {
+      stepScenario(s);
+      s.envoys.slice(0, 2).forEach((e, k) => {
+        const u = e.unit;
+        if (!u || u.dead || !u.safe) return;
+        if (last[k] !== null && last[k] !== u.rowing) flips[k]++;
+        last[k] = u.rowing;
+      });
+    }
+    expect(flips).toEqual([1, 1]);
+  });
 });
