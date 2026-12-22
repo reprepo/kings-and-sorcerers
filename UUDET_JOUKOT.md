@@ -122,7 +122,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 |---|---|---|
 | Hinta | Ilmainen, 1 ruoka | 180 kultaa, 60 puuta, 2 ruokaa |
 | Loitsut | Vain hallinta | Hallinta, näkymättömyys, parannus, tulipallo |
-| Kenet voi hallita | Viestinviejä, kyyhky ja tiedustelija | Myös taistelujoukot |
+| Kenet voi hallita | Viestinviejä, kyyhky ja tiedustelija (myös tiedustelukone ja -laiva) | Myös taistelujoukot |
 | Manaa enintään | 50 | 100 |
 | Manaa alussa | 40 | 50 |
 | Mana palautuu | 0,5 sekunnissa, sanctumin lähellä 2,5 | Sama |

@@ -33,13 +33,13 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 
 | Loitsu | Mana | Kantama | Kesto |
 |---|---|---|---|
-| Mind control, scout tai lähetti | 25 | 6 | 60 s |
+| Mind control, viestintuoja (scout, tiedustelukone, tiedustelulaiva, lähetti, viestikyyhky) | 25 | 6 | 60 s |
 | Mind control, muu joukko | 75 | 6 | 25 s |
 | Näkymättömyys, heikko | 15 | 6 | 40 s |
 | Näkymättömyys, vahva | 50 | 6 | 20 s |
 
-- Mind control ei tehoa kuninkaaseen, minikomentajaan, valejoukkoon eikä lentävään. Maan alla olevaan ei voi loitsia. *(oletus)*
-- **Heikko näkymättömyys:** vihollisen scoutit ja vakoojat eivät näe joukkoa eivätkä piirrä sitä.
+- Mind control ei tehoa kuninkaaseen, minikomentajaan, valejoukkoon eikä lentävään. Lentävistä poikkeuksia ovat viestikyyhky ja tiedustelukone. Maan alla olevaan ei voi loitsia. *(oletus)*
+- **Heikko näkymättömyys:** vihollisen scoutit (myös tiedustelukone ja -laiva) ja vakoojat eivät näe joukkoa eivätkä piirrä sitä.
 - **Vahva näkymättömyys:** kukaan vihollinen ei näe joukkoa eikä ota sitä kohteeksi. Lyönti tai oma loitsu paljastaa sen heti, paitsi että sorcererin mind control ei poista näkymättömyyttä. *(oletus)* Räjähdys osuu myös näkymättömään.
 - Omat näkymättömät näkyvät omistajalle läpikuultavina.
 - Loitsiminen näkyy valon välähdyksenä (`HitView.kind === 'magic'`) kaikille, joiden näkökentässä loitsija ja kohde ovat. Muuta merkkiä siitä ei tule.
