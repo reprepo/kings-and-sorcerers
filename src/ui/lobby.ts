@@ -13,6 +13,7 @@ import { inkPlainButtons } from './ink';
 import { KING_NAMES_KEY } from './hotkeys';
 import { FactionPicker, kingNamesLabel, TogglePicker } from './menus';
 import { FACTION_NAMES } from './names';
+import { Pages } from './pages';
 import { restoringPercent, canBegin, climateOf, codeProblem, endText, explainError, inviteLink, isLargeMapRequired, isMapSizeAllowed, LEVEL_NAMES, MAP_SIZE_NAMES, mapKindOf, mapSizeNote, mapSizeProblem, MODE_NAMES, SEAT_STATE, seatGroups, SPECTATOR_MODE_NAMES, spectatorOf, TEAM_SPAWN_NAMES, tidyCode, waitingFor, type SeatRow } from './online';
 import { NAME_MAX, ONLINE_PLAYERS, cloudflareRecommended, withMapKind, withOnlinePlayers, type Settings } from './settings';
 
@@ -162,7 +163,7 @@ class EntryCard {
       h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
       h('div', { class: 'nimirivi' }, h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
       h('h2', {}, tr('Choose your faction', 'Valitse puolesi')), this.faction.el,
-      h('div', { class: 'palstat puolikkaat' },
+      h('div', { class: 'palstat' },
         h('div', { class: 'pino' },
           h('h2', {}, tr('Create room', 'Luo huone')),
           h('p', {}, tr('You get a code to share with friends. You choose the speed and map.', 'Saat koodin, jonka voit antaa kaverille. Sinä valitset nopeuden ja kartan.')),
@@ -257,20 +258,26 @@ class RoomCard {
       if (this.mine?.host) lobby.begin(); else lobby.setReady(!this.mine?.ready);
     }, { cls: 'paanappi' });
     this.chat = new ChatBox((t) => lobby.say(t), false);
+    const pages = new Pages(tr('Room', 'Huone'), 'huonesivut', { beside: true });
+    pages.fill([
+      { name: tr('Players', 'Pelaajat'), el: h('div', { class: 'pino' }, this.modes, this.seats, this.serverNote) },
+      { name: tr('Match settings', 'Ottelun asetukset'), el: h('div', { class: 'huone-asetukset' },
+        h('div', { class: 'pino' }, this.mapKind,
+          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
+          this.teamSpawn,
+          this.spectator),
+        h('div', { class: 'pino' },
+          this.climate,
+          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el,
+          h('div', { class: 'koodikentta' }, h('label', { for: 'huoneseed' }, tr('Map seed', 'Karttakoodi')), this.seed, this.seedText))) },
+    ]);
     this.el = h('div', { class: 'pergamentti revittu kortti verkko huone' },
       h('div', { class: 'huonepaa' },
         h('div', {}, h('span', { class: 'otsake' }, tr('Room code', 'Huoneen koodi')), h('div', { class: 'koodirivi' }, this.code, copyButton(() => lobby.state.room?.code ?? '', tr('Copy code', 'Kopioi koodi')))),
         this.address),
       this.last,
-      h('div', { class: 'palstat puolikkaat' },
-        h('div', { class: 'pino' }, h('h2', {}, tr('Players', 'Pelaajat')), this.modes, this.seats, this.serverNote),
-        h('div', { class: 'pino' }, h('h2', {}, tr('Match settings', 'Ottelun asetukset')), this.mapKind,
-          h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')), this.mapSize, this.mapSizeNote,
-          this.teamSpawn,
-          this.spectator,
-          this.climate,
-          h('span', { class: 'otsake' }, tr('Speed', 'Nopeus')), this.speed.el,
-          h('div', { class: 'koodikentta' }, h('label', { for: 'huoneseed' }, tr('Map seed', 'Karttakoodi')), this.seed, this.seedText))),
+      pages.tabs,
+      pages.body,
       this.chat.el,
       this.error,
       h('div', { class: 'alarivi' }, button(tr('Leave room', 'Poistu huoneesta'), () => lobby.leave()), this.wait, this.ready));
@@ -292,11 +299,13 @@ class RoomCard {
     show(this.modes, r.modes.length > 1);
     this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), undefined, !host)]);
     const groups = seatGroups(r);
-    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => [
-      ...(g.title ? [h('h3', {}, g.title)] : []),
-      ...g.rows.map((row) => this.row(row)),
-      ...(g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : []),
-    ]));
+    this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => {
+      const add = g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : [];
+      return [
+        ...(g.title ? [h('div', { class: 'puolen-otsikko' }, h('h3', {}, g.title), ...add)] : add),
+        ...g.rows.map((row) => this.row(row)),
+      ];
+    }));
     // Huone ei voi vaihtaa palvelinta kesken, koska koodi kertoo sen. Luoja saa tiedon, jos Cloudflare ei vastannut tai paikkoja tuli yli neljä.
     const wanted = host && !isRelayCode(r.code) ? this.wanted() : null;
     const crowded = wanted !== null && r.mode !== 'ffa' && cloudflareRecommended(r.seats.filter((x) => x.kind !== 'closed').length);
