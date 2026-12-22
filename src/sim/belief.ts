@@ -16,7 +16,7 @@ import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, star
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
 import { dutyOf, ferryDrop, giveUpFerry, planFerry, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
-import { ROW_WATER_COST, SAIL_ICE_COST, findPath, slotsAround, type Way } from './path';
+import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
@@ -488,9 +488,13 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
 const FERRY_SLACK = 30 * TPS; // lautan odotuksen vara matka-arvion päälle
 
 /** Kuinka kauan matkustajat odottavat lauttaa: kaukaisen lautan käskyn vienti lähimmän kuninkaan tai komentajan luota ja lautan
- *  matka noutorantaan, molemmat väljästi. Sen jälkeen ne jatkavat käskyään ilman lauttaa (ferry.ts, ferryLate). */
+ *  matka noutorantaan, molemmat väljästi. Sen jälkeen ne jatkavat käskyään ilman lauttaa (ferry.ts, ferryLate).
+ *  Laivan matka haetaan pelaajan kartalta laivan reitinhaulla (kierto saarten ympäri), kerran käskyä kohden. */
 function ferryPatience(w: World, b: Belief, carrier: Ghost, pickup: Vec): number {
-  const sail = Math.ceil((dist(carrier, pickup) * 2 * LATE_FACTOR) / STATS[carrier.kind].speed) + FERRY_SLACK;
+  const map = planningMap(b), way = wayOf(carrier);
+  // Avoimella suoralla ei tarvita hakua. Haku: muutama millisekunti pahimmillaankin suurella kartalla; tulos on vähintään suora matka.
+  const length = lineClear(map, carrier, pickup, way) ? dist(carrier, pickup) : knownDistance(map, carrier, pickup, way);
+  const sail = Math.ceil((length * 2 * LATE_FACTOR) / STATS[carrier.kind].speed) + FERRY_SLACK;
   if (carrier.live) return sail;
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).sort((p, q) => dist(p, carrier) - dist(q, carrier) || p.id - q.id);
   return sail + tripLimit(b, chiefs[0] ?? carrier, [{ x: carrier.x, y: carrier.y, route: [] }]);

@@ -383,6 +383,27 @@ describe('autolautta', () => {
     expect(ship.queue).toEqual([]);
   }, 120_000);
 
+  it('lautan pitkä kierto saaren ympäri: matkustajat odottavat, kunnes lautta ehtii perille (määräaika reitinhaulla)', () => {
+    // Saarten A ja B välissä on pitkä kapea saari, joka ulottuu kartan yläreunasta y = 75 asti: suora matka lyhyt, purjehdus pitkä.
+    const a = arena('true', (t) => {
+      isles(t);
+      for (let y = 0; y <= 75; y++) for (let x = 33; x <= 35; x++) t[idx(x, y)] = T.GRASS;
+    }, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+    const k = a.me.king; k.x = 29.5; k.y = 18.5; k.post = { x: k.x, y: k.y };
+    const ship = a.put(0, 'transportShip', 37.5, 18.5), us = squad(a, 2);
+    a.run(2);
+    expect(a.own(ship)?.live).toBe(true);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(ship.queue[0]?.riders?.ids).toEqual(us.map((u) => u.id));
+    const pickup = ship.current!.dest, by = us[0].current!.ferryBy!;
+    expect(gap(ship, pickup)).toBeLessThan(10);
+    const arrived = a.until(() => ship.ferry !== null, 200 * TPS);
+    expect(arrived).toBeGreaterThan(50 * TPS); // kierto kestää kauemmin kuin suoran matkan määräaika (noin 40 s)
+    expect(a.w.tick).toBeLessThan(by);
+    expect(said(a, 'ferryLate')).toBe(false);
+    a.until(() => us.every((u) => u.aboard === ship.id), 60 * TPS);
+  }, 120_000);
+
   it('vain yksi viestinviejä, kun sekä lautta että joukot ovat kaukana: lautta ei lähde turhaan, ja joukot jatkavat ilman sitä', () => {
     const a = setup();
     a.put(0, 'messenger', 25.5, 16.5);
