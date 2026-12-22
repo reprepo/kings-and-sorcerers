@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type AutoCast, type AutoKind, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
-  type DevRules, type MapKind, type SeaSide, type UnitKind, type UnitState, type ResearchKind, type UpgradeKind, type Vec, type Whirlpool, sideColors,
+  type DevRules, type FerryDuty, type MapKind, type SeaSide, type UnitKind, type UnitState, type ResearchKind, type UpgradeKind, type Vec, type Whirlpool, sideColors,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -38,6 +38,7 @@ export interface Step {
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
+  ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
   riders?: { seq: number; ids: number[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
@@ -45,6 +46,10 @@ export interface Step {
 
 /** Autolautan odotus noutorannassa: seq = lautan käsky, until = lähtee viimeistään, aboard = kyydissä viimeksi, left = lähti. */
 export interface FerryState { seq: number; until: number; aboard: number; left: boolean }
+/** Autolautan sukkulointi keräämään viedyille työläisille (ferry.ts). dock = lautan paikka keruusaaren rannassa, board = rannan
+ *  kohta, jossa työläiset luovuttavat kuormansa, home = purkupaikka kotisaarella (matkalla sinne), leg = mitä lautta tekee nyt,
+ *  lastAt = viimeisin luovutus tai saapuminen laituriin, handed = luovutuksia edellisen lähdön jälkeen. */
+export interface Shuttle { workers: number[]; dock: Vec; board: Vec; home: Vec | null; leg: 'toDock' | 'dock' | 'home'; lastAt: number; handed: number }
 
 /** Käsky sellaisena kuin se lähtee kuninkaalta. */
 export interface Order {
@@ -171,6 +176,7 @@ export interface Report {
   trap: boolean; trapAll: boolean; fakeTree: boolean;
   aboard: number; cargo: number[];
   job: Job | null; carrying: Gather['kind'] | null;
+  duty?: FerryDuty;         // autolautan tehtävä (ferry.ts)
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
   tick: number;
@@ -346,6 +352,8 @@ export interface Unit {
   promotion: Promotion | null; // oppilaan ylennys on käynnissä sanctumin (aboard) sisällä
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
+  shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
+  loads: { gold: number; wood: number } | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
@@ -366,7 +374,7 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
     | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
-    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled';
+    | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää
   unit?: UnitKind;    // betrayed: kohteena oleva joukko, caught: automaattihallinnan saalis
@@ -560,7 +568,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
     siege: 0, shoreTarget: 0, repairOwed: new Map(), shieldWall: false, parryAt: 0, gather: null, build: null, carrying: null, worked: 0, spot: null, misses: 0, restUntil: 0, fleeUntil: 0,
     burrowed: false, wantBurrow: false, autoDig: false, turnUntil: 0, mound: null, exposedUntil: 0, trap: false, trapAll: false, fakeTree: 0, mined: null, minesGone: new Set(), landed: false, wantLand: false, diveAt: 0, roost: 0,
     mana: CASTERS[kind]?.start ?? 0, castAt: -1e9, castWait: 0, cloakUntil: 0, looks: kind === 'decoy' ? 'swordsman' : null, unmasked: false, letGo: null,
-    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [], ferry: null,
+    safe: false, sparedBy: null, sketch: null, blind: [], raised: null, learned: [], courier: null, dispatches: [], meetChiefId: 0, aboard: 0, promotion: null, cargo: [], ferry: null, shuttle: null, loads: null,
     oars: rowsOn(w.mapKind, kind), rowing: false, dived: false, iceSlow: 0, iceStuck: 0, iceDodge: 0, icePlow: -1,
   };
   w.units.push(u);

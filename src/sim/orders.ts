@@ -301,6 +301,10 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   }
   if (order.seq < u.orderSeq) return;
   if (u.dispatches.length > 0 && u === given) cancelAllDispatches(w, u);
+  // Pelaaja ottaa autolautan ohjat: sukkulointi päättyy (ruumaan jääneet kuormat puretaan myöhemmin varastosaaren rantaan),
+  // ja uusi käsky päättää myös noutorannassa odottamisen. Kyydissä olevat jäävät kyytiin.
+  u.shuttle = null;
+  if (!order.append) u.ferry = null;
 
   if (!order.append) {
     u.orderSeq = order.seq;

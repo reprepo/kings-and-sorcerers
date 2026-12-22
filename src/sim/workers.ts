@@ -7,6 +7,8 @@ import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestBuilding, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
+import { handLoad, islandDrop, shuttleBoard, shuttleDocked, shuttleOf } from './ferry';
+import { boardReach, shoreSpot } from './transport';
 import { T, TPS, idx, inMap, type PlayerId, type Team, type UnitKind, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
@@ -195,10 +197,37 @@ function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull
 }
 
 function deliver(w: World, u: Unit): void {
+  // Saarella ilman varastoa kuorma menee autolautan sukkulalle (ferry.ts), jos sellainen palvelee työläistä.
+  const shuttle = w.mapKind === 'archipelago' && !islandDrop(w, u.owner, u, u.carrying!) ? shuttleOf(w, u) : null;
+  if (shuttle) { toShuttle(w, u, shuttle); return; }
   const drop = nearestDrop(w, u.owner, u, u.carrying!);
   if (!drop) { halt(u); u.spot = null; return; } // odottaa, kunnes päärakennus valmistuu
   if (!walkTo(w, u, drop, false)) return;
   w.players[u.owner][u.carrying!] += LOAD;
+  delivered(w, u);
+}
+
+/** Työläinen vie kuorman sukkulalle: kävelee rantaan laiturissa olevan lautan luo ja luovuttaa kuorman, tai odottaa rannassa
+ *  lautan paluuta. */
+function toShuttle(w: World, u: Unit, c: Unit): void {
+  const docked = shuttleDocked(c);
+  if (docked && dist(u, c) <= boardReach(c)) {
+    handLoad(w, c, u.carrying!, LOAD);
+    halt(u);
+    delivered(w, u);
+    return;
+  }
+  const want = (docked && c.kind === 'transportShip' ? shoreSpot(w, u, c) : null) ?? (docked ? vec(c) : shuttleBoard(c));
+  if (u.goal && dist(u.goal, want) > 1) halt(u);
+  if (!u.goal) {
+    if (dist(u, want) <= 1 || (w.tick + u.id) % 6 !== 0) return; // odottaa rannassa
+    plan(w, u, want);
+  }
+  if (follow(w, u)) { halt(u); u.post = vec(u); }
+}
+
+/** Kuorma on perillä. Kultakaivoksen tilanne tarkistetaan: tyhjästä tai täydestä kaivoksesta lähdetään. */
+function delivered(w: World, u: Unit): void {
   u.carrying = null;
   u.worked = 0; u.spot = null;
   if (u.gather?.kind === 'gold') {

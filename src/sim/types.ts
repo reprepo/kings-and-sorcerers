@@ -134,6 +134,8 @@ export interface RallyPoint {
   targetId?: number;
 }
 export type Job = 'gold' | 'wood' | 'build' | 'repair' | 'dismantle';
+/** Autolautan tehtävä: riders = odottaa kyytiläisiä noutorannassa, shuttle = sukkuloi keräävien työläisten kuormia (ferry.ts). */
+export type FerryDuty = 'riders' | 'shuttle';
 /** cloak = näkymättömyys (kaikilta), heal = parannus elävälle yksikölle, fireball = tulipallo pisteeseen.
  *  Säävelho: iceBridge, fog, mud ja headwind pisteeseen, lightning yhteen kohteeseen. Manaaja: kaikki kolme kaatuneeseen, joka on lähinnä pistettä. */
 export type SpellKind = 'mindControl' | 'cloak' | 'heal' | 'fireball'
@@ -238,6 +240,7 @@ export interface OwnView {
   state: UnitState; stance: Stance; hold: boolean; returnHome: boolean; repeat: boolean;
   pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
+  duty?: FerryDuty;                // autolautan tehtävä, puuttuu muilta
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
   area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
