@@ -1,6 +1,6 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, labourOf, loftsOf, unitOf, type Belief } from './belief';
+import { buildingView, gearSeen, labourOf, loftsOf, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
@@ -111,6 +111,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (o.rally) bv.rally = { ...o.rally, at: { x: o.rally.at.x, y: o.rally.at.y } };
     if (o.dock) bv.dock = o.dock;
     if (o.wet) bv.wet = o.wet;
+    if (o.gear) bv.gear = o.gear;
     if (o.aim) bv.aim = { x: o.aim.x, y: o.aim.y };
     if (o.dismantle !== undefined) bv.dismantle = o.dismantle;
     const birds = lofts.get(o.id);
@@ -301,7 +302,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
   const buildings: BuildingView[] = [];
   const enemyBuildings: EnemyBuildingView[] = [];
   for (const o of w.buildings) {
-    const bv = buildingView(o);
+    const bv = { ...buildingView(o), ...gearSeen(w, o) };
     if (o.team === me.team) {
       buildings.push(bv);
       if (isMain(o.kind) && o.progress >= 1) {
@@ -310,7 +311,7 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
       }
     } else {
       enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
+        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
       });
     }
   }
@@ -395,7 +396,7 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
     const owner = w.players[o.owner];
     enemyBuildings.push({
       id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
+      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
     });
   }
   const enemies: EnemyView[] = [];

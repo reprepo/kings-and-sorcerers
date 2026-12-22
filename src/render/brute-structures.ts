@@ -3,7 +3,7 @@
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, rand, type Ctx, type Pt } from './pen';
 import { teamColor } from './tint';
-import { bar, earth, skull, stake, teamTone, tone, tusk, type Stage, type Style } from './structures';
+import { bar, earth, partPen, skull, stake, teamTone, tone, tusk, type Stage, type Style } from './structures';
 
 export const LOG = '#8b5c34', LOG_DARK = '#664022', LOG_END = '#d8b278';
 export const B_STONE = '#9e9282', B_DARK = '#766b5e', B_STONE_ENEMY = '#8c7e70', B_DARK_ENEMY = '#64584d';
@@ -488,15 +488,16 @@ export function drawBruteFarm(c: Ctx, st: Style, stage: Stage): void {
       p.shape([[186, 206], [222, 201], [225, 214], [189, 219]], tone(look, LOG_DARK), 2.6, INK, 0.08);
       p.line([[190, 206], [220, 202]], 4.2, ink ? PAPER : '#f0be4a');
       // Pieni villisika aitauksessa!
-      const boar = (bx: number, by: number, s: number): void => {
+      const boar = (x: number, y: number, s: number, lag: number): void => {
+        const p = partPen(c, 301 + lag * 10), t = ((st.pose ?? 0) + lag) * Math.PI * 2, bx = x + (st.pose === undefined ? 0 : 5 * Math.sin(t)), by = y - (st.pose === undefined ? 0 : 1.3 * Math.abs(Math.sin(t * 2)));
         p.oval(bx, by, 15 * s, 10.5 * s, tone(look, '#5c4028'), 2.8);
         p.oval(bx + 13 * s, by + 2 * s, 5.2 * s, 5.8 * s, tone(look, '#c6936c'), 2.2); // kärsä
         p.oval(bx + 7 * s, by - 3 * s, 1.6 * s, 1.9 * s, INK);
         p.shape([[bx + 9 * s, by + 5 * s], [bx + 16 * s, by], [bx + 14 * s, by + 6 * s]], tone(look, BONE), 1.6, INK, 0);
         p.line([[bx - 8 * s, by - 8 * s], [bx + 4 * s, by - 10 * s]], 3.2, INK);
       };
-      boar(152, 213, 1.1);
-      boar(182, 194, 0.82);
+      boar(152, 213, 1.1, 0);
+      boar(182, 194, 0.82, 0.4);
     }, 0.12);
   };
 

@@ -1,12 +1,12 @@
 // Testisivun näkymät vaiheen 2 osalle 2: yksikköruudukko, muurit, piiritys, vihollisen tukikohta ja kuormitus.
-import { BUILDINGS } from '../src/sim/data';
+import { BUILDINGS, GEAR_RESEARCH, gearOf, NO_UPGRADES } from '../src/sim/data';
 import { FALLEN_KINDS } from '../src/render/art';
 import { fleetScene } from './render-fleet';
 import { navyScene } from './render-navy';
 import { MAP_SIZE, MARK_FADE_TICKS, T, type BuildingKind, type BuildingView, type ClimateView, type EnemyView, type GameView, type HitView, type Mark, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZE;
-export const NEW_SCENES = ['units', 'recruits', 'fallen', 'burrow', 'walls', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
+export const NEW_SCENES = ['units', 'recruits', 'fallen', 'burrow', 'walls', 'life', 'siege', 'base', 'crowd', 'air', 'sea', 'fleet', 'navy'];
 export interface Kit {
   view: GameView; truth: Uint8Array; boss: OwnView; q: URLSearchParams; nextId: () => number;
   own: (kind: UnitKind, x: number, y: number, o?: Partial<OwnView>) => OwnView;
@@ -107,6 +107,17 @@ export function newScene(scene: string, k: Kit): Extra {
     dig(76, 82, 69.2); own('mole', 82, 69.2, { burrowed: true, state: 'moving' });
     dig(67, 73.5, 81); own('mole', 73.5, 81, { burrowed: true, state: 'moving' });
     dig(76, 79, 84); own('mole', 79.2, 84, { burrowed: true, state: 'moving', hp: 60 });
+    return { after: null, hits: null };
+  }
+  if (scene === 'life') { // jokainen rakennus kaikkine kehityksineen: omat, ja &foe viholliset (&gear=0 ilman kehityksiä, &busy koulutus käynnissä)
+    grass(40, 50, 100, 96); known(40, 50, 100, 96); view.buildings.length = 0;
+    const kinds: BuildingKind[] = ['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'airComplex', 'shipyard', 'futuristicTech', 'blacksmith', 'lumberMill', 'farm', 'manaFountain', 'knowledgeTower', 'archerTower', 'cannonTower', 'rocketTower', 'scoutTower', 'gate', 'wall'];
+    const tier = k.q.has('gear') ? Number(k.q.get('gear')) : 3, all = { ...NO_UPGRADES, weapons: tier, armor: tier, siege: tier, bows: tier, arrows: tier };
+    kinds.forEach((kind, i) => {
+      const x = 50 + (i % 7) * 5, y = 56 + Math.floor(i / 7) * 6, gear = tier ? gearOf(kind, all, GEAR_RESEARCH) : 0;
+      if (k.q.has('foe')) { enemy(kind, x, y, true, false); view.enemyBuildings.at(-1)!.gear = gear; } else { const b = build(kind, x, y); b.gear = gear; if (k.q.has('busy')) b.queue.push({ kind: 'worker', progress: 0.4 }); }
+    });
+    place(boss, 48, 62); own('cavalry', 49, 63); own('archer', 65, 78);
     return { after: null, hits: null };
   }
   if (scene === 'walls') { // oma valossa, vihollinen valossa, vihollinen kartalla, oma musteella
