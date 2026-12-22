@@ -79,6 +79,8 @@ export const UNIT_NAMES_EN: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['flagship', 'flagships'],
   fireShip: ['fire ship', 'fire ships'],
   submarine: ['submarine', 'submarines'],
+  scoutPlane: ['scout plane', 'scout planes'],
+  scoutShip: ['scout ship', 'scout ships'],
   shieldBearer: ['shield bearer', 'shield bearers'],
   centaur: ['centaur', 'centaurs'],
   powderCart: ['powder cart', 'powder carts'],
@@ -120,6 +122,8 @@ export const UNIT_NAMES_FI: Record<UnitKind, [one: string, many: string]> = {
   flagship: ['lippulaiva', 'lippulaivaa'],
   fireShip: ['tulilaiva', 'tulilaivaa'],
   submarine: ['sukellusvene', 'sukellusvenettä'],
+  scoutPlane: ['tiedustelukone', 'tiedustelukonetta'],
+  scoutShip: ['tiedustelulaiva', 'tiedustelulaivaa'],
   shieldBearer: ['kilpimies', 'kilpimiestä'],
   centaur: ['kentauri', 'kentauria'],
   powderCart: ['ruutikärry', 'ruutikärryä'],
@@ -974,6 +978,8 @@ export type LieMsg =
 
 const GENITIVE_FI: Partial<Record<UnitKind, [string, string]>> = {
   scout: ['tiedustelijan', 'tiedustelijasi'],
+  scoutPlane: ['tiedustelukoneen', 'tiedustelukoneesi'],
+  scoutShip: ['tiedustelulaivan', 'tiedustelulaivasi'],
   spy: ['vakoojan', 'vakoojasi'],
   messenger: ['viestinviejän', 'viestinviejäsi'],
   pigeon: ['viestikyyhkyn', 'viestikyyhkysi'],
