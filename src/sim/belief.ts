@@ -6,7 +6,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
+import { cargoSize, TRANSPORT_SLOTS, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -15,7 +15,7 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { planFerry, type FerryPlan, type Trip as FerryTrip } from './ferry';
+import { ferryDrop, giveUpFerry, planFerry, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
@@ -387,11 +387,13 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   // Toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts). Muut saavat käskyn sellaisenaan.
   const plan = given.ferry && !given.append && !rest ? ferryPlan(w, b, steps[0], group) : null;
   if (plan) { // valittu kuljetus voi itse olla lautta: silloin se saa lautan käskyn
-    const riding = new Set(plan.trips.flatMap((t) => [t.carrier.id, ...t.riders.map((g) => g.id)]));
+    const riding = new Set([...plan.trips.flatMap((t) => [t.carrier.id, ...t.riders.map((g) => g.id)]), ...plan.redirects.map((r) => r.carrier.id)]);
     group = group.filter((g) => !riding.has(g.id));
     if (plan.stranded.length > 0) say(w, b, { k: 'noFreeCarrier' }, 'bad', plan.stranded[0], plan.stranded[0].id);
   }
   if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
+  // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan.
+  if (plan) for (const { carrier, drop } of plan.redirects) deliver(w, b, makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b)), [carrier], !!given.pigeon);
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat saavat käskyn sellaisenaan.
   if (plan) for (const t of plan.trips) if (!sendFerry(w, b, given, steps, t)) {
     const riders = t.riders.map((r) => b.ghosts.get(r.id)!);
@@ -431,14 +433,34 @@ function freeCarrier(w: World, b: Belief, g: Ghost): boolean {
   return !!u && !u.dead && u.cargo.length === 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0;
 }
 
+/** Lautta, joka palvelee jo vain käskyn saajia: kaikki sen matkustajat ovat ryhmässä. left = se on jo lähtenyt noutorannasta. */
+function ownFerry(w: World, g: Ghost, ids: ReadonlySet<number>): { load: number; left: boolean } | null {
+  if (!g.live || !isCarrier(g.kind) || g.thrall) return null;
+  const u = w.byId.get(g.id), leg = u && !u.dead ? [u.current, ...u.queue].find((s) => s?.riders) : undefined;
+  if (!u || !leg || u.cargo.some((id) => !ids.has(id))) return null;
+  if (leg.riders!.ids.some((id) => { const p = w.byId.get(id); return !!p && !p.dead && !ids.has(id) && (p.aboard === u.id || p.current?.ferry === leg.seq); })) return null; // joku muukin odottaa sitä
+  return { load: u.cargo.reduce((s, id) => s + cargoSize(w.byId.get(id)!.kind), 0), left: u.ferry?.seq === leg.seq && u.ferry.left };
+}
+
 /** Lautat käskylle, jonka ensimmäinen vaihe on first. null = käsky ei vie ketään toiselle saarelle. */
-function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[]): FerryPlan | null {
+function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[]): (FerryPlan & { redirects: { carrier: Ghost; drop: Vec }[] }) | null {
   if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
-  const carriers = [...b.ghosts.values()].filter((g) => freeCarrier(w, b, g));
-  return planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0), carriers);
+  const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
+  for (const g of b.ghosts.values()) {
+    const own = ownFerry(w, g, ids);
+    if (own && own.load > 0) loaded.push(g);
+    if (own && !own.left) carriers.push({ id: g.id, kind: g.kind, x: g.x, y: g.y, load: own.load, own: true });
+    else if (!own && freeCarrier(w, b, g)) carriers.push(g);
+  }
+  const plan = planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0), carriers);
+  const redirects = loaded.filter((g) => !plan?.trips.some((t) => t.carrier.id === g.id)).flatMap((carrier) => {
+    const drop = ferryDrop(map, target, carrier);
+    return drop ? [{ carrier, drop }] : [];
+  });
+  return plan || redirects.length > 0 ? { trips: plan?.trips ?? [], stranded: plan?.stranded ?? [], redirects } : null;
 }
 
 /** Lautan ja sen matkustajien käskyt. Matkustajat nousevat lautan kyytiin ja tekevät maihin päästyään alkuperäiset vaiheet. */
@@ -1697,6 +1719,7 @@ function noticeLate(w: World, b: Belief): void {
   if (late.length === 0) return;
   b.expected = b.expected.filter((e) => w.tick < e.dueAt);
   for (const e of late) {
+    for (const id of e.unitIds) if (TRANSPORT_SLOTS[w.byId.get(id)?.kind ?? 'worker']) giveUpFerry(w, id);
     // Muuten kaukana kaatuneen armeijan ruoka jäisi varatuksi, jos lähetitkin kaatuvat samaan paikkaan.
     // Viestikyyhky on voitu ampua alas, joten sen katoaminen ei kerro joukoista mitään.
     if (!e.pigeon) for (const id of e.unitIds) { const g = b.ghosts.get(id); if (g && !g.live && g.seenAt <= e.sentAt) g.lost = true; }

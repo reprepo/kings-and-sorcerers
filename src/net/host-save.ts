@@ -1,7 +1,7 @@
 // Huoneen luojan ottelun tallennus selaimeen, jotta vahingossa suljettu sivu voi palata samaan otteluun (server/journal.ts).
 // Tallennus on IndexedDB:ssä, koska luojan palvelin pyörii Web Workerissa, jossa localStoragea ei ole. Syötteet kirjoitetaan
 // sekunnin välein paloina, ja jokaisen palan kanssa samassa tapahtumassa askel, johon asti kirjaus on ehjä.
-import type { Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
+import type { ClockState, Journal, JournalEntry, JournalState, MatchRecord, SavedMatch } from '../server/journal';
 import { HOST_RETURN_MS } from './protocol';
 import type { OnlineServer } from './servers';
 
@@ -19,6 +19,7 @@ export interface SaveMeta {
   savedAt: number;           // Date.now() viimeisessä tallennuksessa
   tick: number;              // askel, johon asti kirjaus on ehjä
   check: string;             // ottelun tilan tunniste tuolla askeleella
+  clock?: ClockState;        // tauot ja odotusajat
   seq: number;               // seuraavan kirjauspalan numero
   count: number;             // kirjattuja syötteitä
   server: OnlineServer;
@@ -68,7 +69,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
     const st = state(), entries = pending, rec = record;
     pending = [];
     const chunk = entries.length > 0 ? { seq: seq++, entries } : null;
-    const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
+    const meta: SaveMeta = { id, build: BUILD, savedAt: Date.now(), tick: st.tick, check: st.check, ...(st.clock ? { clock: st.clock } : {}), seq, count, server: net.server, key: net.key(), token: tokenOf(rec), record: rec };
     queue(() => db.write(meta, chunk));
   };
   const tick = (): void => { if (timer) clearInterval(timer); timer = setInterval(flush, flushMs); };
@@ -105,7 +106,7 @@ export function createSaveJournal(db: SaveDb, id: string, net: { server: OnlineS
       record = got.meta.record; seq = got.meta.seq; count = got.meta.count; state = null;
       ok = true; // tallennus on ehjä, vaikka ottelu vasta palautuu: sivun sulkeutuessa luoja voi palata yhä
       queue(() => db.write({ ...got.meta, savedAt: Date.now() }, null)); // paluuaika alkaa alusta
-      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, meta: got.meta };
+      return { record: got.meta.record, entries: got.entries, tick: got.meta.tick, check: got.meta.check, ...(got.meta.clock ? { clock: got.meta.clock } : {}), meta: got.meta };
     },
   };
 }

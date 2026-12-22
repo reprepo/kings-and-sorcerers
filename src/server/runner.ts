@@ -3,7 +3,7 @@ import { pack, ViewEncoder } from '../net/codec';
 import { MarkBudget, SERVER_MARKS } from '../net/marks';
 import { FRAME, type EndReason, type GameMessage, type MarkMessage, type MatchEnd, type MatchStatus, type ServerMessage, type TeamMark } from '../net/protocol';
 import { DEFAULT_SPECTATOR, MAX_MAP_SIZE, TPS, type Faction, type Game, type GameView, type PlayerId, type RevealView, type SpectatorMode, type SpectatorSettings, type Team } from '../sim/types';
-import { isMessageEntry, type JournalEntry } from './journal';
+import { isMessageEntry, type ClockState, type JournalEntry } from './journal';
 
 /** MatchHandle ja luovutus. Jos simissä ei ole luovutusta, palvelin ratkaisee tuloksen itse, mutta totuutta ei silloin saa näyttää. */
 export interface MatchLike {
@@ -33,9 +33,9 @@ const REPLAY_STATUS_MS = 250;   // edistyminen kerrotaan pelaajille näin usein
 
 export interface RunnerSeat { team: Team; human: boolean; name?: string; faction?: Faction; color?: number; think?: () => void }
 /** Ottelun uudelleenrakennus kirjauksesta (journal.ts). done(ok) kutsutaan, kun ottelu on kiinni kirjatussa askeleessa. */
-export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; done?: (ok: boolean) => void; sliceMs?: number }
-/** log = jokainen simulaatioon vaikuttava syöte kirjattavaksi. restore = ottelu toistetaan ensin kirjauksesta. */
-export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; restore?: RunnerRestore }
+export interface RunnerRestore { entries: readonly JournalEntry[]; tick: number; clock?: ClockState; done?: (ok: boolean) => void; sliceMs?: number }
+/** clockChanged = tauko alkoi tai päättyi, joten kellon tila kannattaa tallentaa heti. log = jokainen simulaatioon vaikuttava syöte kirjattavaksi. restore = ottelu toistetaan ensin kirjauksesta. */
+export interface RunnerMeta { ffa?: boolean; spectator?: SpectatorSettings; log?: (e: JournalEntry) => void; clockChanged?: () => void; restore?: RunnerRestore }
 export interface RunnerPort {
   send(seat: number, data: string | Uint8Array): void;
   /** Lähettämättä olevat tavut. */
@@ -70,6 +70,7 @@ export class Runner {
   private readonly ffa: boolean;
   private readonly spectatorAllowed: SpectatorSettings;
   private readonly log: ((e: JournalEntry) => void) | null;
+  private readonly clockChanged: (() => void) | null;
   /** null = ottelu kulkee. Muuten ottelua toistetaan kirjauksesta, ja luku on edistyminen 0..1. */
   private restoring: number | null = null;
   private replaying = false;        // toistoa ajetaan juuri nyt (ei muiden viestien välissä)
@@ -82,10 +83,12 @@ export class Runner {
     // Katsojan tilat kuuluvat vain FFA:han. Joukkuepelissä pudonnut näkee sen, mitä elossa oleva liittolainen näkee.
     this.spectatorAllowed = !this.ffa ? { omniscient: false, own: true, follow: false } : meta.spectator ? { ...meta.spectator } : { ...DEFAULT_SPECTATOR };
     this.log = meta.log ?? null;
+    this.clockChanged = meta.clockChanged ?? null;
+    const clock = meta.restore?.clock;
     this.stepMs = 1000 / (TPS * speed);
     this.next = performance.now() + this.stepMs;
     this.seats = seats.map((s, i) => ({
-      ...s, id: i as PlayerId, game: match.seat(i as PlayerId), queue: [], encoder: null, lostAt: 0, deadline: 0, graceLeft: timing.graceTotalMs, pausesLeft: timing.pauses, gone: false,
+      ...s, id: i as PlayerId, game: match.seat(i as PlayerId), queue: [], encoder: null, lostAt: 0, deadline: 0, graceLeft: clock?.graceLeft[i] ?? timing.graceTotalMs, pausesLeft: clock?.pausesLeft[i] ?? timing.pauses, gone: false,
       excused: false, eliminated: false, eliminatedReason: 'king', eliminatedBy: null, spectateMode: null, spectateTarget: undefined,
       marks: { teamPing: new MarkBudget(SERVER_MARKS.teamPing), teamDraw: new MarkBudget(SERVER_MARKS.teamDraw) },
     }));
@@ -276,6 +279,7 @@ export class Runner {
     s.pausesLeft--;
     this.pausedBy = { seat, since: performance.now() };
     this.sendStatus();
+    this.clockChanged?.();
   }
   resume(seat: number): void {
     const p = this.pausedBy;
@@ -283,6 +287,7 @@ export class Runner {
     if (p.seat !== seat && !this.seats[p.seat].gone && performance.now() - p.since < this.timing.resumeLockMs) return;
     this.pausedBy = null;
     this.restart();
+    this.clockChanged?.();
   }
   disconnect(seat: number): void {
     const s = this.seats[seat];
@@ -372,6 +377,8 @@ export class Runner {
         this.replaying = false;
       }
       if (i < entries.length) console.warn(`Kirjauksesta jäi ${entries.length - i} syötettä käyttämättä.`);
+      const by = r.clock?.pausedBy ?? null;
+      if (by !== null && this.seats[by]) this.pausedBy = { seat: by, since: performance.now() }; // tauolla ollut ottelu palaa tauolle
       r.done?.(true); // ennen kuin toiston aikana tulleet luovutukset muuttavat ottelua
       this.goLive();
     };
@@ -390,6 +397,15 @@ export class Runner {
     this.later = [];
     for (const act of later) act();
     if (!this.done) this.restart();
+  }
+  /** Tauot ja odotusajat tallennettavaksi. Parhaillaan poissa olevan aika on kulunut tähän hetkeen asti. */
+  clock(): ClockState {
+    const now = performance.now();
+    return {
+      pausesLeft: this.seats.map((s) => s.pausesLeft),
+      graceLeft: this.seats.map((s) => (s.human && !s.gone && !s.encoder && !s.excused && this.restoring === null ? Math.max(0, s.graceLeft - (now - s.lostAt)) : s.graceLeft)),
+      pausedBy: this.pausedBy?.seat ?? null,
+    };
   }
   /** Tarkistussumma ottelun tilasta: kirjattu ja toistettu ottelu antavat saman. '' = simulaatio ei kerro sitä. */
   fingerprint(): string { return this.match.checksum?.() ?? ''; }
