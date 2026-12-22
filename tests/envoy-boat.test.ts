@@ -1,6 +1,7 @@
 // Saariston alku: velhon oppilas istuu scoutin veneessä. Oppilas ei saa jäädä kyytiin, vaikka scoutin kotimatka keskeytyy.
 import { describe, expect, it } from 'vitest';
 import { addBuilding, finishBuilding } from '../src/sim/buildings';
+import { createLocalMatch } from '../src/sim/game';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { sameIsland } from '../src/sim/regions';
 import { createScenario } from '../src/sim/scenario';
@@ -44,5 +45,40 @@ describe('velhon oppilas scoutin veneessä, kun kotimatka keskeytyy', () => {
       stepScenario(s);
     }
     expect(pupil.aboard).toBe(0);
+  });
+
+  it('maihin noussut scout ratsastaa rannan mutkat maata pitkin eikä palaa veneeseen', () => {
+    // Siemenet ja paikat, joissa kotimatkan suora linja kulkee rannan vesiruutujen yli.
+    for (const [seed, x, y] of [['vene1', 40, 64], ['vene4', 127, 49]] as const) {
+      const { match, dev } = createLocalMatch({ seed, mapKind: 'archipelago', mapSize: MAP_SIZES.large, startSeason: 'summer', players: [seat(0, 'noble'), seat(1, 'brute')] });
+      expect(dev.spawnBuilding(0, 'main', { x, y })).toBe('ok');
+      let landed = 0, wet = 0;
+      for (let i = 0; i < 20 * TPS; i++) {
+        match.step();
+        const own = dev.truth(match.seat(0).view(), 0).own, scout = own.find((u) => u.kind === 'scout'), pupil = own.find((u) => u.kind === 'apprentice');
+        if (!scout || !pupil || pupil.aboard) continue;
+        landed++;
+        if (scout.rowing) wet++;
+      }
+      expect(landed, seed).toBeGreaterThan(0);
+      expect(wet, seed).toBe(0);
+    }
+  });
+
+  it('reitti ei oikaise rannan yhden vesiruudun loven läpi: vene ja ratsu vaihtuvat kotimatkalla vain kerran', () => {
+    // ranta3 (pelaaja 1): suorin reitti kulki maihinnousun jälkeen yhden vesiruudun yli, ja scout kävi 10 askelta veneessä.
+    const s = createScenario({ seed: 'ranta3', mapKind: 'archipelago', mapSize: MAP_SIZES.large, startSeason: 'summer', players: [seat(0, 'brute'), seat(1, 'noble')] }), w = s.world;
+    for (const p of w.players.slice(0, 2)) finishBuilding(w, addBuilding(w, p.id, 'main', Math.floor(p.base.x) - 1, Math.floor(p.base.y) - 1));
+    const flips = [0, 0], last: (boolean | null)[] = [null, null];
+    for (let t = 0; t < 110 * TPS; t++) {
+      stepScenario(s);
+      s.envoys.slice(0, 2).forEach((e, k) => {
+        const u = e.unit;
+        if (!u || u.dead || !u.safe) return;
+        if (last[k] !== null && last[k] !== u.rowing) flips[k]++;
+        last[k] = u.rowing;
+      });
+    }
+    expect(flips).toEqual([1, 1]);
   });
 });
