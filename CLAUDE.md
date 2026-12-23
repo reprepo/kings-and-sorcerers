@@ -8,7 +8,7 @@ tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-vies
 - `npm run dev` käynnistää kehityspalvelimen, `npm run host` verkkopelin palvelimen.
 - `npx vitest run tests/X.test.ts --maxWorkers=1` ajaa yhden testitiedoston.
 - `npx vitest run` ajaa koko sarjan (yli 2 000 testiä, vie paljon muistia).
-- `npx tsc --noEmit` on tyyppitarkistus. Se kattaa myös `tests`-kansion.
+- `npx tsc --noEmit` on tyyppitarkistus. Se kattaa myös `tests`-kansion, mutta ei `dev`-kansiota.
 
 ## Rakenne
 
