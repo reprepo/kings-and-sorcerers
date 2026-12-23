@@ -429,6 +429,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 > .rakennus:has(.osto:nth-child(7)) :is(.vieritys > .selitys, .koulutus > h3:first-child) { display: none; }
 /* Ryhmät, siepatut kirjeet ja ilmoitus: kahden palstan tai rakentajan paneelin ja lokin välissä, kolmen palstan paneelin yläpuolella */
 .hud:has(> .kulma:is(.leveys-2, .rakentaja)) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * var(--palsta) + 78px); right: calc(var(--loki, 340px) + 26px); width: fit-content; max-width: 480px; margin-inline: auto; transform: none; flex-wrap: wrap; justify-content: center; }
+.hud:has(> .kulma.leveys-2.kapeat) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * min(344px, 25vw - 55px) + 78px); }
 .hud:has(> .kulma.rakentaja) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: 466px; }
 .hud:has(> .kulma.rakentaja) > .ryhmapalkki { max-width: none; }
 .hud:has(> .kulma:is(.leveys-2, .rakentaja)) > .siepatut { max-width: 380px; }
