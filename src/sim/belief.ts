@@ -2173,9 +2173,16 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
   let lost = 0;
   let lostAt: Vec | undefined;
   for (const id of c.lost) {
-    const g = b.ghosts.get(id);
+    const g = b.ghosts.get(id), waited = b.pending.filter((p) => p.unitIds.includes(id)).map((p) => p.order.seq);
     dropPending(b, id, (o) => o.seq === seq);
-    if (!g || g.live || g.seenAt > c.sentAt) continue;
+    if (!g || g.live) continue;
+    if (g.seenAt > c.sentAt) {
+      // Joukosta on kuultu muualta tämän lähdön jälkeen, joten se ei ole kadonnut. Käsky jäi silti viemättä: pelaaja saa tietää siitä,
+      // ellei hän ole jo lähettänyt uudempaa, eikä joukon enää uskota noudattavan sitä.
+      g.route = g.route.filter((leg) => leg.seq !== seq);
+      if (waited.length > 0 && Math.max(...waited) === seq) { lost++; lostAt ??= g; }
+      continue;
+    }
     if (!g.missing) g.missingAt = w.tick;
     g.missing = true; g.lost = true; g.returnDueAt = 0;
     g.trip = null; g.queue = []; // koko reitti on katsottu, eikä joukkoa ollut siellä
