@@ -1100,15 +1100,16 @@ export class EndScreen {
           ? list!.el
           : h('p', {}, tr('No one forged anything.', 'Kukaan ei väärentänyt mitään.')),
         h('p', { class: 'selitys' }, lies.some((l) => l.onMap)
-          ? tr('This is the true map with every forgery. Click a row to see only that one, and click it again to see them all.', 'Näet oikean kartan ja kaikki väärennökset. Rivin klikkaus näyttää vain sen, uusi klikkaus taas kaikki.')
+          ? tr('Click a row to see only that forgery. Click it again to see them all.', 'Rivin klikkaus näyttää vain sen väärennöksen, uusi klikkaus taas kaikki.')
           : tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
       );
       this.lies.hidden = false;
       this.truth.hidden = true;
       this.el.classList.add('sivussa');
       if (list) {
-        list.fit();
-        const watch = new ResizeObserver(() => { if (list.el.isConnected) list.fit(); else watch.disconnect(); });
+        const fill = (): void => list.fill(this.el.firstElementChild as HTMLElement, innerHeight - 24); // kortin ylä- ja alapuolelle jää 12 pikseliä
+        fill();
+        const watch = new ResizeObserver(() => { if (list.el.isConnected) fill(); else watch.disconnect(); });
         watch.observe(document.documentElement);
       }
       pick(null);
