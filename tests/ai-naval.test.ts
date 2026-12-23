@@ -294,7 +294,9 @@ describe('Saaristo oikeissa otteluissa', () => {
     // Bugijahdin yhdistämisen jälkeen (22.12.) saari7 jää ratkaisematta, mutta saari0..11 ratkesi 5/12. saari11 (Noble aloittaa)
     // ratkeaa 27. minuutilla. Saariston maihinnousut 2 (22.12.): saari0..11 ratkesi 12/12 (ennen 4/12), mutta saari11 vasta
     // 43. minuutilla. saari7 (Noble aloittaa) ratkeaa nyt 29. minuutilla: Noble voittaa.
-    const r = playAis(EVEN.seed, [{ faction: 'noble', level: 'normal' }, { faction: 'brute', level: 'normal' }], 35, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
+    // Kun Saaristoon tuli noin 1,5-kertaisesti saaria (23.12.), saari7 ratkeaa vasta 48,2 minuutissa (Brute voittaa). Tavallisen tason
+    // ottelut pitenivät uudella kartalla keskimäärin 7–8 minuuttia (docs/VAIHE6.md, Saaristoon lisää saaria), joten raja nousi 35 → 60 min.
+    const r = playAis(EVEN.seed, [{ faction: 'noble', level: 'normal' }, { faction: 'brute', level: 'normal' }], 60, { mapKind: 'archipelago', mapSize: MAP_SIZES.large });
     expect(r.winner).not.toBeNull();
     expect(r.match.over).toBe(true);
     expect(r.ais.some((ai) => ai.inspect()!.naval!.landings > 0)).toBe(true);
