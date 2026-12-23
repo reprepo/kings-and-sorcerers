@@ -340,7 +340,13 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     u.queue = u.queue.filter((s) => s.seq > order.seq);
     let ahead = 0; // uudempi edelle otettu käsky pysyy tämän edellä, vaikka se tuli perille ensin
     while (u.queue[ahead]?.once) ahead++;
-    if (u.current && u.current.seq > order.seq) { if (u.current.once) u.queue.splice(ahead, 0, ...steps); return; }
+    if (u.current && u.current.seq > order.seq) {
+      if (u.current.once) { u.queue.splice(ahead, 0, ...steps); return; }
+      // Tämän perään jonoon lisätty käsky ehti perille ensin (kyyhky ohitti viestinviejän): tämä tehdään nyt ja kesken jäänyt sen jälkeen.
+      const later = steps.length > 0 ? resumed(u) : null;
+      if (!later) return;
+      u.queue.splice(ahead, 0, later);
+    }
     // Rakentaja ja kuorman viejä palaavat aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
     if (!steps.some((s) => s.site || s.kind === 'deliver' || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
     u.queue.splice(ahead, 0, ...steps);

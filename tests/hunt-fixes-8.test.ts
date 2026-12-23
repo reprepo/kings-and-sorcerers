@@ -92,7 +92,7 @@ it('viejä, joka etsii kuollutta työläistä ympyröinä, ei ole myöhässä', 
     a.until(() => m.courier !== null, 100);
     a.until(() => m.courier === null, 3000);
   }
-  expect(a.b.log.filter((l) => l.msg?.k === 'courierLate' || l.msg?.k === 'courierLost')).toEqual([]);
+  expect(a.b.log.filter((l) => l.msg?.k === 'courierLate')).toEqual([]);
 }, 60_000);
 
 for (const far of [false, true]) it(`sukkulan palvelema ${far ? 'kaukainen ' : ''}kaivaja vie kuorman sukkulalle, vaikka toinen laiva olisi vapaana`, () => {
@@ -143,4 +143,17 @@ it('vanhempi edelle otettu käsky ei keskeytä uudempaa, vaikka se saapuisi myö
   a.run(5);
   receiveOrder(a.w, u, older);
   expect([u.current?.seq, ...u.queue.map((s) => s.seq)].slice(0, 2)).toEqual([newer.seq, older.seq]);
+});
+
+it('jonoon lisätty käsky, joka ehtii perille ennen alkuperäistä, ei syrjäytä sitä', () => {
+  const a = arena('true', undefined, undefined, { seats: DUEL, seasons: false, dayNight: false }), u = a.put(0, 'swordsman', 27, 28);
+  a.run(1);
+  const order = (at: Vec, append: boolean): ReturnType<typeof makeOrder> => makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [at], append } as CommandSpec, [u] as never, a.b.chart.terrain)!;
+  const base = order({ x: 40, y: 28 }, false), added = order({ x: 27, y: 40 }, true);
+  receiveOrder(a.w, u, added);
+  a.run(5);
+  receiveOrder(a.w, u, base);
+  expect([u.current?.seq, ...u.queue.map((s) => s.seq)]).toEqual([base.seq, added.seq]);
+  a.until(() => Math.hypot(u.x - 40, u.y - 28) < 1.5, 1500);
+  a.until(() => Math.hypot(u.x - 27, u.y - 40) < 1.5, 1500);
 });

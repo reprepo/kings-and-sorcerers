@@ -275,12 +275,12 @@ describe('jono, kun lähetit saapuvat väärässä järjestyksessä', () => {
     expect(at(u)).toEqual([62.5, 63.5]);
   });
 
-  it('jos uudempi vaihe on jo alkanut, vanhempi korvaava ei keskeytä sitä', () => {
+  it('jos jonoon lisätty vaihe on jo alkanut, sitä edeltävä käsky tehdään silti ensin', () => {
     const { a, u } = setup();
     const fresh = give(a, u, { points: [p(62.5, 40.5)] }), extra = give(a, u, { points: [p(63.5, 40.5)], append: true });
     receiveOrder(a.w, u, extra);
-    receiveOrder(a.w, u, fresh);
-    expect(at(u)).toEqual([63.5]);
+    receiveOrder(a.w, u, fresh); // ennen 23.12.2026 tämä katosi jäljettömiin
+    expect(at(u)).toEqual([62.5, 63.5]);
     const halt = give(a, u, { kind: 'stop' });
     receiveOrder(a.w, u, halt);
     expect(at(u)).toEqual([]);
