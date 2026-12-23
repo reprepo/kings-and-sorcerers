@@ -1489,16 +1489,18 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.lengt
 
 /**
  * Piirroksesta pyyhitty joukko tai rakennus katoaa vastaanottajan kartalta kokonaan, myös vanha merkintä muualla. Samoin käy sille, mitä
- * kartalla on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä tiedustelija näki vielä vapauduttuaan, jää voimaan.
+ * kartalla on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä tiedustelija näki vielä vapauduttuaan, jää voimaan, samoin se, minkä joku
+ * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa.
  */
 function forgetErased(chart: Chart, sketch: Chart, f: Forgery): boolean {
   const N = mapSizeOf(chart.terrain), blank = (x: number, y: number): boolean => {
     const t = idx(Math.floor(x), Math.floor(y), N);
     return f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN;
   };
+  const until = f.changed ?? f.tick;
   let changed = false;
-  for (const [id, m] of chart.marks) if (!sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
-  for (const [id, o] of chart.buildings) if (!sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
+  for (const [id, m] of chart.marks) if (m.tick <= until && !sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
+  for (const [id, o] of chart.buildings) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
     chart.buildings.delete(id); changed = true;
     for (const t of tilesOf(o, N)) if (chart.terrain[t] === T.BUILDING) chart.terrain[t] = T.GRASS; // muuten pohja jäisi näkyviin
   }
