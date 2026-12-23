@@ -111,6 +111,36 @@ describe('lautan uusi kohde matkan aikana', () => {
     click(a, [s], ON.C); a.run(60 * TPS);
     expect(s.cargo.length).toBe(3);
   });
+  /** Lautta on vienyt joukot C:lle ja lähtenyt jonossa olleella käskyllä merelle. Omistaja ei ole kuullut purusta laivalta. */
+  const gone = (unknown: boolean): { a: Arena; s: Unit; us: Unit[] } => {
+    const r = sailing('C', 'swordsman', false, unknown ? fog : undefined), { a, s } = r;
+    a.command({ unitIds: [s.id], points: [{ x: 38.5, y: 88.5 }], append: true });
+    a.until(() => s.cargo.length === 0, 200 * TPS); a.until(() => gap(s, ON.C) > 30, 120 * TPS);
+    return r;
+  };
+  for (const unknown of [false, true]) for (const how of ['ei tiedä', 'tietää', 'tietää ja käski'] as const) it(`merelle jatkanut lautta klikataan ${unknown ? 'tuntemattomaan' : 'tunnettuun'} B:hen, kun omistaja ${how}${how === 'ei tiedä' ? ' joukkojen nousseen maihin: ne haetaan' : ': maissa tiedetyt jäävät C:lle'}`, () => {
+    const { a, s, us } = gone(unknown), k = a.me.king;
+    if (how === 'ei tiedä') couriers(a, 4);
+    else {
+      k.x = 78.5; k.y = 70.5; k.post = { x: k.x, y: k.y }; a.run(5); // kuningas joukkojen vieressä
+      for (let i = 0; i < 4; i++) a.put(0, 'messenger', 77.5, 71.5 + i);
+      expect(us.every((u) => a.b.ghosts.get(u.id)!.live)).toBe(true);
+    }
+    if (how === 'tietää ja käski') { click(a, us, { x: 84.5, y: 84.5 }); a.run(12 * TPS); }
+    click(a, [s], ON.B); a.run(2);
+    if (how !== 'ei tiedä') expect(us.map((u) => u.current)).toEqual([null, null, null]); // ei turhaa käskyä
+    let fetched = false;
+    a.run(240 * TPS, () => { fetched ||= us.some((u) => u.aboard !== 0); });
+    expect(fetched).toBe(how === 'ei tiedä');
+    if (how !== 'ei tiedä') expect(us.map(isleOf)).toEqual(['C', 'C', 'C']);
+  });
+  it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
+    const { a, us } = gone(false), k = a.me.king;
+    k.x = 78.5; k.y = 70.5; k.post = { x: k.x, y: k.y }; a.run(5);
+    for (let i = 0; i < 4; i++) a.put(0, 'messenger', 77.5, 71.5 + i);
+    click(a, us, ON.B); a.run(240 * TPS);
+    expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
+  });
   it('purkupaikasta jo lähtenyt kaukainen lautta palaa hakemaan matkustajat ja vie heidät klikattuun paikkaan', () => {
     const { a, s, us } = sailing('C', 'worker');
     a.until(() => s.cargo.length === 0, 90 * TPS);

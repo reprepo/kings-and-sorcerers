@@ -421,7 +421,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     const laden = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g)), full = laden.filter((g) => ferryDrop(planningMap(b), target, g));
     detour = laden.filter((g) => !full.includes(g));
     if (full.length > 0) {
-      const riders = full.map((g) => cargoOf(w, g));
+      const riders = full.map((g) => cargoOf(w, b, g));
       mates = [...mates, ...riders.flat()];
       group = group.flatMap((g) => {
         const i = full.indexOf(g);
@@ -459,13 +459,14 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (main && go && (go.kind === 'unload' || ((go.kind === 'move' || go.kind === 'follow') && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])))) {
     if (go.kind === 'unload' && loaded.length > 0 && group.every((g) => loaded.includes(g))) go.ferried = true; // seuraava käsky maalle vie heidät sinne
     const full = loaded.filter((g) => !g.live);
-    if (full.length > 0) go.mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, g)], order: { ...main, steps: [] } }));
+    if (full.length > 0) go.mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, b, g)], order: { ...main, steps: [] } }));
   }
   const redirect = (live: boolean): void => {
     for (const { carrier, drop } of plan?.redirects ?? []) {
       if (carrier.live !== live) continue;
       const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
-      const mates = main && !live ? cargoOf(w, carrier).filter((id) => group.some((g) => g.id === id)) : [];
+      // Joukot ovat käskyn saajia: maissa jo tiedetytkin haetaan, jos pelaaja käski juuri heitä. Pelkkä laivan klikkaus ei koske heitä.
+      const mates = main && !live ? carrier.cargo.filter((id) => group.some((g) => g.id === id)) : [];
       for (const s of order.steps) if (s.kind === 'unload') { // lautan purku: keräämään menevien lautta jää sukkulaksi
         s.ferried = true; escorts(s, steps[0], plan!.target);
         if (main && mates.length > 0) s.mates = [{ ship: carrier.id, ids: mates, order: main }];
@@ -544,11 +545,12 @@ const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', '
 const ownCarrier = (g: Ghost): boolean => isCarrier(g.kind) && !g.thrall && !g.missing && !g.lost;
 /** Joukon liikekäskyt, jotka ovat vielä viejällä, vanhin ensin. */
 const movesTo = (b: Belief, id: number): Belief['pending'] => b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order));
-/** Kuljetuksen kyydissä olevat pelaajan tiedon mukaan. */
-const cargoOf = (w: World, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo ?? g.cargo;
+/** Kuljetuksen kyydissä olevat pelaajan tiedon mukaan. Kaukaisen laivan lista vanhenee: maissa sen jälkeen nähty joukko ei ole enää kyydissä. */
+const cargoOf = (w: World, b: Belief, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo
+  ?? g.cargo.filter((id) => { const r = b.ghosts.get(id); return !r || r.aboard === g.id || r.seenAt <= g.seenAt; });
 /** Autolautta, jolla on matkustajia kyydissä. Käsin lastattu kuljetus ei ole sellainen: sen lastin purkaa pelaaja. */
 const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
-  ownCarrier(g) && cargoOf(w, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
+  ownCarrier(g) && cargoOf(w, b, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
 /** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
 const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && movesTo(b, g.id).length === 0;
 /** Hakeeko laiva maihin ehtineet matkustajansa takaisin (transport.ts, refetch): tyhjäkin laiva on silloin yhä heidän lauttansa. */
@@ -569,7 +571,7 @@ function escorts(unload: Step, first: QueueStep | undefined, at: Vec): void {
  *  picked = kuljetus on itse valittuna: klikkaus korvaa sen oman käskyn joka tapauksessa, joten tyhjä laiva kelpaa liikkeeltäkin. */
 function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
   if (!ownCarrier(g) || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
-  if (picked) return cargoOf(w, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
+  if (picked) return cargoOf(w, b, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
   if (movesTo(b, g.id).length > 0) return false;
   if (!g.live) return g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0;
   const u = w.byId.get(g.id);
