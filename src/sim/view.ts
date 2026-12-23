@@ -1,6 +1,6 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, plannedSites, unitOf, type Belief } from './belief';
+import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, outsideOf, plannedSites, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
@@ -261,12 +261,6 @@ function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number
   const k = st.kind === 'move' && st.fight ? 'fight' : st.kind;
   if (k !== 'repair' && k !== 'assist' && k !== 'gather' && k !== 'attack' && k !== 'fight') return null;
   return { kind: k, at: { x: st.at.x, y: st.at.y }, radius: st.areaRadius, ...(st.resource ? { resource: st.resource } : {}) };
-}
-
-/** Rakennus niin kuin sivullinen sen näkee: ilman jonoa, rakentajia ja muuta omistajan tietoa. */
-function outsideOf(w: World, o: Building): EnemyBuildingView {
-  const { id, kind, x, y, size, hp, maxHp, progress, dock, wet } = buildingView(o);
-  return { id, kind, x, y, size, hp, maxHp, progress, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}), ...gearSeen(w, o) };
 }
 
 /** Kaikkinäkevä live-näkymä alkuvalikon taustapeliin: koko maasto, molempien puolten elävät joukot, rakennukset ja iskut. */

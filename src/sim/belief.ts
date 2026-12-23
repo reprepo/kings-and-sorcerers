@@ -1345,6 +1345,11 @@ export function gearSeen(w: World, o: Building): { gear?: number } {
   const { upgrades, research } = w.players[o.owner], gear = o.progress >= 1 ? gearOf(o.kind, upgrades, research) : 0;
   return gear > 0 ? { gear } : {};
 }
+/** Rakennus niin kuin sivullinen sen näkee: ilman jonoa, rakentajia ja muuta omistajan tietoa. */
+export function outsideOf(w: World, o: Building): EnemyBuildingView {
+  const { id, kind, x, y, size, hp, maxHp, progress, dock, wet } = buildingView(o);
+  return { id, kind, x, y, size, hp, maxHp, progress, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}), ...gearSeen(w, o) };
+}
 export function buildingView(o: Building): BuildingView {
   const v: BuildingView = {
     id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
@@ -1641,13 +1646,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   b.enemyBuildings = [];
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
-    const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     const owner = w.players[o.owner];
-    b.enemyBuildings.push({
-      id, kind, x, y, size, hp, maxHp, progress,
-      ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
-      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-    });
+    b.enemyBuildings.push({ ...outsideOf(w, o), ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}) });
   }
   seeTrails(w, b, lit);
   b.corpses = [];
@@ -1716,8 +1716,8 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
   for (const o of w.buildings) {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !grid.rect(o))) continue;
-    const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o) });
+    const owner = w.players[o.owner];
+    b.allyBuildings.push({ ...outsideOf(w, o), faction: owner.faction, ...(w.colored ? { color: owner.color } : {}) });
   }
 }
 

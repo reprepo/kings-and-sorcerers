@@ -1,6 +1,6 @@
 // Yksinpelin devmode: maailman muokkaus askelten välissä ja koko totuuden näyttäminen.
 // Verkkopelin palvelin ei luo tätä rajapintaa, joten sääntöjä ei voi kytkeä siellä.
-import { addGhost, buildingView, gearSeen, linkAllies, observeOwn, planningMap, seeWorld } from './belief';
+import { addGhost, linkAllies, observeOwn, outsideOf, planningMap, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, clearSite, finishBuilding } from './buildings';
 import { emptyChart } from './chart';
 import { setDevClimate } from './climate';
@@ -305,8 +305,7 @@ function truthOf(w: World, view: GameView, me: PlayerId): GameView {
   const enemyBuildings: EnemyBuildingView[] = [], allyBuildings: AllyBuildingView[] = [];
   for (const b of w.buildings) {
     if (b.owner === me) continue;
-    const v = buildingView(b), owner = w.players[b.owner]!;
-    const base = { id: v.id, kind: v.kind, x: v.x, y: v.y, size: v.size, hp: v.hp, maxHp: v.maxHp, progress: v.progress, ...(w.colored ? tag(owner) : {}), ...(b.dock ? { dock: b.dock } : {}), ...(b.wet ? { wet: b.wet } : {}), ...gearSeen(w, b) };
+    const owner = w.players[b.owner]!, base = { ...outsideOf(w, b), ...(w.colored ? tag(owner) : {}) };
     if (owner.team === team) allyBuildings.push({ ...base, faction: owner.faction }); else enemyBuildings.push(base);
   }
   const workers = new Map(view.mines.map((m) => [m.tile, m.workers]));
