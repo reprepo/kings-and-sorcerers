@@ -210,6 +210,8 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       const over = edit.type === 'terrain' ? [edit.tile] : edit.type === 'addBuilding' ? tilesOf(edit.mark, N) : [];
       // Rakennus, jota oppilas ei näe, jää maalatun alle: torjunta paljastaisi sen.
       for (const b of [...draft.buildings.values()]) if (!seen.buildings.has(b.id) && tilesOf(b, N).some((t) => over.includes(t))) take({ type: 'removeBuilding', id: b.id });
+      // Samoin miina, jota oppilas ei näe: maalle tai rakennuksen alle jäänyt miina paljastaisi väärennöksen.
+      if (edit.type !== 'terrain' || !isSea(edit.value)) for (const m of [...draft.seaMines.values()]) if (!seen.seaMines.has(m.id) && over.includes(idx(Math.floor(m.x), Math.floor(m.y), N))) take({ type: 'removeMine', id: m.id });
       // Aito merkintä on yhtä vanha kuin ruutunsa, myös silloin, kun oppilas ei näe ruutua.
       if (edit.type === 'addMark') edit.mark.tick = ageAt(draft, [idx(Math.floor(edit.mark.x), Math.floor(edit.mark.y), N)], latest);
       if (edit.type === 'addBuilding') edit.mark.tick = ageAt(draft, over, latest);

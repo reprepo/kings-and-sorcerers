@@ -159,11 +159,11 @@ export function idleUnits(own: readonly OwnView[], kind: 'scout' | 'worker'): Ow
   return own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId && waits(u)).sort((a, b) => a.id - b.id);
 }
 
-/** Seuraava joutilas nykyisen valinnan jälkeen. */
+/** Seuraava joutilas nykyisen valinnan jälkeen. Kyydissä olevan tilalle valitaan kuljetus, joten saman kuljetuksen matkustajat ovat yksi kohta. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
-  const idle = idleUnits(own, kind);
+  const idle = idleUnits(own, kind).filter((u, i, all) => !u.aboard || all.findIndex((o) => o.aboard === u.aboard) === i);
   if (!idle.length) return null;
-  const at = idle.findIndex((u) => selected.has(u.id));
+  const at = idle.findIndex((u) => selected.has(u.aboard || u.id));
   return idle[(at + 1) % idle.length] ?? null;
 }
 

@@ -406,6 +406,12 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
     ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, own: steps[0].own, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
+  // Valittu kuljetus, jonka saman klikkauksen edellinen käsky juuri kutsui lautaksi, pitää lautan käskyn: oma liikekäsky veisi sen tyhjänä pois.
+  if (given.ferry && !given.append && given.party?.length) {
+    const target = ferryTarget(w, b, steps[0]), party = new Set(given.party);
+    if (target) group = group.filter((g) => !isCarrier(g.kind) || !legsOf(w, b, g).some((s) => justCalled(w, b, s, target) && s.riders!.ids.some((id) => party.has(id))));
+    if (group.length === 0) return;
+  }
   // Toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts). Muut saavat käskyn sellaisenaan.
   const plan = given.ferry && !given.append && !rest ? ferryPlan(w, b, steps[0], group, given.party) : null;
   if (plan) { // valittu kuljetus voi itse olla lautta: silloin se saa lautan käskyn
@@ -517,22 +523,30 @@ function boards(b: Belief, id: number, seq: number): boolean {
   return lastMove(b, id)?.order.steps.some((s) => s.ferry === seq) ?? false;
 }
 
+/** Kutsuiko tämän klikkauksen edellinen käsky lautan juuri nyt samaan rantaan. */
+const justCalled = (w: World, b: Belief, s: Step, target: Vec): boolean => { const c = s.riders?.call; return !!c && w.tick - c.at <= JOIN_TICKS && sameShore(planningMap(b), c.goal, target); };
+/** Joukon vaiheet: yhteydessä olevan todelliset, kaukaisen matkalla olevat ja viimeksi kuullut. */
+function legsOf(w: World, b: Belief, g: Ghost): Step[] {
+  if (!g.live) return [...b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order)).flatMap((p) => p.order.steps), ...g.queue];
+  const u = w.byId.get(g.id);
+  return u && !u.dead ? [u.current, ...u.queue].filter((s): s is Step => !!s) : [];
+}
+
 /** Lautta, joka palvelee jo vain käskyn saajia: kaikki sen matkustajat ovat ryhmässä. Myös joutilas kuljetus, jonka koko lasti
  *  on ryhmässä (esimerkiksi pysäytetty lautta), ja kaukainen lautta, jonka käsky on vasta matkalla. left = se on jo lähtenyt noutorannasta. */
 function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, party: readonly number[], target: Vec): { load: number; left: boolean } | null {
   if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost) return null;
   // Saman klikkauksen muut joukot (party) saavat oman käskynsä: niitä odottava vanha lautta on yhä ryhmän oma. Lautta, jonka saman
   // klikkauksen edellinen käsky juuri kutsui, on niiden: tähän käskyyn kuuluvat liittyvät siihen (joinFerry).
-  const justCalled = (steps: readonly (Step | null)[]): boolean => steps.some((s) => { const c = s?.riders?.call; return !!c && w.tick - c.at <= JOIN_TICKS && sameShore(planningMap(b), c.goal, target); });
   const wide = party.length > 0 ? new Set([...group, ...party]) : group;
   if (!g.live) {
     const orders = b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order));
-    const ids = justCalled([...orders.flatMap((p) => p.order.steps), ...g.queue]) ? group : wide;
+    const ids = legsOf(w, b, g).some((s) => justCalled(w, b, s, target)) ? group : wide;
     const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
     // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
     return g.cargo.length === 0 && (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
-  const u = w.byId.get(g.id), leg = u && !u.dead ? [u.current, ...u.queue].find((s) => s?.riders) : undefined, ids = leg && justCalled([leg]) ? group : wide;
+  const u = w.byId.get(g.id), leg = u && !u.dead ? [u.current, ...u.queue].find((s) => s?.riders) : undefined, ids = leg && justCalled(w, b, leg, target) ? group : wide;
   if (!u || u.cargo.some((id) => !ids.has(id))) return null;
   const load = u.cargo.reduce((s, id) => s + cargoSize(w.byId.get(id)!.kind), 0);
   if (!leg) return load > 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0 ? { load, left: false } : null;
@@ -550,12 +564,16 @@ function riderOf(w: World, b: Belief, g: Ghost): Carrier {
   return legs.length > 0 ? { ...one, delay: Math.ceil(Math.min(...legs) / STATS.messenger.speed) } : one;
 }
 
+/** Minne käskyn ensimmäinen vaihe vie joukon, tai null, jos lautta ei koske sitä. */
+function ferryTarget(w: World, b: Belief, first: QueueStep | undefined): Vec | null {
+  if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
+  return (first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, planningMap(b))?.at) ?? null;
+}
+
 /** Lautat käskylle, jonka ensimmäinen vaihe on first. null = käsky ei vie ketään toiselle saarelle. */
 function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[], party: readonly number[] = []): (FerryPlan & { target: Vec; redirects: { carrier: Ghost; drop: Vec }[] }) | null {
-  if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
-  const map = planningMap(b);
-  const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
-  if (!target) return null;
+  const map = planningMap(b), target = ferryTarget(w, b, first);
+  if (!target || !first) return null;
   const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)); // myös ne, jotka jäävät lautasta: vanha lautta ei odota heitä enää
   // Kuorma, jota klikattu varasto ei ota (tai pelkkä palautusnappi): lautta haetaan vain, jos omalla saarella ei ole varastoa eikä sukkulaa
   // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.

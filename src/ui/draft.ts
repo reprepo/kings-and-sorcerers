@@ -58,8 +58,8 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
   const size = mapSizeOf(base.terrain) || MAP_SIZE;
   const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })), seaMines: new Map(base.seaMines) };
   const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
-  // Luonnoksessa lisätty miina katoaa, kun sen ruutu maalataan muuksi kuin vedeksi tai sen päälle tulee rakennus: palvelin hylkäisi muuten kaiken.
-  const sink = (tiles: readonly number[]): void => { for (const m of [...out.seaMines.values()]) if (m.id < 0 && tiles.includes(idx(Math.floor(m.x), Math.floor(m.y), size))) out.seaMines.delete(m.id); };
+  // Miina katoaa, kun sen ruutu maalataan muuksi kuin vedeksi tai sen päälle tulee rakennus: uuden takia palvelin hylkäisi kaiken, ja maalle jäänyt vanha paljastaisi väärennöksen.
+  const sink = (tiles: readonly number[]): void => { for (const m of [...out.seaMines.values()]) if (tiles.includes(idx(Math.floor(m.x), Math.floor(m.y), size))) out.seaMines.delete(m.id); };
   for (const a of actions) switch (a.type) {
     case 'paint':
       for (const i of a.tiles) out.terrain[i] = a.value;
@@ -93,8 +93,10 @@ export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
     case 'addMark': if (!gone.has(`removeMark${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
     case 'addBuilding': if (!gone.has(`removeBuilding${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
     case 'addMine': if (mines.has(a.id)) things.push({ type: a.type, x: a.x, y: a.y }); break;
+    case 'removeMine': break; // alla: myös maalattu ruutu ja rakennus poistavat miinan
     default: if (a.id >= 0) things.push({ type: a.type, id: a.id });
   }
+  for (const id of base.seaMines.keys()) if (!mines.has(id)) things.push({ type: 'removeMine', id });
   // Poistot ennen lisäyksiä, jotta uuden rakennuksen paikka on vapaa.
   const order = (e: MapEdit): number => (e.type === 'removeMark' || e.type === 'removeBuilding' || e.type === 'removeMine' ? 0 : e.type === 'terrain' ? 1 : 2);
   const terrain = [...tiles].filter(([i, v]) => base.terrain[i] !== v).map(([tile, value]): MapEdit => ({ type: 'terrain', tile, value }));

@@ -5,10 +5,11 @@ import { setTutorialClimate } from '../src/sim/climate';
 import { isMain } from '../src/sim/data';
 import { centreOf } from '../src/sim/places';
 import { FERRY_WAIT, SHUTTLE_WAIT, dutyOf, planFerry, shuttleOf } from '../src/sim/ferry';
-import { T, TPS, idx, type Vec } from '../src/sim/types';
+import { T, TPS, idx, type CommandSpec, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import type { Unit } from '../src/sim/world';
 import { holdLine } from '../src/ui/panel-text';
+import { clickMates } from '../src/ui/queue';
 import { arena, gap, type Arena } from './arena';
 
 // Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), vihollisen saari C oikeassa alakulmassa.
@@ -563,6 +564,40 @@ describe('autolautta', () => {
     }
     a.until(() => a.me.gold >= before + 20 && us.every((u) => u.x < 31 && u.aboard === 0), 240 * TPS);
   }, 240_000);
+
+  it.each([[true, 0], [true, 3], [false, 0], [false, 3]])('sekavalinta, jossa kuljetuslaiva on itse mukana, vie kaikki kotiin (tyhjä työläinen: %s, käskyjen väli %i)', (idle, wait) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, ship = a.put(0, 'transportShip', 33.5, 16.5);
+    const [gold, wood, empty] = [0, 1, 2].map((i) => a.put(0, 'worker', 50.5 + i, 18.5)), before = [a.me.gold, a.me.wood];
+    a.put(0, 'minicommander', 52.5, 18.5);
+    gold.carrying = 'gold'; wood.carrying = 'wood';
+    const full = [gold.id, wood.id], rest = [...(idle ? [empty.id] : []), ship.id];
+    a.run(1);
+    a.command({ unitIds: full, kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: rest });
+    if (wait) a.run(wait);
+    a.command({ unitIds: rest, kind: 'move', points: [centreOf(main)], ferry: true, party: full });
+    a.until(() => a.me.gold > before[0] && a.me.wood > before[1] && (!idle || (empty.x < 31 && empty.aboard === 0)), 240 * TPS);
+  }, 240_000);
+
+  it('korjaajat ja valittu kuljetuslaiva: laiva hakee korjaajat eikä lähde tyhjänä', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, ship = a.put(0, 'transportShip', 33.5, 16.5), us = [0, 1].map((i) => a.put(0, 'worker', 50.5 + i, 18.5));
+    a.put(0, 'minicommander', 52.5, 18.5);
+    main.hp = main.maxHp / 2; a.me.gold = a.me.wood = 5000;
+    a.run(1);
+    const specs: CommandSpec[] = [{ unitIds: us.map((u) => u.id), kind: 'repair', points: [], buildingId: main.id }, { unitIds: [ship.id], kind: 'move', points: [centreOf(main)] }];
+    for (const s of specs) a.command({ ...s, ferry: true, party: clickMates(s, specs, a.view().buildings) });
+    a.until(() => us.every((u) => u.x < 31 && u.aboard === 0), 240 * TPS);
+  }, 240_000);
+
+  it('pelkälle lautalle annettu oma käsky menee läpi heti kutsun jälkeenkin', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, ship = a.put(0, 'transportShip', 33.5, 16.5), full = a.put(0, 'worker', 50.5, 18.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    full.carrying = 'gold';
+    a.run(1);
+    a.command({ unitIds: [full.id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true });
+    expect([ship.current, ...ship.queue].some((s) => s?.riders?.ids.includes(full.id))).toBe(true);
+    a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 36.5, y: 40.5 }], ferry: true });
+    expect([ship.current, ...ship.queue].some((s) => s?.riders)).toBe(false);
+  });
 
   it('lautta ei lähde liittyneiden luota, kun vain sen kutsuja lähetetään toiselle saarelle', () => {
     const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
