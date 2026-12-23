@@ -9,7 +9,7 @@ import { InkProgress, TerrainField, U } from './ground';
 import { LightField, type Area } from './light';
 import { hash } from './pen';
 import { Stamps } from './stamps';
-import { Figure } from './units';
+import { Figure, settleDepths } from './units';
 
 /** Siveltimen kohta: keskimmäinen maastoruutu, sen uusi arvo ja siveltimen sivu ruutuina (oletus 1), lisättävä joukkomerkintä tai lisättävä rakennus (vasen yläruutu). */
 export type SketchHover = { tile: number; value: number; size?: 1 | 3 } | { mark: UnitKind; x: number; y: number } | { building: BuildingKind; x: number; y: number } | { mine: true; x: number; y: number };
@@ -86,6 +86,7 @@ export class SketchLayer {
       f.root.rotation = (hash(m.id, 9) - 0.5) * 0.16;
     }
     for (const [id, f] of this.figures) if (!chart.marks.has(id)) { f.root.destroy({ children: true }); this.figures.delete(id); }
+    settleDepths(this.marks);
 
     const links: Links = addLinks(new Set(), chart.buildings.values(), this.mapSize);
     for (const b of chart.buildings.values()) {
