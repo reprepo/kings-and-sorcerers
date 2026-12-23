@@ -297,7 +297,7 @@ describe('meren hallinta', () => {
     expect(hunt('normal', null)).toEqual({ hunted: [410, 411], hunts: 1 });
   });
 
-  it('aseeton tiedustelulaiva reitillä ei pidätä maihinnousua eikä vie laivastoa jahtiin, sotalaiva pidättää', () => {
+  it('aseeton laiva reitillä ei pidätä maihinnousua eikä vie laivastoa jahtiin, sotalaiva pidättää', () => {
     const gate = (kind: UnitKind) => {
       const from = { x: 53.5, y: 78.5 }, drop = { x: 45.5, y: 50.5 };
       const { s, m, nav } = port('normal', (v) => {
@@ -306,7 +306,7 @@ describe('meren hallinta', () => {
       });
       return { answer: sweepGate(m, nav, from, drop), hunted: s.orders.some((o) => o.kind === 'attack' && o.targetId === 985) };
     };
-    for (const kind of ['scoutShip', 'minelayer', 'transportShip'] as const) expect(gate(kind), kind).toEqual({ answer: 'go', hunted: false });
+    for (const kind of ['scoutShip', 'submarine', 'minelayer', 'transportShip'] as const) expect(gate(kind), kind).toEqual({ answer: 'go', hunted: false });
     expect(gate('fighterShip')).toEqual({ answer: 'wait', hunted: true });
     expect(gate('battleship').answer).toBe('wait');
   });

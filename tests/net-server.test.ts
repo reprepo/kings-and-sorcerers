@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_LANG, setLang } from '../src/i18n';
+import { DEFAULT_LANG, netErrorText, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { WebSocket as Raw } from 'ws';
@@ -72,6 +72,16 @@ const king = (v: GameView) => v.own.find((u) => u.kind === 'commander')!;
 const drain = (c: LobbyClient): GameView => { const g = c.state.game!; for (let v; v !== g.view();) { v = g.view(); g.step(); } return g.view(); };
 
 describe('odotushuone', () => {
+  it('kartan koodin vaihto ja heti aloitus: luoja kuulee, että muut eivät ole valmiita', async () => {
+    const h = await host(), [a, b] = await pair(h);
+    b.setReady(true);
+    await until(() => a.state.room!.seats[1]!.ready, 'valmis');
+    a.setSeed('uusi'); a.begin();
+    await until(() => a.state.error, 'virhe');
+    expect(a.state.error).toBe(netErrorText('notReady'));
+    expect(a.state.room!.phase).toBe('lobby');
+  });
+
   it('koodilla liitytään, asetukset näkyvät kaikille, ja vain luoja muuttaa niitä', async () => {
     const h = await host(), [a, b] = await pair(h, 'large');
     expect(a.state.room!.code).toMatch(/^[ABCDEFHJKLMNPRTUVWXY]{5}$/);

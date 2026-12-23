@@ -95,9 +95,9 @@ export function seenShips(f: Fleet): Record<string, number> {
 /** Vihollisen lentäviä on nähty viime aikoina (ilmatorjuntalaivat). */
 const airSeen = (m: Mind): boolean => { const a = foeAir(m); return a.lastAt >= 0 && m.tick - a.lastAt < 6 * MINUTE && a.strikers + a.carriers + a.fighters > 0; };
 /** Aseettomat laivat eivät uhkaa ketään: maihinnousu ei odota niiden upottamista, eikä valtausmatka tarvitse niiden takia saattajia. */
-const HARMLESS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'minelayer', 'scoutShip']);
+const HARMLESS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'minelayer', 'scoutShip', 'submarine']);
 /** Vihollisen aseistettuja laivoja on nähty viime aikoina. */
-const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => !HARMLESS.has(s.kind) && s.kind !== 'submarine');
+const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => !HARMLESS.has(s.kind));
 
 // ---- Laivaston koostumus (telakka kysyy) ----
 

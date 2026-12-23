@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { drawLife, type Living } from '../src/render/building-life';
 import { artNames, buildingArt, defOf, PATCHES, type ArtName } from '../src/render/art';
 import type { Stamps } from '../src/render/stamps';
+import { paleTint } from '../src/render/tint';
 import { BUILDINGS, GEAR_RESEARCH, gearOf, NO_UPGRADES } from '../src/sim/data';
 import type { BuildingKind, Faction } from '../src/sim/types';
 import { pack, unpack } from '../src/net/codec';
@@ -10,10 +11,10 @@ import { arena, FOUR } from './arena';
 
 const names = new Set<ArtName>(artNames());
 /** Kerää piirretyt kuvat. */
-function drawn(kind: BuildingKind, faction: Faction, over: Partial<Living> = {}, now = 1234): { name: ArtName; x: number; y: number; scale: number; tint: number }[] {
-  const out: { name: ArtName; x: number; y: number; scale: number; tint: number }[] = [];
-  const fx = { put: (name: ArtName, x: number, y: number, scale = 1, _a = 1, _r = 0, tint = 0xffffff) => out.push({ name, x, y, scale, tint }) } as unknown as Stamps;
-  const b: Living = { id: 5, kind, faction, enemy: false, mask: 0, gear: 0, winter: false, face: 1, alpha: 1, ...over };
+function drawn(kind: BuildingKind, faction: Faction, over: Partial<Living> = {}, now = 1234): { name: ArtName; x: number; y: number; scale: number; tint: number; pale: boolean }[] {
+  const out: { name: ArtName; x: number; y: number; scale: number; tint: number; pale: boolean }[] = [];
+  const fx = { pale: false, put: (name: ArtName, x: number, y: number, scale = 1, _a = 1, _r = 0, tint = 0xffffff) => out.push({ name, x, y, scale, tint, pale: fx.pale }) } as unknown as Stamps;
+  const b: Living = { id: 5, kind, faction, enemy: false, mask: 0, gear: 0, winter: false, face: 1, alpha: 1, pale: false, ...over };
   drawLife(fx, b, buildingArt(kind, 'done', 'colour', b.enemy, faction, b.mask, b.dock), now);
   return out;
 }
@@ -40,6 +41,13 @@ describe('rakennusten elämä', () => {
     expect(flag({})).toBe(0x3465a8); expect(flag({ enemy: true })).toBe(0xb23a2c); expect(flag({ color: 3 })).not.toBe(0x3465a8);
     expect(drawn('farm', 'noble').some((s) => s.name.startsWith('life.field.'))).toBe(true);
     expect(drawn('farm', 'noble', { winter: true }).some((s) => s.name.startsWith('life.field.'))).toBe(false);
+  });
+  it('liittolaisen rakennuksen liikkuvat osat ja lippu ovat yhtä vaaleat kuin rakennuksen kuva', () => {
+    const all = (['stable', 'blacksmith', 'lumberMill', 'workshop', 'farm'] as const).flatMap((kind) => drawn(kind, 'noble', { pale: true, gear: gearOf(kind, every) }));
+    const parts = all.filter((s) => s.name.startsWith('life.')), light = all.filter((s) => !s.name.startsWith('life.'));
+    expect(parts.length).toBeGreaterThan(8); expect(parts.every((s) => s.pale)).toBe(true); expect(light.some((s) => s.pale)).toBe(false); // valo ja kipinät ennallaan
+    expect(parts.find((s) => s.name.startsWith('life.flag.'))!.tint).toBe(paleTint(0x3465a8));
+    expect(drawn('stable', 'noble').some((s) => s.pale)).toBe(false);
   });
   it('jokainen kehitys tuo pihalle oman lisänsä tason mukaan', () => {
     const extra = (kind: BuildingKind, gear: number): string[] => drawn(kind, 'noble', { gear }).map((s) => s.name).filter((n) => /^life\.(gear|lore)/.test(n));

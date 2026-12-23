@@ -458,6 +458,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jonolista li:not(:last-child)::after { content: ', '; white-space: normal; }
 .jonolista ol { display: inline; margin: 0; padding: 0; list-style: none; }
 .tilarivi { display: flex; align-items: center; gap: 10px; }
+.tilarivi > .kunnot { flex: 1 1 0; max-width: 190px; } /* palkki saa tilan tekstiltä jäävän leveyden, joten lyhyt teksti pysyy yhdellä rivillä */
 .tila { font-size: 14px; }
 .matkalla { font-size: 14px; white-space: nowrap; }
 .matkalla.kylla { color: var(--sininen); font-weight: 600; }
@@ -1655,6 +1656,8 @@ input.koodi::placeholder { opacity: .45; }
   font-size: 13.5px;
   padding: 3px 12px;
 }
+/* Hidastuksen aikana nappeja on kolme: tiiviimpinä ne mahtuvat kapeankin kortin yhdelle riville. */
+.lavavalo .tutoriaali-ala button:not(.paanappi) { padding-inline: 6px; }
 #ui .tutoriaali-ohita { margin-left: auto; color: var(--muste-haalea); }
 #ui .tutoriaali-ohita:hover { color: var(--muste); }
 

@@ -70,6 +70,7 @@ export class LobbyClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private decoder = new ViewDecoder();
+  private beginning = false; // aloituspyyntö lähti, eikä siihen ole vielä vastattu
   private starting: { match: number; seat: number; speed: number; players?: StartPlayer[]; spectator?: SpectatorSettings } | null = null;
   private match = 0;
   private nextChat = 1;
@@ -145,7 +146,7 @@ export class LobbyClient {
   takeSeat(seat: number): void { this.send({ t: 'seat', seat }); }
   // Vain huoneen luoja:
   /** Aloittaa ottelun. Palvelin hyväksyy sen, kun muut ovat valmiita. */
-  begin(): void { this.send({ t: 'begin' }); }
+  begin(): void { this.beginning = true; this.send({ t: 'begin' }); }
   setSpeed(speed: number): void { this.send({ t: 'speed', speed }); }
   setMapKind(mapKind: MapKind): void { this.send({ t: 'mapKind', mapKind }); }
   setMapSize(mapSize: MapSizeKey): void { this.send({ t: 'mapSize', mapSize }); }
@@ -287,11 +288,14 @@ export class LobbyClient {
       case 'room': this.set({ room: m.room }); break;
       case 'left': this.drop(null); break;
       case 'error': {
-        const text = m.code === 'gone' && this.now.hostAway ? netErrorText('hostLost') : translateNetError(m.text);
+        // Aloitus hylättiin, koska joku ei ole valmis: huoneen uusi tila tuli jo ennen virhettä.
+        const unready = m.code === 'notAllowed' && this.beginning && this.now.room?.seats.some((s) => s.kind === 'human' && !s.host && !s.ready);
+        this.beginning = false;
+        const text = m.code === 'gone' && this.now.hostAway ? netErrorText('hostLost') : unready ? netErrorText('notReady') : translateNetError(m.text);
         if (!this.now.room || m.code === 'gone') this.drop(text); else this.set({ error: text });
         break;
       }
-      case 'start': this.starting = m; break;
+      case 'start': this.starting = m; this.beginning = false; break;
       case 'status': this.set({ status: m.status }); break;
       case 'chat': this.set({ chat: [...this.now.chat, { id: this.nextChat++, seat: m.seat, name: m.name, text: m.text }].slice(-CHAT_KEPT) }); break;
       case 'teamPing': case 'teamDraw': game?.onMark?.(m); break;
