@@ -313,8 +313,8 @@ function inkMenu(root: HTMLElement): void {
   for (const b of found) {
     if (b.matches(OWN_LOOK)) continue;
     if (b.matches(CHOICE_BUTTON)) {
-      const group = b.parentElement, boxed = !!group?.classList.contains('ryhma');
-      if (group && boxed && !group.classList.contains('valintalaatikko')) {
+      const group = b.parentElement;
+      if (group?.classList.contains('ryhma') && !group.classList.contains('valintalaatikko')) {
         group.classList.add('valintalaatikko');
         inkBox(group, inkSeed++);
       }
