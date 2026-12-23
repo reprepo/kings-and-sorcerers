@@ -344,6 +344,27 @@ describe('meren hallinta', () => {
   });
 });
 
+describe('lyövät joukot rannassa', () => {
+  // Lyövät maajoukot kahlaavat laivan kimppuun (23.12.2026, tests/wading.test.ts).
+  const away = (level: Level, kind: UnitKind, at: Vec): CommandSpec[] => {
+    const { s, m, nav } = port(level, (v) => v.enemies.push(enemy(900, kind, at.x, at.y)));
+    nav.nextSettle = nav.nextRescue = Infinity; // laiva on joutilas: ei uusia matkoja
+    think(s, m, nav);
+    return to(s, 300).filter((o) => o.kind === 'move');
+  };
+  it('joutilas kuljetuslaiva siirtyy avoveteen viiden ruudun päähän, kun vieressä on vihollisen lyövä joukko', () => {
+    const foe = { x: 56.5, y: 79.5 };
+    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
+      const [go] = away(level, 'swordsman', foe);
+      expect(go, level).toBeDefined();
+      expect(gap(go!.points[0]!, foe), level).toBeGreaterThanOrEqual(5);
+    }
+  });
+  it('kaukana oleva lyövä joukko ei liikuta laivaa', () => {
+    expect(away('hard', 'swordsman', { x: 62.5, y: 78.5 })).toEqual([]);
+  });
+});
+
 describe('Manner ja oikeat ottelut', () => {
   it('Mantereella ei ole laivastoa: ei telakkaa, ei laivoja, ei laivaston käskyjä', () => {
     const s = stage((v) => { harbour(v, 20, { yard: false, ship: false }); v.buildings.push(building(70, 'barracks', 60, 60)); }, 'classic');
