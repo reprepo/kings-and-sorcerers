@@ -5,7 +5,8 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { pack, unpack } from '../src/net/codec';
-import { createMatch } from '../src/sim/game';
+import { createMatch, revealOf } from '../src/sim/game';
+import { openImage, takeImage } from '../src/sim/image';
 import type { Scenario } from '../src/sim/scenario';
 import type { MatchSetup } from '../src/sim/types';
 import { editionOf, forgeLetter, forgeSketch, forgeryLies, openLetter, openSketch } from '../src/sim/deceit';
@@ -13,7 +14,7 @@ import { refresh } from '../src/sim/belief';
 import { train } from '../src/sim/buildings';
 import { release } from '../src/sim/magic';
 import { DECOY_MAX, FIREBALL, FORGE, MANA, SPELLS } from '../src/sim/data';
-import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
+import { T, TPS, idx, type Chart, type GameView, type Letter, type MapEdit, type PlayerId, type RevealView, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
 import { emptyChart } from '../src/sim/chart';
 import { tilesOf } from '../src/sim/places';
 import { drawSketch } from '../src/sim/scouts';
@@ -992,6 +993,13 @@ describe('käskyn väärentäminen', () => {
     expect(gap(u, { x: 55.5, y: 26.5 })).toBeLessThan(1.5);
   });
 
+  it('paljastuksessa väärennetyllä käskyllä on lähtöpaikka, väärä ja alkuperäinen kohde', () => {
+    const { a, c, grab } = post();
+    grab();
+    expect(forgeLetter(a.w, 1, c.id, move(50.5, 35.5))).toBe('ok');
+    expect(revealOf(a.s, 0).fakes![0]).toMatchObject({ by: 1, delivered: false, order: { kind: 'move', to: { x: 50.5, y: 35.5 }, was: { x: 55.5, y: 26.5 } } });
+  });
+
   it('käsky avautuu yhtenä vaiheena, ja vain kantamalla oleva sorcerer osaa muuttaa sen manalla', () => {
     const { a, u, c, m, grab } = post({ stance: 'whenAttacked', then: [{ kind: 'attack', points: [{ x: 60.5, y: 30.5 }] }] });
     grab();
@@ -1410,6 +1418,32 @@ describe('paljastus', () => {
     forgeSketch(a.w, 1, s.id, [mark('archer', 60.5, 60.5)]);
     forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: [...sketchOf(a, s).marks.values()].find((x) => x.x === 60.5)!.id }]);
     expect(forgeryLies(a.w, 0)).toHaveLength(1);
+  });
+
+  it('kartalla näkyvät lisätyt ja kumitetut oikealla lajilla, maasto ja rakennukset, myös verkon yli ja tallennetusta kuvasta', () => {
+    const a = duel('blank', river), s = a.put(0, 'scout', 36.5, 41.5);
+    a.run(6);
+    control(a, s, { x: 32.5, y: 41.5 });
+    s.sketch!.marks.set(1234, { id: 1234, kind: 'cavalry', x: 70.5, y: 10.5, tick: 1 });
+    s.sketch!.buildings.set(1235, { id: 1235, kind: 'farm', x: 72, y: 20, size: 2, tick: 1 });
+    expect(forgeSketch(a.w, 1, s.id, [
+      mark('archer', 60.5, 60.5), { type: 'removeMark', id: 1234 }, { type: 'removeBuilding', id: 1235 },
+      { type: 'terrain', tile: idx(40, 10), value: T.FOREST }, { type: 'addBuilding', kind: 'main', x: 60, y: 50 },
+    ])).toBe('ok');
+    const { faction } = a.w.players[1], seen = unpack(pack(revealOf(a.s, 0))) as RevealView;
+    expect(seen.fakes).toEqual([{
+      by: 1, delivered: false, tiles: [idx(40, 10), T.FOREST],
+      units: [{ kind: 'archer', x: 60.5, y: 60.5, faction }], goneUnits: [{ kind: 'cavalry', x: 70.5, y: 10.5, faction }],
+      houses: [expect.objectContaining({ kind: 'main', x: 60, y: 50, faction })], goneHouses: [{ kind: 'farm', x: 72, y: 20, size: 2, faction }],
+    }]);
+    expect(seen.fakes).toHaveLength(seen.lies.length);
+    expect(revealOf(a.s, 1).fakes![0]!.by).toBe(0); // omassa näkymässä tekijä on oma puoli
+    const copy: { list: typeof a.w.forgeries } = { list: [] };
+    openImage(takeImage([{ list: a.w.forgeries }]), [copy]);
+    expect(copy.list).toEqual(a.w.forgeries);
+    letGo(a, s);
+    a.until(() => said(a, 0).length > 0, 900);
+    expect(revealOf(a.s, 0).fakes![0]!.delivered).toBe(true);
   });
 
   it('kuuluu ottelun totuuteen, ja luovuttaminen päättää ottelun tavallisesti', () => {

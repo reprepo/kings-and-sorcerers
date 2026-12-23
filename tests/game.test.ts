@@ -216,9 +216,11 @@ describe('ottelun loppu', () => {
     while (!g.view().result) g.step(); // mitään tekemättömän kuningas kaatuu hyökkäyksiin
     expect(g.view().result).toBe('lost');
     const r = g.reveal();
-    expect(r.fakeBridgeTiles.length).toBeGreaterThan(0);
-    expect(generateMap('a').sites.some((s) => !s.real && JSON.stringify(s.tiles) === JSON.stringify(r.fakeBridgeTiles))).toBe(true);
-    expect(r.fakeMarks).toHaveLength(10);
+    const bridge = r.fakes!.find((l) => l.tiles)!.tiles!, army = r.fakes!.find((l) => l.units)!.units!;
+    expect(bridge.filter((_, i) => i % 2).every((t) => t === T.BRIDGE)).toBe(true);
+    expect(generateMap('a').sites.some((s) => !s.real && JSON.stringify(s.tiles) === JSON.stringify(bridge.filter((_, i) => i % 2 === 0)))).toBe(true);
+    expect(army.map((m) => m.kind)).toEqual([...Array(6).fill('swordsman'), ...Array(4).fill('archer')]);
+    expect(r.fakes).toHaveLength(r.lies.length);
     expect(r.lies.length).toBeGreaterThanOrEqual(2);
     expect(r.units.some((u) => u.team === 1 && u.kind === 'commander')).toBe(true);
     const tick = g.view().tick;

@@ -88,6 +88,12 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 
 - Peli ei kerro väärennöksestä, hallinnasta eikä näkymättömyydestä uhrille missään muodossa: ei lokissa, äänessä, merkinnöissä, virheilmoituksissa eikä ajoituksissa.
 - Ottelun lopuksi `reveal()` kertoo kaikkien pelaajien väärennökset lauseina: mitä muutettiin, kenen karttaan tai käskyyn ja milloin.
+- Samat väärennökset näkyvät lopun oikealla kartalla (`RevealView.fakes`, samassa järjestyksessä kuin lauseet; `src/render/lies.ts`). Ennen ottelun loppua `reveal()` heittää virheen, joten paikat eivät vuoda.
+  - Lisätyt joukot, rakennukset ja miinat ovat mustepiirroksia oikealla lajillaan, ja väärä maasto on punainen kummitus, jonka läpi oikea maasto näkyy.
+  - Kumitetut ovat haaleita, ja niiden päällä on punainen rasti.
+  - Väärennetystä käskystä näkyy punainen nuoli väärään kohteeseen ja haalea nuoli alkuperäiseen.
+  - Kehä on tekijän värinen ja VÄÄRENNÖS-leima punainen. Alun tiedustelijan piirroksella ei ole tekijää, joten sen kehä on musteen värinen. Perille menemätön väärennös on haaleampi, ja sen rivillä lukee, ettei se mennyt perille.
+  - Listan rivin klikkaus siirtää kartan kohdalle ja näyttää vain sen väärennöksen. Uusi klikkaus palauttaa kaikki.
 
 ## Yksinpeli
 
