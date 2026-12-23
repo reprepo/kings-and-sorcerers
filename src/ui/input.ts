@@ -9,6 +9,7 @@ const EDGE_PX = 6;      // reunavierityksen leveys
 const DRAG_PX = 8;      // tätä pidempi veto on laatikko, ei klikkaus (kosketuslevyn painallus liikahtaa helposti muutaman pikselin)
 const MAC = typeof navigator !== 'undefined' && isMacPlatform(navigator as Navigator & { userAgentData?: { platform?: string } });
 const DOUBLE_MS = 320;
+const SPACE_TAP_MS = 400; // tätä pidempi välilyönti on käskyn odotusta, ei tukikohtaan keskittämistä
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
@@ -23,6 +24,7 @@ export class Input {
   shift = false;
   alt = false;
   ctrl = false;
+  private space: { at: number; used: boolean } | null = null; // välilyönti on pohjassa: käsky menee jonon edelle
   private down = new Set<string>();
   private box: Box | null = null;
   private lineDrag: { button: 0 | 2; held: 1 | 2; mode: 'smart' | 'move' | 'attack' | 'fight'; x0: number; y0: number; active: boolean } | null = null;
@@ -59,6 +61,11 @@ export class Input {
     addEventListener('blur', this.onBlur, o);
   }
   destroy(): void { this.off.abort(); }
+
+  /** Välilyönti on pohjassa: annettu käsky tehdään heti, ja muu jono jatkuu sen jälkeen. */
+  get front(): boolean { return this.space !== null; }
+  /** Käsky annettiin välilyönti pohjassa: sen nosto ei enää keskitä karttaa. */
+  useFront(): void { if (this.space) this.space.used = true; }
 
   /** Kameran suunta: nuolet, ja ikkunan reuna, kun hiiri on ikkunassa. */
   pan(): { x: number; y: number } {
@@ -326,12 +333,13 @@ export class Input {
     const ctrl = e.ctrlKey || cmd;
     if (m.isMenuOpen || e.altKey || (e.metaKey && !cmd)) return;
     if (ARROWS[e.key]) { this.down.add(e.key); e.preventDefault(); return; }
-    if (e.key === ' ' || e.key === 'Home') {
-      if (e.key === ' ' && t instanceof HTMLButtonElement) return; // näppäimistöllä kohdistettu nappi
+    if (e.key === ' ') { // lyhyt painallus keskittää kartan, kun näppäin nousee. Pohjassa se vie käskyn jonon edelle
+      if (t instanceof HTMLButtonElement) return; // näppäimistöllä kohdistettu nappi
       e.preventDefault();
-      m.centerBase();
+      if (!e.repeat) this.space = { at: e.timeStamp, used: false };
       return;
     }
+    if (e.key === 'Home') { e.preventDefault(); m.centerBase(); return; }
     if (e.key === 'Enter' && !(t instanceof HTMLButtonElement) && !e.repeat) { m.openChat(); e.preventDefault(); return; }
     if (m.isOver) return;
     if (m.editor) { // joukkoja ei käsketä vahingossa, kun piirretään
@@ -377,6 +385,11 @@ export class Input {
     const m = this.match;
     if (e.key === 'Alt' && !m.isMenuOpen && !m.isOver && m.isPlacing) e.preventDefault();
     if (e.key === 'Shift') this.setShift(false);
+    if (e.key === ' ' && this.space) {
+      const { at, used } = this.space;
+      this.space = null;
+      if (!used && e.timeStamp - at < SPACE_TAP_MS && !m.isMenuOpen) m.centerBase();
+    }
   };
 
   /** Ikkuna menetti kohdistuksen: näppäinten nostoja ei enää kuulla. Kesken jäänyttä jonoa ei lähetetä. */
@@ -393,6 +406,7 @@ export class Input {
     this.shift = false;
     this.alt = false;
     this.ctrl = false;
+    this.space = null;
     this.match.clearQueue();
   };
 

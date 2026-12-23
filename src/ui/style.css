@@ -241,8 +241,19 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .ylapalkki.tiivis-3 .nopeus .lyhyt { display: inline; }
 .ylapalkki.tiivis-3 .vara { gap: 4px; padding: 2px 3px; }
 .ylapalkki.tiivis-4 .koti-nappi { display: none; } /* Koti: välilyönti tekee saman */
-.ylapalkki.tiivis-5 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
-.ylapalkki.tiivis-5 > * { white-space: nowrap; }
+.ylapalkki.tiivis-5 { gap: 5px; }
+.ylapalkki.tiivis-5 .aanivalikko-nappi { display: none; } /* voimakkuus säädetään valikosta, mykistys jää palkkiin */
+.ylapalkki.tiivis-5 .nopeus > button { padding-inline: 6px; }
+.ylapalkki.tiivis-5 .liittolainen { padding: 0 4px 0 7px; column-gap: 4px; }
+.ylapalkki.tiivis-5 .liittolainen.monta .liittolainen-tila { min-width: 3em; max-width: 7em; }
+/* Lahjoitusnapit kuvakkeiksi (määrä on vihjeessä) ja vuodenajan laskuri piiloon */
+.ylapalkki.tiivis-6 .liittolainen .maara, .ylapalkki.tiivis-6 .kausi-aika { display: none; }
+.ylapalkki.tiivis-6 .vara { font-size: 16px; }
+/* Liittolaisen nimi väritäpläksi (nimi on vihjeessä) */
+.ylapalkki.tiivis-7 .liittolainen .liittolainen-rivi .liittolainen-tila { box-sizing: border-box; width: 13px; height: 13px; min-width: 0; max-width: none; border: 1px solid var(--muste); border-radius: 50%; background: var(--muste-haalea); font-size: 0; }
+.ylapalkki.tiivis-7 .liittolainen .liittolainen-rivi.yhteys .liittolainen-tila { background: var(--liittolaisvari, var(--vihrea)); }
+.ylapalkki.tiivis-8 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
+.ylapalkki.tiivis-8 > * { white-space: nowrap; }
 
 /* ---- Pikkukartta ---- */
 .minimap { position: absolute; left: 10px; top: 10px; padding: 6px; line-height: 0; }
@@ -764,6 +775,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .liittolainen-rivi > button:nth-of-type(1) { grid-column: 2; }
 .liittolainen-rivi > button:nth-of-type(2) { grid-column: 3; }
 .liittolainen-rivi.yhteys .liittolainen-tila { color: var(--liittolaisvari, var(--vihrea)); }
+.liittolainen button .nimi { display: inline-flex; align-items: center; gap: 2px; }
 .liittolainen button { min-height: 26px; padding: 2px 7px; font-size: 12.5px; }
 /* Useampi liittolainen: rivi kullekin, joten napit ovat matalampia ja pitkä nimi lyhenee */
 .liittolainen.monta .liittolainen-tila { max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
@@ -1351,7 +1363,7 @@ input::placeholder { color: #75603f; }
 
 /* Leveällä ruudulla lista mahtuu yläpalkin viereen; pikkukartta siirtyy ylös vasta kun yläpalkki ei varmasti ylety päälle */
 @media (min-width: 1500px) { .hallitut { top: 10px; } }
-.hud:has(> * > .ylapalkki.tiivis-5):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
+.hud:has(> * > .ylapalkki.tiivis-8):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
 /* Tutoriaalin korkea kortti nostaa Piilota UI -napin listan paikalle: lista siirtyy kortin vasemmalle puolelle ohjepalkin alle */
 @media (max-width: 1499.98px) { .hud:has(> * > .tutoriaali) .hallitut { top: 134px; right: 362px; } }
 @media (min-width: 2100px) { .minimap { top: 10px; } }

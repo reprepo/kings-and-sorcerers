@@ -6,8 +6,9 @@ import { hostilesOf } from './combat';
 import { BUILDINGS, isMain, isShip } from './data';
 import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
-import { REACH, centreOf, centreOfTile, inRect, nearestAshore, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, tileRect, tilesOf, type Rect } from './places';
+import { REACH, centreOf, centreOfTile, inRect, nearestAshore, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, takesLoad, tileRect, tilesOf, type Rect } from './places';
 import { findPath, lineClear, walkable } from './path';
+import { sameIsland } from './regions';
 import { handLoad, islandDrop, shuttleBoard, shuttleDocked, shuttleOf } from './ferry';
 import { boardReach, shoreSpot } from './transport';
 import { T, TPS, idx, inMap, type PlayerId, type Team, type UnitKind, type Vec } from './types';
@@ -227,11 +228,34 @@ function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull
   if (u.area?.kind === 'gather') { u.area = null; u.stepDone = true; }
 }
 
+/** Voiko työläinen viedä kuormansa nyt johonkin: varastoon tai autolautan sukkulalle. */
+export const canHaul = (w: World, u: Unit): boolean =>
+  u.carrying !== null && (islandDrop(w, u.owner, u, u.carrying) !== null || (w.mapKind === 'archipelago' && shuttleOf(w, u) !== null));
+
+/** Kuorman vienti omana vaiheenaan (deliver). Jos perille ei pääse, yritetään uudelleen, kunnes jonossa on muuta tekemistä. */
+export function haulStep(w: World, u: Unit): void {
+  if (w.tick < u.restUntil && u.queue.length === 0) return;
+  const stuck = w.tick < u.restUntil;
+  if (!stuck && canHaul(w, u)) deliver(w, u);
+  if (!stuck && canHaul(w, u)) return;
+  u.restUntil = 0; u.misses = 0; u.spot = null;
+  halt(u);
+  u.post = vec(u);
+  u.stepDone = true;
+}
+
+/** Pelaajan klikkaama varasto, jos se on yhä pystyssä, ottaa tämän kuorman ja on samalla saarella. */
+function orderedDrop(w: World, u: Unit): Building | null {
+  const id = u.current?.kind === 'deliver' ? u.current.targetId : 0;
+  const b = id ? w.buildings.find((o) => o.id === id && o.owner === u.owner && takesLoad(o, u.carrying!)) : undefined;
+  return b && (w.mapKind !== 'archipelago' || sameIsland(w.regions, u, centreOf(b))) ? b : null;
+}
+
 function deliver(w: World, u: Unit): void {
   // Saarella ilman varastoa kuorma menee autolautan sukkulalle (ferry.ts), jos sellainen palvelee työläistä.
   const shuttle = w.mapKind === 'archipelago' && !islandDrop(w, u.owner, u, u.carrying!) ? shuttleOf(w, u) : null;
   if (shuttle) { toShuttle(w, u, shuttle); return; }
-  const drop = nearestDrop(w, u.owner, u, u.carrying!);
+  const drop = orderedDrop(w, u) ?? nearestDrop(w, u.owner, u, u.carrying!);
   if (!drop) { halt(u); u.spot = null; return; } // odottaa, kunnes päärakennus valmistuu
   if (!walkTo(w, u, drop, false)) return;
   w.players[u.owner][u.carrying!] += LOAD;
@@ -465,6 +489,22 @@ function homeReach(w: World, u: Unit, closed: Rect | null): Uint8Array | null {
 export function beginBuild(w: World, u: Unit, site: Site, tiles: Vec[] | undefined): BuildJob | null {
   const first = tiles ? nextTile(w, u, site.kind, tiles) : site;
   return first && { ...first, since: 0, tiles: tiles ?? null, dodged: false };
+}
+
+/** Onko paikan rakennus jo valmis tai toinen oma rakennus sen tiellä: jonossa ollut käsky raukeaa hiljaa. */
+export const siteGone = (w: World, owner: PlayerId, s: Site): boolean => {
+  const { size } = BUILDINGS[s.kind];
+  return w.buildings.some((b) => b.owner === owner && (b.kind === s.kind && b.x === s.x && b.y === s.y ? b.done
+    : s.x < b.x + b.size && b.x < s.x + size && s.y < b.y + b.size && b.y < s.y + size));
+};
+
+/** Poistaa rakentajan työstä paikan, jota ei ole vielä aloitettu. Jos se oli juuri vuorossa, siirrytään seuraavaan. */
+export function skipSite(w: World, u: Unit, q: { x: number; y: number }): void {
+  const s = u.build!;
+  if (s.tiles) s.tiles = s.tiles.filter((t) => t.x !== q.x || t.y !== q.y);
+  if (s.x !== q.x || s.y !== q.y) return;
+  u.active = null;
+  moveOn(w, u);
 }
 
 /** Rakentajan paikka työmaan vieressä. Tulevan muurin kohdalle ei jäädä seisomaan. */

@@ -47,7 +47,8 @@ export const nearestMain = (w: World, owner: PlayerId, at: Vec): Building | null
   nearestAshore(w, at, (b) => b.owner === owner && isMain(b.kind) && b.done);
 /** Minne kuorma viedään: päärakennukseen, puu myös lumber milliin. */
 export const nearestDrop = (w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null =>
-  nearestAshore(w, at, (b) => b.owner === owner && b.done && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill')));
+  nearestAshore(w, at, (b) => b.owner === owner && takesLoad(b, what));
+export const takesLoad = (b: Building, what: Gather['kind']): boolean => b.done && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill'));
 
 /** Lähin rakennus, jonne pääsee kävellen: Saaristossa ensin saman saaren rakennukset, ja vasta niiden puuttuessa salmen takaiset. */
 export const nearestAshore = (w: World, at: Vec, ok: (b: Building) => boolean): Building | null =>

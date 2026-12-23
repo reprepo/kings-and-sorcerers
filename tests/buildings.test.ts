@@ -451,9 +451,9 @@ describe('monen rakennuksen jono ja plannedBuilds', () => {
     // (23, 20) menee päällekkäin 2×2-farmin (22, 20) kanssa ja ohitetaan.
     a.command({ unitIds: [w1.id, w2.id], kind: 'build', building: 'farm', points: [p(22, 20), p(23, 20), p(24, 20), p(26, 20)] });
     expect(a.view().plannedBuilds).toEqual([
-      { kind: 'farm', x: 22, y: 20 },
-      { kind: 'farm', x: 24, y: 20 },
-      { kind: 'farm', x: 26, y: 20 },
+      { kind: 'farm', x: 22, y: 20, by: [w1.id, w2.id] },
+      { kind: 'farm', x: 24, y: 20, by: [w1.id, w2.id] },
+      { kind: 'farm', x: 26, y: 20, by: [w1.id, w2.id] },
     ]);
 
     const startedOrder: number[] = [];
@@ -512,20 +512,20 @@ describe('monen rakennuksen jono ja plannedBuilds', () => {
     }, 0);
 
     expect(a.view(0).plannedBuilds).toEqual([
-      { kind: 'farm', x: 22, y: 18 },
-      { kind: 'farm', x: 24, y: 18 },
-      { kind: 'barracks', x: 22, y: 21 },
-      { kind: 'farm', x: 54, y: 15 },
-      { kind: 'farm', x: 56, y: 15 },
+      { kind: 'farm', x: 22, y: 18, by: [near.id] },
+      { kind: 'farm', x: 24, y: 18, by: [near.id] },
+      { kind: 'barracks', x: 22, y: 21, by: [near.id] },
+      { kind: 'farm', x: 54, y: 15, by: [far.id] },
+      { kind: 'farm', x: 56, y: 15, by: [far.id] },
     ]);
     // Liittolainen ei koskaan näe pelaajan 0 plannedBuilds-merkintöjä edes linkitettynä.
     expect(a.view(2).plannedBuilds).toEqual([]);
 
     // Kun ensimmäinen farmi alkaa, se poistuu plannedBuildsista, muut jäävät.
     a.until(() => a.w.buildings.some((b) => b.owner === 0 && b.kind === 'farm' && b.x === 22 && b.y === 18), 500);
-    expect(a.view(0).plannedBuilds).not.toContainEqual({ kind: 'farm', x: 22, y: 18 });
-    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'farm', x: 24, y: 18 });
-    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'barracks', x: 22, y: 21 });
+    expect(a.view(0).plannedBuilds).not.toContainEqual({ kind: 'farm', x: 22, y: 18, by: [near.id] });
+    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'farm', x: 24, y: 18, by: [near.id] });
+    expect(a.view(0).plannedBuilds).toContainEqual({ kind: 'barracks', x: 22, y: 21, by: [near.id] });
     expect(a.view(2).plannedBuilds).toEqual([]);
 
     // Kun kaikki läheiset ja kaukaiset työmaat ovat alkaneet, plannedBuilds on tyhjä.
