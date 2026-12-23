@@ -431,7 +431,10 @@ function spotFor(m: Mind, e: Economy, kind: BuildingKind): Vec | null {
     const towers = m.v.buildings.filter((b) => b.kind === 'archerTower' || b.kind === 'cannonTower');
     // Saaristossa toinen torni sille rannalle, jolle vihollisen laivoja on nähty.
     const shore = m.shore && towers.length > 0 && gap(m.shore, home) < 22 ? toward(m.shore, home, 3) : null;
-    const want = shore ?? (towers.length === 0 ? at(7) : m.mine ? toward(m.mine, at(40), 3) : at(5));
+    // Kodin kaivoksen loputtua m.mine on toisella saarella: sen viereen tehty torni ei ole kodin torni (homeTowers), joten
+    // torneja rakennettiin loputtomasti (yhdessä ottelussa 41).
+    const near = m.mine && (!X(m, 'k') || !m.isles || gap(m.mine, home) < 14) ? m.mine : null;
+    const want = shore ?? (towers.length === 0 ? at(7) : near ? toward(near, at(40), 3) : at(5));
     return bestSpot(m, kind, want, 9, (c) => gap(c, want) + (towers.some((b) => gap(centreOf(b), c) < 4) ? 6 : 0), e.failed);
   }
   if (kind === 'scoutTower') return m.outpost && bestSpot(m, kind, m.outpost, 6, (c) => gap(c, m.outpost!), e.failed);
