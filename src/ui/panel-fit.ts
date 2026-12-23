@@ -3,7 +3,7 @@
 
 /** Kokeillaan järjestyksessä: yksi palsta, kaksi kapeaa (näytön keskikohta jää näkyviin), kaksi, kolme, ja kolme ilman yksittäisten lajien omia osia. */
 const LEVELS = ['', 'leveys-2 kapeat', 'leveys-2', 'leveys-3', 'leveys-3 karsittu'];
-/** Rakennusvalikon kanssa yksi palsta: täydet napit, tiiviit napit neljässä sarakkeessa, ja samat ilman selitysriviä. */
+/** Rakennusvalikon kanssa yksi palsta, jonka jokaisella tasolla on oma vakiokorkeutensa (style.css): napit kahdessa, kolmessa tai neljässä sarakkeessa. */
 const BUILDER_LEVELS = ['rakentaja', 'rakentaja tiivein-1', 'rakentaja tiivein-1 tiivein-2'];
 const CHECK_MS = 250; // saman valinnan sisältö tarkistetaan enintään näin usein, jotta iso taistelu ei hidastu
 

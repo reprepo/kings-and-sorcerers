@@ -14,7 +14,7 @@ import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier,
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
-import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
+import { buildHelp, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { PanelFit } from './panel-fit';
 import { cargoText, holdLine, STANCE_UI } from './panel-text';
 import { gatherLabel, returnLabel } from './queue';
@@ -316,7 +316,7 @@ export class Panel {
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
     this.shops = BUILD_GROUPS.map((g) => new Shop(new Map(g.kinds.map((k) =>
-      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
+      [k, { name: BUILDING_NAMES[k], help: buildHelp(k), picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
     this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
@@ -355,7 +355,8 @@ export class Panel {
       h('header', {}, this.title, h('span', { class: 'yhteydet' }, this.live, this.known, this.missing)),
       // Leveässä paneelissa (panel-fit.ts) tiedot, toimet ja käskyt ovat omissa palstoissaan.
       h('div', { class: 'vieritys' },
-        h('div', { class: 'tiedot' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.loads, this.cargo, this.hidden, this.gear, this.queue.el, this.collected.el, this.farRow),
+        h('div', { class: 'tiedot' }, this.soloStats.el, this.kinds, h('div', { class: 'tilarivi' }, this.state, this.solo), this.loads, this.cargo,
+          h('div', { class: 'jonorivi' }, this.hidden, this.gear, this.queue.el, this.collected.el, this.farRow)), // rakentajan paneelissa yksi rivi
         h('div', { class: 'toimet' }, this.promote.el, ...this.magic.els, this.buildBox),
         this.combat),
       commands,
@@ -489,6 +490,7 @@ export class Panel {
       + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', ')
       + (s.burrow.tally === 'all' && s.burrow.of === s.total ? (fi ? ' maan alla' : ' underground') : '')
       + (s.land.tally === 'all' && s.land.of === s.total ? (fi ? ' maassa' : ' on the ground') : ''));
+    setAttr(this.state, 'title', this.state.textContent ?? ''); // rakentajan paneelissa tila on yhdellä rivillä
     // Numerot ovat samat kuin kartalla. Yksittäinen käsky näkyy jo reittinä, joten siitä ei tehdä listaa.
     const q = state.queue, known = q && (q.labels.length > 1 || state.collected.length) ? q.labels : [];
     this.queue.set(q && q.count < s.total
