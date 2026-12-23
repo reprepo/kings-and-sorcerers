@@ -1105,4 +1105,4 @@ Käyttäjän päätös: samalla käskyllä lähtevät laivat kulkevat lippulaiva
 | 2 taistelulaivaa, hävittäjä, ilmatorjunta | 55 s | 89 s | 0,7/4 | 3,8/4 |
 | 4 taistelulaivaa | 56 s | 89 s | 0,8/4 | 3,5/4 |
 
-Ennen-luvuissa aika on laskettu lippulaivan matkan loppuun (90 s). Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.
+Lippulaivan oma matka kesti noin 90 sekuntia kummallakin säännöllä, ja bonuksen luvut ovat keskiarvoja koko sen matkalta. Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.
