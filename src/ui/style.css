@@ -255,8 +255,13 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Sulamisvaroitus kapeammaksi: siinä on oma varoituskuvake, joten talven kuvake väistyy sen ajaksi */
 .ylapalkki.tiivis-7 .kausi-pilleri:has(> .sulaa-merkki:not([hidden])) > .kausi-kuvake { display: none; }
 .ylapalkki.tiivis-7 .sulaa-merkki { padding-inline: 5px; font-size: 12px; }
-.ylapalkki.tiivis-8 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
-.ylapalkki.tiivis-8 > * { white-space: nowrap; }
+/* Viimeinen keino ennen toista riviä: sulamisvaroituksesta jäävät kuvake ja sekunnit (tapahtumaloki ja vihje kertovat loput) */
+.ylapalkki.tiivis-8 { gap: 4px; }
+.ylapalkki.tiivis-8 .sulaa-nimi { display: none; }
+.ylapalkki.tiivis-8 .vara { font-size: 15px; gap: 3px; }
+.ylapalkki.tiivis-8 .nopeus > button { padding-inline: 4px; }
+.ylapalkki.tiivis-9 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
+.ylapalkki.tiivis-9 > * { white-space: nowrap; }
 
 /* ---- Pikkukartta ---- */
 .minimap { position: absolute; left: 10px; top: 10px; padding: 6px; line-height: 0; }
@@ -1378,7 +1383,7 @@ input::placeholder { color: #75603f; }
 
 /* Leveällä ruudulla lista mahtuu yläpalkin viereen; pikkukartta siirtyy ylös vasta kun yläpalkki ei varmasti ylety päälle */
 @media (min-width: 1500px) { .hallitut { top: 10px; } }
-.hud:has(> * > .ylapalkki.tiivis-8):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
+.hud:has(> * > .ylapalkki.tiivis-9):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
 /* Tutoriaalin korkea kortti nostaa Piilota UI -napin listan paikalle: lista siirtyy kortin vasemmalle puolelle ohjepalkin alle */
 @media (max-width: 1499.98px) { .hud:has(> * > .tutoriaali) .hallitut { top: 134px; right: 362px; } }
 @media (min-width: 2100px) { .minimap { top: 10px; } }
