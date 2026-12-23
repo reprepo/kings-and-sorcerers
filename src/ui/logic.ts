@@ -1,6 +1,6 @@
 // Käyttöliittymän puhdas logiikka: valinta, käskyjen rakentaminen ja valinnan yhteenveto.
 // Ei DOMia, jotta tämän voi testata sellaisenaan.
-import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isShip } from '../sim/data';
+import { AIRCRAFT, GROUND_SPLASH, TRANSPORT_SLOTS, canAutocast, canBoard, cargoSize, hasAutocast, isCarrier, isCaster, isMain, isScout, isShip } from '../sim/data';
 import { STATS, TOWERS, canAttack, hasMainGun, isArmed } from '../sim/units';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, TPS } from '../sim/types';
 import type { AllyBuildingView, AllyView, AutoCast, AutoKind, BuildingKind, BuildingView, ClimateView, CommandSpec, FerryDuty, OwnView, SpellKind, Stance, UnitKind, UnitState, Vec } from '../sim/types';
@@ -66,7 +66,7 @@ export function nextCarrier(own: readonly OwnView[], units: readonly OwnView[], 
 }
 /** Pelkkä tilannekysely: sen vie aina viestinviejä, koska kyyhky ei tuo tietoja takaisin. */
 export const isStatusQuery = (s: CommandSpec): boolean => s.kind === 'none' && !s.then?.length
-  && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks].every((v) => v === undefined);
+  && [s.stance, s.hold, s.returnHome, s.repeat, s.burrow, s.shieldWall, s.land, s.trap, s.trapAll, s.autocast, s.looks, s.unqueue].every((v) => v === undefined);
 /** Omat joukot ilman hallittuja. */
 export const ownOnly = (own: readonly OwnView[]): OwnView[] => own.filter((u) => !u.thrall);
 
@@ -148,9 +148,9 @@ export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean
 /** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat ja hallitut jäävät pois. */
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind) && !u.thrall).map((u) => u.id);
 
-/** Yhteydessä olevat, joilla ei ole tehtävää. */
+/** Yhteydessä olevat, joilla ei ole tehtävää. scout = kaikki tiedustelijat, myös lentävä ja purjehtiva. */
 export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
-  own.filter((u) => u.kind === kind && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
+  own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
 
 /** Seuraava joutilas nykyisen valinnan jälkeen. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
@@ -178,6 +178,7 @@ export type StepIntent =
   | { type: 'patrol'; at: Vec }                                           // partioi: edestakaisin, Shiftillä useamman pisteen kierros
   | { type: 'attack'; at: Vec; targetId?: number; own?: 'own' | 'ally'; ground?: boolean; line?: Vec[]; areaRadius?: number } // own = targetId on oma tai liittolaisen
   | { type: 'gather'; at: Vec; what: Resource; areaRadius?: number }
+  | { type: 'deliver'; at: Vec; what?: Resource; buildingId?: number }      // vie kuorma varastoon: buildingId tai lähin. what = vain tätä kantavat
   | { type: 'build'; building: BuildingKind; at: Vec; tiles?: Vec[] }
   | { type: 'assist' | 'repair'; buildingId?: number; targetId?: number; at: Vec; areaRadius?: number }
   | { type: 'dismantle'; buildingId: number; at: Vec }                     // työläiset purkavat oman valmiin rakennuksen, puut palautetaan
@@ -214,6 +215,7 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
   return units.filter((u) => {
     if (!isCommandable(u)) return false;
     if (type === 'gather') return u.kind === 'worker' && !u.thrall;
+    if (type === 'deliver') return u.kind === 'worker' && !u.thrall && u.carrying !== null;
     if (type === 'build' || type === 'assist' || type === 'repair') return isBuilder(u.kind) && !u.thrall; // kuningas auttaa työläisen aloittamaa
     if (type === 'dismantle') return u.kind === 'worker' && !u.thrall;
     if (type === 'attack') return hasMainGun(u.kind) || u.kind === 'worker' || (canAttack(u.kind) && !main); // hauras kuljetuslaiva ja vakooja hyökkäävät vain ilman muita aseistettuja
@@ -234,6 +236,21 @@ export function recipients(units: readonly OwnView[], type: Intent['type'] | Ste
     if (type === 'looks') return u.kind === 'decoy' && u.live; // ulkoasun vaihto vaatii yhteyden
     return true;
   });
+}
+
+/** Palauttaako hakunappi kuorman: kaikki valitut työläiset kantavat jotain ja joku tätä. Jos osa on tyhjin käsin, nappi hakee:
+ *  silloin kantavatkin vievät ensin kuormansa. */
+export function returnsLoad(units: readonly OwnView[], what: Resource): boolean {
+  const workers = recipients(units, 'gather');
+  return workers.every((u) => u.carrying !== null) && workers.some((u) => u.carrying === what);
+}
+/** Ottaako oma rakennus tämän kuorman vastaan: päärakennus kaiken, lumber mill puun. */
+export const takesLoad = (b: BuildingView, what: Resource): boolean => b.progress >= 1 && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill'));
+
+/** Lähin oma varasto, johon tämän kuorman voi viedä. */
+export function nearestLoadDrop(buildings: readonly BuildingView[], from: Vec, what: Resource): BuildingView | null {
+  const d = (b: BuildingView): number => Math.hypot(b.x + b.size / 2 - from.x, b.y + b.size / 2 - from.y);
+  return buildings.filter((b) => takesLoad(b, what)).sort((a, b) => d(a) - d(b) || a.id - b.id)[0] ?? null;
 }
 
 /** Voiko oman tai liittolaisen joukon tuhota A-käskyllä: ei kuningasta, kuningasta kuljettavaa eikä piilossa olevaa (maan alla, sukelluksissa, kyydissä). */
@@ -356,7 +373,7 @@ export interface Summary {
 /** Tulitilat napin palkin järjestyksessä vasemmalta: punainen, keltainen, vihreä. Nappi kiertää tässä järjestyksessä. */
 export const STANCES: readonly Stance[] = ['dontAttack', 'whenAttacked', 'fireAtWill'];
 export const KIND_ORDER: readonly UnitKind[] = ['commander', 'minicommander', 'swordsman', 'shieldBearer', 'spearman', 'archer', 'cavalry', 'centaur', 'catapult', 'powderCart',
-  'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'messenger', 'pigeon', 'worker'];
+  'giant', 'skeleton', 'skeletonArcher', 'skeletonRider', 'griffinRider', 'flyingWagon', 'fighter', 'bomber', 'airTransport', 'flagship', 'battleship', 'antiAirShip', 'fighterShip', 'fireShip', 'submarine', 'minelayer', 'transportShip', 'mole', 'spy', 'sorcerer', 'weatherMage', 'necromancer', 'apprentice', 'decoy', 'scout', 'scoutPlane', 'scoutShip', 'messenger', 'pigeon', 'worker'];
 const STATE_ORDER: readonly Activity[] = ['fighting', 'blocked', 'build', 'repair', 'dismantle', 'gold', 'wood', 'riders', 'shuttle', 'unload', 'follow', 'moving', 'idle'];
 const tally = (n: number, of: number): Tally => (n === 0 ? 'none' : n === of ? 'all' : 'some');
 

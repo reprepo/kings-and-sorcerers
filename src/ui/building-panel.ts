@@ -3,9 +3,9 @@ import { researchName, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch, isUpgrade } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
-import { makersOf, mergeProduction } from './building-selection';
+import { makersOf, mergeProduction, queuesTitle } from './building-selection';
 import { button, h, setAttr, setText, show } from './dom';
-import { isQuotaMode, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, type Shortage } from './economy';
+import { isQuotaMode, offeredProducts, productCounter, productInfo, productsOf, shortage, SHIFT_STEP, usesQuota, waitingInfo, type Shortage } from './economy';
 import { BUILDING_ACTION_KEYS, REPEAT_KEY, TOWER_KEYS, productKey } from './hotkeys';
 import { productPicture } from './icons';
 import { BUILDING_HELP, BUILDING_NAMES, percent, productName, researchHelp, UNIT_HELP, UPGRADE_HELP } from './names';
@@ -256,10 +256,12 @@ export class BuildingPanel {
     }
 
     // Työmaan jonoon saa lisätä joukkoja, mutta kehitykset ja päivitykset odottavat valmista rakennusta.
-    const kinds = [...new Set(all.flatMap((x) => productsOf(x.kind, s.town.faction, s.town.mapKind ?? 'classic').filter((k) => x.progress >= 1 || isUnit(k))))];
+    const kinds = [...new Set(all.flatMap((x) => offeredProducts(x.kind, s.town).filter((k) => x.progress >= 1 || isUnit(k))))];
     show(this.making, kinds.length > 0);
     show(this.unfinished, !ready);
-    const note = NOTES[b.kind] ?? BUILDING_HELP[b.kind];
+    const note = b.kind === 'knowledgeTower' && ready && !kinds.length
+      ? tr('Everything has been researched. It is kept even if the tower falls.', 'Kaikki on kehitetty. Taidot säilyvät, vaikka torni tuhoutuisi.')
+      : NOTES[b.kind] ?? BUILDING_HELP[b.kind];
     show(this.note, ready && note !== '');
     setText(this.note, note);
     if (!kinds.length) return;
@@ -282,12 +284,12 @@ export class BuildingPanel {
     })));
     show(this.queue, !many);
     show(this.rows, many);
-    if (many) { this.updateRows(all); return; }
+    if (many) { this.updateRows(all, kinds); return; }
 
     const waitingQueue = ready && !!b.queue[0]?.unpaid;
     show(this.repeatMark, !!b.repeat || waitingQueue);
     if (waitingQueue) {
-      const frontInfo = productInfo(s.town, b.queue[0]!.kind);
+      const frontInfo = waitingInfo(s.town, b.queue[0]!.kind);
       const lack = frontInfo ? shortage(s.town.resources, { ...frontInfo.cost, food: frontInfo.food }) : null;
       const waitMsg = lack
         ? (fi ? `Odottaa varoja (${lack.text.toLowerCase()}).` : `Waiting for resources (${lack.text.toLowerCase()}).`)
@@ -329,12 +331,12 @@ export class BuildingPanel {
   }
 
   /** Monta valittua: rivi rakennusta kohti kertoo, mitä on tekeillä ja montako odottaa. Klikkaus valitsee vain sen rakennuksen. */
-  private updateRows(all: readonly BuildingView[]): void {
+  private updateRows(all: readonly BuildingView[], kinds: readonly ProductKind[]): void {
     const total = all.reduce((n, b) => n + b.queue.length, 0);
     show(this.repeatMark, all.some((b) => b.repeat));
     setText(this.repeatMark, all.every((b) => b.repeat) ? tr('\u21bb Repeat on', '\u21bb Toisto päällä') : tr('\u21bb Repeat on in some', '\u21bb Toisto päällä osassa'));
     show(this.queueTitle, true);
-    setText(this.queueTitle, tr(`In queues: ${total}. Each building gets the order.`, `Jonoissa ${total}. Käsky menee jokaiselle.`));
+    setText(this.queueTitle, queuesTitle(total, kinds));
     while (this.rowDoms.length < all.length) {
       const row = new Row((id) => this.act.pickBuilding(id), this.pictures);
       this.rowDoms.push(row);

@@ -236,8 +236,8 @@ export function pickFocus(view: GameView, mode: ShowcaseMode): Vec {
 
 // ---- Haettavien klippien tunnistus ----
 
-const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer']);
-const NOT_RAIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>([...SHIPS, 'fighter', 'bomber', 'airTransport', 'worker', 'messenger']);
+const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer', 'scoutShip']);
+const NOT_RAIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>([...SHIPS, 'fighter', 'bomber', 'airTransport', 'scoutPlane', 'worker', 'messenger']);
 
 /** Tunnistettu tapahtuma. own = tapahtuma näkyy parhaiten näkymän omalle pelaajalle (puolustaja, laivaston tai rakennuksen omistaja). */
 export interface ClipEvent {

@@ -109,6 +109,8 @@ const UNIT_HELP_EN: Record<TrainableKind, string> = {
   flagship: "The commander's ship: very slow, but with a very long range.",
   fireShip: 'Explodes among enemy ships, or at the shore when ordered.',
   submarine: 'Maps the terrain hidden underwater. Visible only near the shore.',
+  scoutPlane: 'Unarmed flyer who maps the terrain from above and brings the map home.',
+  scoutShip: 'Fast unarmed ship. Maps seas and shores, reports at a shipyard.',
   shieldBearer: 'Shields units behind it from arrows and stuns attackers.',
   centaur: 'Shoots while running. Fragile.',
   powderCart: 'Blows up walls, or waits disguised as a trap.',
@@ -145,6 +147,8 @@ const UNIT_HELP_FI: Record<TrainableKind, string> = {
   flagship: 'Komentajan laiva: hyvin hidas, mutta kantama on hyvin pitkä.',
   fireShip: 'Räjähtää vihollislaivojen keskellä tai käskystä rannassa.',
   submarine: 'Piirtää karttaa piilossa veden alla. Näkyy vain rannan lähellä.',
+  scoutPlane: 'Aseeton lentäjä, joka piirtää karttaa ilmasta ja tuo sen kotiin.',
+  scoutShip: 'Nopea ja aseeton. Piirtää meret ja rannat, tuo kartan telakalle.',
   shieldBearer: 'Suojaa takana olevia nuolilta ja tainnuttaa lyöjiä.',
   centaur: 'Ampuu juostessaan. Hauras.',
   powderCart: 'Räjäyttää muureja tai väijyy naamioituna ansana.',
@@ -207,6 +211,8 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
   },
 ), (text, k) => text + seaExtra(k as BuildingKind));
 
+/** Puolten järjestys kaikissa valinnoissa: uusi ottelu, verkkopeli ja tutoriaali. */
+export const FACTION_ORDER: readonly Faction[] = ['brute', 'noble'];
 export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);

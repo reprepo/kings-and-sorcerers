@@ -125,7 +125,8 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
   it('kotiinpaluun nappi: maajoukot kotiin, laivat ja sukellusvene telakalle', () => {
     expect(homeKind([unit('swordsman'), unit('fighterShip')])).toBe('land');
     expect(homeKind([unit('fighterShip'), unit('battleship')])).toBe('ships');
-    expect(homeKind([unit('submarine')])).toBe('submarine');
+    expect(homeKind([unit('submarine')])).toBe('mapShips');
+    expect(homeKind([unit('scoutShip')])).toBe('mapShips');
   });
 });
 

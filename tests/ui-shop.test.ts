@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { IMAGES } from '../src/render/art';
-import { Shop, type Offer, type Ware } from '../src/ui/shop';
+import { Shop, breakable, type Offer, type Ware } from '../src/ui/shop';
 
 /** Pieni DOM-korvike: vain se, mitä Shop ja kuvakkeet tarvitsevat. */
 class FakeEl {
@@ -98,4 +98,10 @@ describe('rakennusvalikon napit', () => {
     expect((shop.detail as unknown as FakeEl).textContent).toContain('Ampuu kaukaa.');
     expect(button.find('kesto')).toBeNull();
   });
+});
+
+it('pitkä rakennuksen nimi tavuttuu yhdyssanan rajalta eikä katkea keskeltä sanaa', () => {
+  expect(breakable('Ilmakeskus')).toBe('Ilma\u00adkeskus');
+  expect(breakable('Tiedustelukone')).toBe('Tiedustelu\u00adkone');
+  expect(breakable('Keskus')).toBe('Keskus');
 });

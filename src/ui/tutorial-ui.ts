@@ -26,6 +26,9 @@ export function retryButton(state: Pick<TutorialState, 'stepIndex' | 'stepCount'
   return button(label, () => onretry(state.stepIndex), { cls: 'paanappi' });
 }
 
+/** Ohjeen näppäin samalla tavalla kuin napissa: "Liiku [M]" näkyy muodossa "Liiku (m)". */
+const asOnButtons = (text: string): string => text.replace(/\[([A-Z])\]/g, (_, key: string) => `(${key.toLowerCase()})`);
+
 export interface TutorialUiActions {
   focusSpot(): void;
   dismissSlowMo(): void;
@@ -184,7 +187,7 @@ export class TutorialPanel {
     show(this.slowBadge, slowMoActive);
     this.el.classList.toggle('lavavalo', slowMoActive);
     setText(this.title, fi ? state.titleFi : state.titleEn);
-    const body = fi ? state.bodyFi : state.bodyEn;
+    const body = asOnButtons(fi ? state.bodyFi : state.bodyEn);
     setText(this.body, body);
     const step = `${fi}${state.stepId}`;
     if (step !== this.pageStep) { this.pageStep = step; this.page = 0; this.content.scrollTop = 0; } // uusi vaihe alkaa tekstin alusta
@@ -194,13 +197,13 @@ export class TutorialPanel {
       { class: item.done ? 'valmis' : '' },
       checkMark(item.done, i),
       // Vapaaehtoisen merkintä on yliviivattavan tekstin ulkopuolella, joten se pysyy luettavana myös tehtynä.
-      h('span', {}, h('span', { class: 'kohta' }, fi ? item.labelFi : item.labelEn),
+      h('span', {}, h('span', { class: 'kohta' }, asOnButtons(fi ? item.labelFi : item.labelEn)),
         ...(item.optional ? [' ', inkBox(h('span', { class: 'vapaaehtoinen' }, tr('optional', 'vapaaehtoinen')), 321)] : [])),
     )));
 
     const tipText = fi ? state.tipFi : state.tipEn;
     show(this.tip, !!tipText);
-    if (tipText) setText(this.tip, tipText);
+    if (tipText) setText(this.tip, asOnButtons(tipText));
 
     show(this.focusBtn, state.spotlight !== null);
     show(this.resumeBtn, slowMoActive && !state.canContinue);

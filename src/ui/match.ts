@@ -31,7 +31,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
+  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nearestLoadDrop, returnsLoad, takesLoad, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -44,7 +44,7 @@ import { isLitAt, Minimap } from './minimap';
 import { fromNearEnd, mineLines, mineRow, planMines, type MinePlan } from './mines';
 import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
 import { FORGE_FAIL } from './draft';
-import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
+import { chatSeat, eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
 import { localRules } from '../net/local';
 import type { EliminatedNotice } from '../net/protocol';
@@ -53,6 +53,7 @@ import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
 import { KingNames } from './king-names';
 import { buildingInline, BUILDING_NAMES, FACTION_NAMES, KIND_NAMES, leaderFrom, requiresText, setHelpMap } from './names';
+import { LineOrders } from './line-orders';
 import { formatTime, resolveBox } from './logic';
 import { Panel, type Aim, type PanelActions } from './panel';
 import { freeCenter } from './panel-fit';
@@ -61,7 +62,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -110,6 +111,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
   {
     query: 'Units are in contact, so their info is already up to date',
     gather: 'Only workers gather gold and wood',
+    deliver: 'The selected workers are not carrying anything',
     build: 'Only workers can build this',
     assist: 'Only workers and the king can build',
     repair: 'Only workers and the king can repair',
@@ -126,6 +128,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
   {
     query: 'Joukot ovat yhteydessä, joten tiedot ovat jo ajan tasalla',
     gather: 'Vain työläiset hakevat kultaa ja puuta',
+    deliver: 'Valitut työläiset eivät kanna mitään',
     build: 'Tätä rakentavat vain työläiset',
     assist: 'Vain työläiset ja kuningas rakentavat',
     repair: 'Vain työläiset ja kuningas korjaavat',
@@ -182,6 +185,7 @@ export class Match {
   private dragArea: { action: AreaAction; center: Vec; cursor: Vec; radius: number; scan: AreaScan | null; key: string } | null = null;
   private lastAction: { id: AreaAction; t: number; pushedShift?: boolean } | null = null;
   private dragLine: { mode: 'move' | 'attack' | 'fight'; raw: Vec[]; key: string } | null = null;
+  private lineOrders = new LineOrders();
   private overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, areaAim: null, areaDrag: null, preview: null, formation: null, flashes: [], selectedBuildings: [], selectedMine: null, placing: null, queuedBuilds: [] };
   private previewKey = '';
   private placedKey = '';
@@ -576,6 +580,7 @@ export class Match {
         };
     });
     this.overlay.queued = queued;
+    this.overlay.lines = this.lineOrders.visible(this.view.routes, this.selected, this.collected.flatMap(({ intent: i }) => ('line' in i && i.line ? [i.line] : [])), this.view.tick);
     const { own, buildings, resources, upgrades } = this.view;
     const { ghosts, remaining } = queuedBuildGhosts(resources, this.view.plannedBuilds, this.collected);
     this.overlay.queuedBuilds = ghosts;
@@ -765,7 +770,7 @@ export class Match {
       else this.hud.say(result === 'ok' ? tr('Forgery complete.', 'Väärennös on valmis.') : FORGE_FAIL[result]);
     };
     const tabs = this.hud.goOnline(chat, sign.el);
-    chat.update(lobby.state.chat, game.seat);
+    chat.update(lobby.state.chat, chatSeat(lobby.state, game.seat));
     return { link, state: new NetState(game.seat), sign, menu, chat, tabs, rematch: null };
   }
   /** Huoneen tila muuttui: yhteys, tauko, viestit tai tulos. */
@@ -777,7 +782,7 @@ export class Match {
     net.rematch?.update(s);
     this.hud.setSpectatorAllowed(s.spectatorAllowed);
     if (!net.state.online) this.editor?.unanswered();
-    const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
+    const fresh = s.chat.length ? net.chat.update(s.chat, chatSeat(s, net.link.game.seat)) : [], last = fresh.at(-1);
     if (fresh.length) this.audio.play('chatMsg');
     if ((net.tabs.arrived(fresh.length) || (fresh.length > 0 && this.hud.isUiHidden())) && last) this.hud.say(`${last.name}: ${last.text}`);
     if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
@@ -1066,11 +1071,31 @@ export class Match {
       return;
     }
     if (!hit && m) { if (!shift) this.selectMine(m); return; }
-    if (!hit) { if (!shift) this.select(new Set()); return; }
+    if (!hit) { if (!shift) this.select(new Set()); else this.unqueueAt(tile); return; }
     if (double) {
       const same = units.filter((u) => u.kind === hit.kind && u.thrall === hit.thrall && u.sx >= 0 && u.sy >= 0 && u.sx <= innerWidth && u.sy <= innerHeight).map((u) => u.id);
       this.select(shift ? new Set([...this.selected, ...same]) : new Set(same));
     } else this.select(applySelection(this.selected, [hit.id], shift));
+  }
+  /**
+   * Shift + klikkaus valittujen jonossa olevaan rakennukseen poistaa sen: vielä lähettämättömästä tai jo käsketystä jonosta.
+   * true = kohdalla oli poistettavaa.
+   */
+  private unqueueAt(p: Vec): boolean {
+    if (this.ended) return false;
+    const collected = uncollect(this.collected, p), hit = collected ? null : plannedAt(this.view.plannedBuilds, p, this.selected);
+    if (!collected && !hit) return false;
+    if (hit && this.tutorialPerms()?.commands.queue === false) { this.denyLocked(); return true; }
+    if (collected) this.collected = collected;
+    if (hit) {
+      const { by, ...unqueue } = hit;
+      this.wallPlan = this.wallPlan.filter((t) => unqueue.building !== 'wall' || t.x !== hit.x || t.y !== hit.y);
+      this.wallGates = this.wallGates.filter((t) => unqueue.building !== 'gate' || t.x !== hit.x || t.y !== hit.y);
+      this.send([{ unitIds: by, kind: 'none', points: [], unqueue }]);
+    } else this.audio.play('uiClick');
+    this.placedKey = '';
+    this.refresh();
+    return true;
   }
   private onScreen(p: Vec): boolean { return p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight; }
   setDragBox(box: Box | null): void { this.overlay.dragBox = box; }
@@ -1757,7 +1782,7 @@ export class Match {
     const action: AreaAction = what === 'gold' ? 'gatherGold' : 'gatherWood';
     const now = performance.now();
     if (this.lastAction?.id === action && now - this.lastAction.t < ACTION_DOUBLE_MS) {
-      if (this.lastAction.pushedShift && this.collected.length > 0 && this.collected[this.collected.length - 1]!.intent.type === 'gather') {
+      if (this.lastAction.pushedShift && this.collected.length > 0 && ['gather', 'deliver'].includes(this.collected[this.collected.length - 1]!.intent.type)) {
         this.collected = this.collected.slice(0, -1);
       }
       this.lastAction = null;
@@ -1765,6 +1790,13 @@ export class Match {
       return;
     }
     if (this.area === action && !this.input.shift) { this.cancelAim(); return; }
+    if (returnsLoad(workers, what)) { // kuorma olalla: nappi palauttaa sen
+      const drop = nearestLoadDrop(this.view.buildings, central(workers), what);
+      this.lastAction = { id: action, t: now, pushedShift: this.input.shift };
+      if (!drop) { this.audio.play('uiError'); this.hud.say(tr('You have no finished town hall to return it to', 'Sinulla ei ole valmista päärakennusta, johon kuorman voi viedä')); return; }
+      this.issue({ type: 'deliver', at: footprintCenter(drop), what }, this.input.shift);
+      return;
+    }
     const at = nearestResource(this.view, (this.input.shift && this.lastStop()) || central(workers), what);
     if (!at) {
       this.lastAction = { id: action, t: now, pushedShift: false };
@@ -1849,7 +1881,7 @@ export class Match {
     const at = placementTile(kind, mouse, this.mapSize);
     const shape = this.dragShape();
     const tiles = buildShapeTiles(kind, this.dragFrom ?? at, at, shape, this.spacing, this.mapSize);
-    const { remaining } = queuedBuildGhosts(this.view.resources, this.view.plannedBuilds, this.collected);
+    const { remaining } = queuedBuildGhosts(this.view.resources, plannedBeside(this.view.plannedBuilds, kind, tiles), this.collected);
     return planBuild(tiles, (t) => this.placeResult(kind, t), affordable(remaining, kind));
   }
   /** Aavemainen rakennus seuraa hiirtä. */
@@ -1858,7 +1890,7 @@ export class Match {
     const mouse = this.renderer.screenToTile(this.input.x, this.input.y), at = placementTile(this.placing, mouse, this.mapSize);
     const key = [
       this.placing, at.x, at.y, this.dragFrom?.x, this.dragFrom?.y,
-      this.input.alt ? 1 : 0, this.input.ctrl ? 1 : 0, this.spacing,
+      this.input.alt ? 1 : 0, this.input.ctrl ? 1 : 0, this.spacing, this.queueing(this.placing) ? 1 : 0,
       this.view.tick, this.view.resources.gold, this.view.resources.wood,
       this.view.plannedBuilds?.length ?? 0, this.collected.length,
     ].join();
@@ -1867,8 +1899,22 @@ export class Match {
     this.line = this.planAt(this.placing, mouse);
     this.overlay.placing = { kind: this.placing, tiles: this.line.tiles };
   }
+  /** Jääkö valittujen nykyinen jono voimaan, kun rakennus käsketään nyt. Muuten käsky korvaa jonon, eikä jono varaa paikkaa. */
+  private queueing(kind: BuildingKind): boolean {
+    return this.input.shift || this.dragShift || this.input.front || this.collected.length > 0 || (isWallPart(kind) && this.units().some((u) => this.wallCrew.has(u.id)));
+  }
+  /** Poistaisiko Shift + klikkaus tässä jonossa olevan rakennuksen: osoitin on sen päällä eikä riviä vedetä. */
+  private removesQueued(mouse: Vec): boolean {
+    if (!(this.input.shift || this.dragShift)) return false;
+    if (!this.placing) { if (this.aimMode || this.picking || this.area) return false; }
+    else if (this.dragFrom) {
+      const at = placementTile(this.placing, mouse, this.mapSize);
+      if (this.dragFrom.x !== at.x || this.dragFrom.y !== at.y) return false;
+    }
+    return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected) !== null;
+  }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
-    return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds);
+    return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds, this.queueing(kind) ? this.selected : undefined);
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
@@ -1911,7 +1957,9 @@ export class Match {
       return;
     }
     if (!this.dragFrom) return;
-    this.placeAt(sx, sy, queuedDrag);
+    const mouse = this.renderer.screenToTile(sx, sy);
+    if (queuedDrag && this.removesQueued(mouse)) this.unqueueAt(mouse);
+    else this.placeAt(sx, sy, queuedDrag);
     this.dragFrom = null;
     this.dragShift = false;
     if (!shift && this.collected.length > 0) this.sendQueue();
@@ -1974,7 +2022,15 @@ export class Match {
   }
 
   /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa. */
-  private issue(intent: StepIntent, shift: boolean, othersMove = false): void {
+  /** Oikea klikkaus varastoon: kantavat vievät kuormansa. Jos rakennus on vaurioitunut, rakentajat korjaavat sen sitten, ja
+   *  tyhjin käsin olevat aloittavat korjauksen heti. */
+  private issueDeliver(b: BuildingView, shift: boolean): void {
+    const at = footprintCenter(b), tut = this.tutorialPerms();
+    const fix: StepIntent | undefined = isDamaged(b) && (!tut || tut.commands.repair) ? { type: 'repair', buildingId: b.id, at } : undefined;
+    this.issue({ type: 'deliver', buildingId: b.id, at }, shift, !fix, fix);
+  }
+  /** after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
+  private issue(intent: StepIntent, shift: boolean, othersMove = false, after?: StepIntent): void {
     if (this.ended) return;
     const tut = this.tutorialPerms();
     if (tut) {
@@ -1982,7 +2038,7 @@ export class Match {
       if (intent.type === 'attack' && !tut.commands.attack) { this.denyLocked(); return; }
       if (intent.type === 'fight' && !tut.commands.fight) { this.denyLocked(); return; }
       if (intent.type === 'patrol' && !tut.commands.patrol) { this.denyLocked(); return; }
-      if (intent.type === 'gather' && !tut.commands.gather) { this.denyLocked(); return; }
+      if ((intent.type === 'gather' || intent.type === 'deliver') && !tut.commands.gather) { this.denyLocked(); return; }
       if (intent.type === 'assist' && !tut.commands.assist) { this.denyLocked(); return; }
       if (intent.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
       if (intent.type === 'dismantle') { this.denyLocked(); return; }
@@ -1992,7 +2048,14 @@ export class Match {
       if (intent.type === 'build' && !tut.buildings.includes(intent.building)) { this.denyLocked(); return; }
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
-    const step: Step = { intent, ...(othersMove ? { othersMove } : {}) };
+    const step: Step = { intent, ...(othersMove ? { othersMove } : {}) }, given: Step[] = after ? [step, { intent: after, othersMove: true }] : [step];
+    const front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
+    if (this.input.front) this.input.useFront();
+    if (front && (isEndless([step]) || intent.type === 'patrol') && this.units().some((u) => this.hasQueue(u))) {
+      this.audio.play('uiError');
+      this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
+      return;
+    }
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
       this.hud.say(last?.intent.type === 'follow'
@@ -2001,10 +2064,10 @@ export class Match {
       if (!shift) this.sendQueue();
       return;
     }
-    const onward = this.continuesWall(intent);
-    if (!onward && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
+    const onward = !front && this.continuesWall(intent);
+    if (!onward && !front && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
-    const specs = buildSpecs(this.units(), steps ?? [step], onward && !steps, this.mapSize);
+    const specs = buildSpecs(this.units(), steps ?? given, front ? 'first' : onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (intent.type === 'build' && intent.building === 'wall') this.wallPlan = [...this.wallPlan, ...buildTiles(intent)];
     if (intent.type === 'build' && intent.building === 'gate') this.wallGates = [...this.wallGates, intent.at];
@@ -2012,18 +2075,22 @@ export class Match {
       const c = footprintCenter({ ...at, size: BUILDINGS[intent.building].size });
       this.planned.set(`${c.x},${c.y}`, intent.building);
     }
-    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'dismantle' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type;
+    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'dismantle' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type === 'deliver' ? 'gather' : intent.type;
     const place = intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent);
     // Pelkät laivat: merkki sinne veteen, johon ne pysähtyvät.
     const wet = (intent.type === 'move' || intent.type === 'unload') && allShips(this.units()) ? nearestSea(this.knownAt, place) : null;
     this.flash(wet ?? place, tone);
-    if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
-    if (this.collected.length) { this.collected = [...this.collected, step]; this.sendQueue(); return; }
+    if (shift) { this.collected = [...this.collected, ...given]; this.refresh(); return; }
+    if (this.collected.length) { this.collected = [...this.collected, ...given]; this.sendQueue(); return; }
     const stay = this.placing === 'wall'; // muuria voi jatkaa heti
     this.setAimMode(null); this.setAreaMode(null); this.collected = [];
     if (stay) this.dragFrom = null; else this.stopPlacing();
     this.send(specs);
     if (intent.type === 'build' && isWallPart(intent.building)) for (const s of specs) for (const id of s.unitIds) this.wallCrew.add(id);
+  }
+  /** Onko joukolla kesken jotain, minkä pitää jatkua jonon edelle otetun käskyn jälkeen. Pelkkä keruu ei ole jono. */
+  private hasQueue(u: OwnView): boolean {
+    return u.queue.length > 0 || u.job === 'build' || u.job === 'repair' || u.job === 'dismantle';
   }
   /** Portti keskelle muuria, jota vielä rakennetaan. Null, jos portti ei ole suunnitellun muurin kohdalla. */
   private gateSteps(gate: Step, at: Vec): Step[] | null {
@@ -2039,9 +2106,10 @@ export class Match {
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
     const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true }) }));
     if (specs.length) this.soundCommand(specs);
+    this.lineOrders.sent(specs, this.view.tick);
     for (const spec of specs) {
       this.game.command(spec);
-      if (spec.append) continue;
+      if (spec.append || spec.first || spec.unqueue) continue;
       noteRequest(this.requested, this.view.own, spec);
       if (spec.kind !== 'none') for (const id of spec.unitIds) this.wallCrew.delete(id);
     }
@@ -2054,10 +2122,11 @@ export class Match {
       : primary.kind === 'unload' ? 'unload'
       : primary.kind === 'move' || primary.kind === 'follow' ? 'orderMove'
       : primary.kind === 'stop' ? 'orderStop'
-      : primary.kind === 'gather' ? 'orderGather'
+      : primary.kind === 'gather' || primary.kind === 'deliver' ? 'orderGather'
       : primary.kind === 'build' || primary.kind === 'assist' || primary.kind === 'repair' || primary.kind === 'mine' ? 'orderBuild'
       : primary.kind === 'cast' ? 'magic'
       : primary.kind === 'promote' ? 'orderMove'
+      : primary.unqueue ? 'uiClick'
       : primary.burrow !== undefined || primary.land !== undefined ? 'burrow'
       : 'uiClick';
     if (sfx) this.audio.play(sfx, sfx === 'magic' ? { gain: 0.55 } : undefined);
@@ -2432,10 +2501,10 @@ export class Match {
   }
 
   /** Työ, jonka oikea klikkaus tässä antaisi valituille rakentajille. */
-  private jobAt(p: Vec): { site: BuildingView } | { damaged: BuildingView } | { what: Resource } | null {
+  private jobAt(p: Vec): { site: BuildingView } | { damaged: BuildingView } | { drop: BuildingView } | { what: Resource } | null {
     const units = this.units();
     const b = buildingAt(this.view.buildings, p);
-    if (b) return !units.some((u) => isBuilder(u.kind) && !u.thrall) ? null : b.progress < 1 ? { site: b } : isDamaged(b) ? { damaged: b } : null;
+    if (b) return !units.some((u) => isBuilder(u.kind) && !u.thrall) ? null : b.progress < 1 ? { site: b } : recipients(units, 'deliver').some((u) => takesLoad(b, u.carrying!)) ? { drop: b } : isDamaged(b) ? { damaged: b } : null; // kuorma viedään ensin, sitten korjataan
     const what = units.some((u) => u.kind === 'worker' && !u.thrall) ? resourceAt(this.view, p) : null;
     return what && { what };
   }
@@ -2470,7 +2539,7 @@ export class Match {
     this.updateFormationPreview();
   }
   lineDragEnd(shift: boolean): void {
-    const drag = this.dragLine;
+    const drag = this.dragLine, slots = this.overlay.formation?.slots ?? [];
     this.cancelLineDrag();
     if (!drag || this.frozen || this.ended) return;
     const line = drag.raw;
@@ -2479,7 +2548,9 @@ export class Match {
       return;
     }
     this.tutorial?.notifyTutorial('formation');
-    this.issue({ type: drag.mode, at: curveCenter(line), line }, shift);
+    const at = curveCenter(line);
+    this.lineOrders.drawn(drag.mode, line, slots, at);
+    this.issue({ type: drag.mode, at, line }, shift);
   }
   cancelLineDrag(): void {
     this.dragLine = null;
@@ -2640,6 +2711,7 @@ export class Match {
     }
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
     else if ('damaged' in job) this.issue({ type: 'repair', buildingId: job.damaged.id, at: footprintCenter(job.damaged) }, shift, true);
+    else if ('drop' in job) this.issueDeliver(job.drop, shift);
     else this.issue({ type: 'gather', what: job.what, at: { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } }, shift, true);
   }
 
@@ -2744,6 +2816,9 @@ export class Match {
         const at = footprintCenter(job.damaged);
         this.issue({ type: 'repair', buildingId: job.damaged.id, at }, shift, true);
         this.minimap.ping(at, 'build');
+      } else if ('drop' in job) {
+        this.issueDeliver(job.drop, shift);
+        this.minimap.ping(footprintCenter(job.drop), 'gather');
       } else {
         const at = { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
         this.issue({ type: 'gather', what: job.what, at }, shift, true);
@@ -2880,8 +2955,9 @@ export class Match {
         });
       }
       if (this.placing) lines.push({ text: BUILDING_NAMES[this.placing], cls: 'rakennus' });
-      const plan = this.placing && this.line;
-      if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
+      const plan = this.placing && this.line, removes = this.removesQueued(this.renderer.screenToTile(this.input.x, this.input.y));
+      if (removes) lines.push({ text: tr('Click: remove from the queue', 'Klikkaus: poista jonosta'), cls: 'attack' });
+      else if (plan && !plan.free && plan.tiles.every((t) => t.result === plan.tiles[0]!.result)) lines.push({ text: this.placeFail(plan.tiles[0]!), cls: 'attack' });
       else if (plan && this.placing === 'shipyard' && plan.tiles.length === 1 && plan.tiles[0]!.result === 'ok') {
         const where = dockHint(this.view, plan.tiles[0]!.at);
         if (where) lines.push({ text: where, cls: 'rakennus' });
@@ -2964,7 +3040,7 @@ export class Match {
               else if (m && m.workers >= m.maxWorkers) lines.push({ text: `${tr('Gold mine is full', 'Kultakaivos on täynnä')} (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
               else lines.push({ text: `${tr('Right-click: gather gold', 'Oikea klikkaus: hae kultaa')}${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
             } else {
-              const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : '';
+              const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : 'drop' in job ? tr('return the load', 'palauta kuorma') : '';
               if (hint) lines.push({ text: `${tr('Right-click', 'Oikea klikkaus')}: ${hint}`, cls: '' });
             }
           }

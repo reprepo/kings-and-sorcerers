@@ -5,7 +5,7 @@ import type { Forgery } from './deceit';
 import {
   MAP_SIZE, idx, mapSizeOf,
   type AutoCast, type AutoKind, type BuildingKind, type Chart, type CommandSpec, type Faction, type GameView, type HitView, type Job, type LetterView, type MineSpec, type PlayerId, type ProdMode, type ProductKind, type QueueStep, type RallyPoint, type SpellKind, type Stance, type Team,
-  type DevRules, type FerryDuty, type MapKind, type SeaSide, type UnitKind, type UnitState, type ResearchKind, type UpgradeKind, type Vec, type Whirlpool, sideColors,
+  type DevRules, type FerryDuty, type MapKind, type SeaSide, type UnitKind, type UnitState, type ResearchKind, type UpgradeKind, type Vec, type Whirlpool, sideColors, type Unqueue,
 } from './types';
 import { computeRegions, type Regions } from './regions';
 import type { IslandSpec } from './archipelago';
@@ -35,6 +35,7 @@ export interface Step {
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
+  once?: true;             // jonon edelle otettu vaihe: se ei jää toistuvaan jonoon
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
@@ -64,6 +65,8 @@ export interface Order {
   by: PlayerId;            // kenen käsky
   kind: CommandSpec['kind'];
   append: boolean;         // vaiheet lisätään joukon jonon perään
+  first?: true;            // vaiheet tehdään heti, ja keskeytynyt vaihe ja jono jatkuvat niiden jälkeen
+  unqueue?: Unqueue;       // jonosta poistettava, vielä aloittamaton rakennus
   steps: Step[];
   stance?: Stance;
   hold?: boolean;
@@ -344,7 +347,7 @@ export interface Unit {
 
   // Manaaja ja luurangot (corpses.ts)
   raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
-  learned: Memory[];       // manaajan kuolleilta lukemat tiedot, joita pelaaja ei ole vielä saanut
+  learned: Memory[];       // manaajan kuolleilta lukemat tiedot ja nähdyt kuninkaan kaatumiset, joita pelaaja ei ole vielä saanut
 
   // Merellä
   readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
@@ -362,6 +365,7 @@ export interface Unit {
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
   loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
+  unqueued?: (Unqueue & { seq: number })[]; // jonosta poistetut rakennukset, joiden rakennuskäsky on vielä matkalla (orders.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa

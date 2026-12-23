@@ -1,9 +1,10 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
 import { AIRCRAFT, FIRE_SHIP, isShip } from '../sim/data';
-import { T, TPS, type AllyView, type BuildingKind, type EnemyView, type GameView, type HitView, type OwnView, type SpellAreaView, type UnitKind, type Vec } from '../sim/types';
+import { T, type AllyView, type BuildingKind, type EnemyView, type GameView, type HitView, type OwnView, type SpellAreaView, type UnitKind, type Vec } from '../sim/types';
+import { Alarms, type Alarm, type Threat } from './alarms';
 import type { PlayOptions, SfxName } from './sfx';
-import { spatialize, type CameraView } from './spatial';
+import { panTo, spatialize, type CameraView } from './spatial';
 
 export interface WorldSoundSink {
   play(name: SfxName, opts?: PlayOptions): void;
@@ -27,10 +28,11 @@ const HIT_SFX: Record<HitView['kind'], SfxName> = {
 
 const HOOF_KINDS: ReadonlySet<UnitKind> = new Set(['cavalry', 'scout', 'messenger', 'minicommander', 'centaur', 'skeletonRider']);
 const SKELETONS: ReadonlySet<UnitKind> = new Set(['skeleton', 'skeletonArcher', 'skeletonRider']);
-/** Hyökkäysvaroituksen jäähdytys simulaatioaskelina (11 s @ 20 TPS). */
-export const UNDER_ATTACK_COOLDOWN_TICKS = 11 * TPS;
 const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);
-const ATTACK_LOG_KINDS: ReadonlySet<string> = new Set(['kingAttacked', 'buildingAttacked', 'allyAttacks']);
+/** Lokin merkinnät hyökkäyksistä: niistä soi varoitus (alarms.ts), ei tavallinen ilmoitus. */
+const ATTACK_LOG: Partial<Record<string, Alarm>> = { kingAttacked: 'kingAttacked', buildingAttacked: 'baseAttacked', allyAttacks: 'baseAttacked' };
+const KING_LOST: ReadonlySet<string> = new Set(['kingFellPlayOn', 'kingFellEliminated', 'allyKingFell']);
+const NEARBY_LOG_KINDS: ReadonlySet<string> = new Set(['enemiesNearBase', 'enemiesNearKing', 'enemiesNearUnits']);
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
@@ -132,7 +134,7 @@ export class WorldAudioTracker {
   private lastLogId = -1;
   private lastStepTick = -100;
   private lastWorkTick = -100;
-  private lastUnderAttackTick = -UNDER_ATTACK_COOLDOWN_TICKS;
+  private alarms = new Alarms();
   private lastCrackTick = -100;
 
   constructor(private sink: WorldSoundSink) {}
@@ -156,7 +158,7 @@ export class WorldAudioTracker {
     this.lastLogId = -1;
     this.lastStepTick = -100;
     this.lastWorkTick = -100;
-    this.lastUnderAttackTick = -UNDER_ATTACK_COOLDOWN_TICKS;
+    this.alarms.reset();
     this.lastCrackTick = -100;
   }
 
@@ -170,7 +172,6 @@ export class WorldAudioTracker {
 
     const freshLog = view.log.filter((e) => e.id > this.lastLogId);
     const caught = view.result === null ? freshLog.filter((e) => e.msg?.k === 'preyCaught') : []; // automaattihallinnan saaliit: yksi oma ääni
-    let underAttackPlayed = false;
     const stepped = view.tick > this.prevTick;
     if (stepped) {
       this.checkHits(view, cam, caught);
@@ -185,10 +186,10 @@ export class WorldAudioTracker {
       this.checkUpgrades(view);
       this.checkAmbientMovement(view, cam);
       this.checkAmbientWork(view, cam);
-      underAttackPlayed = this.checkUnderAttack(view, freshLog);
+      this.checkUnderAttack(view, cam, freshLog);
     }
     this.checkCatch(caught, cam);
-    this.checkLog(view, caught.length ? freshLog.filter((e) => !caught.includes(e)) : freshLog, underAttackPlayed);
+    this.checkLog(view, caught.length ? freshLog.filter((e) => !caught.includes(e)) : freshLog, cam);
     this.snapshot(view);
   }
 
@@ -415,75 +416,62 @@ export class WorldAudioTracker {
     if (upgradeCount(view) > this.prevUpgrades) this.sink.play('upgradeComplete');
   }
 
-  private checkUnderAttack(view: GameView, freshLog: GameView['log']): boolean {
-    if (view.result !== null) return false;
-    if (view.tick - this.lastUnderAttackTick < UNDER_ATTACK_COOLDOWN_TICKS) return false;
-
-    let attacked = false;
+  /** Kaikki tämän askeleen hyökkäykset omia vastaan, ja niistä tärkeimmästä varoitus (alarms.ts). */
+  private checkUnderAttack(view: GameView, cam: CameraView, freshLog: GameView['log']): void {
+    if (view.result !== null) return;
+    const threats: Threat[] = [];
     const razed = new Set([...this.prevRazed, ...(view.razed ?? [])]); // itse käsketty tuhoaminen ei ole hyökkäys
 
     // 1. Oma elävä yksikkö (ei hallittu vihollinen) menetti elinvoimaa.
     for (const u of view.own) {
       if (!u.live || u.thrall || razed.has(u.id)) continue;
       const prev = this.prevOwn.get(u.id);
-      if (prev && prev.live && u.hp < prev.hp) {
-        attacked = true;
-        break;
-      }
+      if (prev && prev.live && u.hp < prev.hp) threats.push({ alarm: u.kind === 'commander' ? 'kingAttacked' : 'underAttack', at: { x: u.x, y: u.y } });
     }
 
     // 2. Oma valmis rakennus menetti elinvoimaa.
-    if (!attacked) {
-      for (const b of view.buildings) {
-        if (b.progress < 1 || razed.has(b.id)) continue;
-        const prev = this.prevBuildings.get(b.id);
-        if (prev && b.hp < prev.hp) {
-          attacked = true;
-          break;
-        }
-      }
+    for (const b of view.buildings) {
+      if (b.progress < 1 || razed.has(b.id)) continue;
+      const prev = this.prevBuildings.get(b.id);
+      if (prev && b.hp < prev.hp) threats.push({ alarm: 'baseAttacked', at: center(b) });
     }
 
     // 3. Oma elävä yksikkö kaatui suoraan osumaan näköetäisyydellä (ei jäähän hukkumalla).
-    if (!attacked && view.hits.length > 0) {
+    if (view.hits.length > 0) {
       const ownIds = new Set(view.own.map((u) => u.id));
       for (const prev of this.prevOwn.values()) {
         if (!prev.live || prev.thrall || prev.kind === 'pigeon' || (prev.kind === 'messenger' && prev.busy)) continue;
         if (ownIds.has(prev.id) || razed.has(prev.id) || this.blewUp(view, prev)) continue; // oma räjähdys ei ole hyökkäys
         const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
-        if (drowned) continue;
-        if (this.hitNear(view, prev)) {
-          attacked = true;
-          break;
-        }
+        if (!drowned && this.hitNear(view, prev)) threats.push({ alarm: 'underAttack', at: { x: prev.x, y: prev.y } });
       }
     }
 
     // 4. Loki-ilmoitus kuninkaan tai rakennuksen kimppuun hyökkäämisestä.
-    if (!attacked) {
-      attacked = freshLog.some((e) => e.msg && ATTACK_LOG_KINDS.has(e.msg.k));
+    for (const e of freshLog) {
+      const alarm = e.msg && ATTACK_LOG[e.msg.k];
+      if (alarm) threats.push({ alarm, ...(e.at ? { at: e.at } : {}) });
     }
 
-    if (!attacked) return false;
-    this.lastUnderAttackTick = view.tick;
-    this.sink.play('underAttack');
-    return true;
+    const next = threats.length ? this.alarms.pick(threats, view.tick, cam) : null;
+    if (next) this.sink.play(next.alarm, next.opts);
   }
 
-  private checkLog(view: GameView, freshLog: GameView['log'], underAttackPlayed: boolean): void {
+  private checkLog(view: GameView, freshLog: GameView['log'], cam: CameraView): void {
     if (!freshLog.length) return;
     // Ottelun päättyessä soitetaan erillinen voitto-/tappiofanfaari, ei lokiääntä päälle.
     if (view.result !== null) return;
-    // Ilmastoviesteillä on omat äänet; samalla askeleella soinut hyökkäysvaroitus korvaa lokivaroituksen.
+    // Ilmastoviesteillä ja hyökkäyksillä on omat äänet. Vihollisen näkyminen on vanha uutinen, jos samasta paikasta juuri soi hyökkäysvaroitus.
     const playable = freshLog.filter((e) => {
       const k = e.msg?.k;
-      if (!k) return true;
-      if (CLIMATE_LOG_KINDS.has(k)) return false;
-      if (underAttackPlayed && ATTACK_LOG_KINDS.has(k)) return false;
-      return true;
+      return !k || !(CLIMATE_LOG_KINDS.has(k) || ATTACK_LOG[k] || (NEARBY_LOG_KINDS.has(k) && this.alarms.recent(view.tick, e.at)));
     });
     if (!playable.length) return;
-    // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein.
+    // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein: oman puolen kuninkaan kaatuminen ennen muita.
+    if (playable.some((e) => e.msg && KING_LOST.has(e.msg.k))) { this.sink.play('noticeBad'); return; }
+    const lost = playable.find((e) => e.msg?.k === 'buildingDestroyed'), near = playable.find((e) => e.msg && NEARBY_LOG_KINDS.has(e.msg.k));
+    const warned = lost ?? near;
+    if (warned) { this.sink.play(lost ? 'buildingLost' : 'enemySpotted', warned.at ? { pan: panTo(warned.at, cam) } : undefined); return; }
     const chosen = playable.find((e) => e.tone === 'bad')
       ?? playable.find((e) => e.tone === 'good')
       ?? playable[playable.length - 1]!;

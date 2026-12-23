@@ -2,7 +2,7 @@
 // mukaan, saattajat, rannan tyhjennys taistelulaivoilla, lippulaiva, tulilaiva, sukellusvene, kuljetusten jahti, piilossa
 // olevat sukellusveneet, toistettavuus, ajattelun nopeus ja Mantereen koskemattomuus.
 import { describe, expect, it } from 'vitest';
-import { anchorage, fleetGoal, shoreGate, warshipProduct } from '../src/ai/fleet';
+import { anchorage, escortVoyage, fleetGoal, shoreGate, sweepGate, warshipProduct } from '../src/ai/fleet';
 import { createAi, type Level } from '../src/ai/index';
 import { isleAt } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
@@ -149,6 +149,23 @@ describe('maihinnousun saattajat', () => {
     expect(landing('normal', (v) => { v.enemies = [enemy(900, 'bomber', 70, 70)]; }).escorts).toEqual([410, 411, 412]);
   });
 
+  it('valtausmatka saatetaan vain, kun vihollisen aseistettuja laivoja on nähty', () => {
+    const escorted = (kind: UnitKind): boolean => {
+      const { s, m, nav } = port('normal', (v) => {
+        v.own.push(ship(v, 410, 'fighterShip', 52.5, 76.5), ship(v, 411, 'fighterShip', 52.5, 80.5));
+        v.enemies = [enemy(985, kind, 20.5, 48.5)];
+      });
+      think(s, m, nav, 1);
+      const goal = { x: 20.5, y: 70.5 }, isle = isleAt(m.isles!, goal), drop = beaches(m, isle, 1, (p) => gap(p, goal));
+      const rider = s.view.own.find((u) => u.id === 200)!, transport = s.view.own.find((u) => u.id === 300)!;
+      const voyage = embark(m, nav, 'settle', [rider], [transport], { isle, goal, drop }, () => [{ kind: 'move', points: [goal] }])!;
+      escortVoyage(m, nav, voyage);
+      return nav.fleet.convoys.length > 0;
+    };
+    expect(escorted('scoutShip')).toBe(false);
+    expect(escorted('fighterShip')).toBe(true);
+  });
+
   it('perillä saattajat palaavat telakan edustalle', () => {
     const { s, m, nav, voyage } = landing('normal');
     const transport = s.view.own.find((u) => u.id === 300)!;
@@ -278,6 +295,20 @@ describe('meren hallinta', () => {
     expect(hunt('easy', { x: 50, y: 65 })).toEqual({ hunted: [], hunts: 0 });
     expect(hunt('easy', null)).toEqual({ hunted: [], hunts: 0 });
     expect(hunt('normal', null)).toEqual({ hunted: [410, 411], hunts: 1 });
+  });
+
+  it('aseeton tiedustelulaiva reitillä ei pidätä maihinnousua eikä vie laivastoa jahtiin, sotalaiva pidättää', () => {
+    const gate = (kind: UnitKind) => {
+      const from = { x: 53.5, y: 78.5 }, drop = { x: 45.5, y: 50.5 };
+      const { s, m, nav } = port('normal', (v) => {
+        v.own.push(ship(v, 410, 'fighterShip', 52.5, 76.5), ship(v, 411, 'fighterShip', 52.5, 80.5));
+        v.enemies = [enemy(985, kind, 47.5, 56.5)];
+      });
+      return { answer: sweepGate(m, nav, from, drop), hunted: s.orders.some((o) => o.kind === 'attack' && o.targetId === 985) };
+    };
+    for (const kind of ['scoutShip', 'minelayer', 'transportShip'] as const) expect(gate(kind), kind).toEqual({ answer: 'go', hunted: false });
+    expect(gate('fighterShip')).toEqual({ answer: 'wait', hunted: true });
+    expect(gate('battleship').answer).toBe('wait');
   });
 
   it('vahvempaan laivastoon ei syötetä laivoja yksitellen: ne palaavat telakan suojaan', () => {

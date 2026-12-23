@@ -93,15 +93,20 @@ export function inkBox<T extends HTMLElement>(el: T, seed: number): T {
 
 /**
  * Käsin ympyröity soikio: kynä aloittaa jostain kohtaa, kiertää kerran ympäri ja jatkaa vähän yli,
- * ja säde elää hieman kierroksen aikana. Soikio täyttää annetun alueen; square > 2 tekee siitä
- * kulmikkaamman (superellipsi), jotta leveän kortin kulmatkin jäävät lenkin sisään.
- * contain pitää koko vedon alueen sisällä: muuten kierroksen loppu voi kiertää hieman sen yli.
+ * ja säde elää hieman kierroksen aikana. Koko veto pysyy annetulla alueella. square > 2 tekee siitä
+ * kulmikkaamman (superellipsi), jotta leveän kortin kulmatkin jäävät lenkin sisään. text = keskellä olevan
+ * tekstin leveys ja korkeus: soikio kulmikkuu sen verran, ettei viiva mene tekstin päälle.
  */
-export function inkOvalPath(w: number, h: number, seed: number, square = 2, contain = false): string {
+export function inkOvalPath(w: number, h: number, seed: number, square = 2, text: Pt = [0, 0]): string {
   const r = rng(seed);
   const cx = w / 2, cy = h / 2;
-  const fit = contain ? 1 / 1.14 : 1; // säteen suurin kasvu: wob ≤ 0.05 ja drift ≤ 0.09
-  const rx = (w / 2 - 1.5) * fit, ry = (h / 2 - 1.5) * fit;
+  const rx = w / 2 - 1.5, ry = h / 2 - 1.5;
+  // Huojunta pikseleinä, enintään 0.14-kertaisena: suhteessa leveyteen se veisi pitkän napin viivan tekstin päälle.
+  const sway = (radius: number): number => Math.min(radius, 16 + radius * 0.05);
+  const sx = sway(rx), sy = sway(ry);
+  const tight = [rx - 0.28 * sx, ry - 0.28 * sy] as const; // sisin kohta, jossa viiva voi käydä
+  const inside = (e: number): boolean => ((text[0] / 2 + 2) / tight[0]) ** e + ((text[1] / 2) / tight[1]) ** e <= 1;
+  while (text[0] > 0 && square < 12 && !inside(square)) square += 0.2;
   const start = -Math.PI * (0.55 + r() * 0.5); // vasemmalta ylhäältä, kuten kynällä
   const sweep = Math.PI * 2 + 0.35 + r() * 0.35;
   const wob = 0.025 + r() * 0.025, phase = r() * Math.PI * 2;
@@ -112,9 +117,9 @@ export function inkOvalPath(w: number, h: number, seed: number, square = 2, cont
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     const a = start + sweep * t;
-    const k = 1 + wob * Math.sin(2 * a + phase) + sign * drift * t * t;
+    const k = wob * Math.sin(2 * a + phase) + sign * drift * t * t - 0.14;
     const c = Math.cos(a), sn = Math.sin(a), e = 2 / square;
-    pts.push([cx + Math.sign(c) * Math.abs(c) ** e * rx * k, cy + Math.sign(sn) * Math.abs(sn) ** e * ry * k]);
+    pts.push([cx + Math.sign(c) * Math.abs(c) ** e * (rx + sx * k), cy + Math.sign(sn) * Math.abs(sn) ** e * (ry + sy * k)]);
   }
   // Pehmeä käyrä: pisteet ovat ohjauspisteitä, käyrä kulkee niiden puolivälien kautta.
   let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
@@ -127,7 +132,7 @@ export function inkOvalPath(w: number, h: number, seed: number, square = 2, cont
 }
 
 /** Valinnan ympärille piirretty soikio, joka näkyy vain valitulla (aria-pressed=true) napilla. */
-export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2, contain = false): T {
+export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2): T {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'musteympyra');
   svg.setAttribute('aria-hidden', 'true');
@@ -137,12 +142,17 @@ export function inkOval<T extends HTMLElement>(el: T, seed: number, square = 2, 
   let drawn = '';
   const draw = (): void => {
     const w = svg.clientWidth, h = svg.clientHeight; // CSS-koko ilman avautumisanimaation skaalausta
-    if (w === 0 || h === 0 || drawn === `${w}x${h}`) return;
-    drawn = `${w}x${h}`;
+    if (w === 0 || h === 0) return;
+    const name = el.querySelector<HTMLElement>(':scope > .nimi'), tw = name?.offsetWidth ?? 0, th = name?.offsetHeight ?? 0;
+    const key = `${w}x${h}|${tw}x${th}`;
+    if (drawn === key) return;
+    drawn = key;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    path.setAttribute('d', inkOvalPath(w, h, seed, square, contain));
+    path.setAttribute('d', inkOvalPath(w, h, seed, square, [tw, th]));
   };
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(draw).observe(el);
+  // Valittu teksti on lihavoitu, ja kielen vaihto muuttaa sen: tasalevyisen napin koko ei silloin muutu.
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(draw).observe(el, { attributeFilter: ['aria-pressed'], childList: true, characterData: true, subtree: true });
   return el;
 }
 
@@ -309,7 +319,7 @@ function inkMenu(root: HTMLElement): void {
         inkBox(group, inkSeed++);
       }
       b.classList.add('valintamuste');
-      inkOval(b, inkSeed++, b.classList.contains('puoli') ? 5 : 2.6, boxed); // laatikossa ympyrä ei ylitä laatikon reunaa
+      inkOval(b, inkSeed++, b.classList.contains('puoli') ? 5 : 2.6);
     } else {
       b.classList.add('mustenappi');
       inkBox(b, inkSeed++);

@@ -54,6 +54,9 @@ export const buildProblem = (r: Resources, b: BuildingKind, missing: BuildingKin
 /** Mitä rakennuksessa voi tehdä tällä factionilla. map = ottelun karttatyyppi: merikehitykset näkyvät vain Saaristossa (puuttuu = kaikki). */
 export const productsOf = (b: BuildingKind, faction: Faction, map?: MapKind): ProductKind[] =>
   BUILDINGS[b].makes.filter((k) => (isResearch(k) ? researchAllowed(k, faction, map) : !(k in TRAINING) || [undefined, faction].includes(TRAINING[k as keyof typeof TRAINING].faction)));
+/** Tuotannon napit: kuten productsOf, mutta valmis kehitys poistuu valikosta. */
+export const offeredProducts = (b: BuildingKind, v: Pick<GameView, 'faction'> & Partial<Pick<GameView, 'mapKind' | 'research'>>): ProductKind[] =>
+  productsOf(b, v.faction, v.mapKind ?? 'classic').filter((k) => !(isResearch(k) && v.research?.includes(k)));
 
 export interface ProductInfo { cost: Cost; food: number; seconds: number; requires?: readonly BuildingKind[]; level?: number }
 type Town = Pick<GameView, 'resources' | 'buildings' | 'upgrades' | 'research' | 'faction'>;
@@ -67,6 +70,9 @@ export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>,
   const level = v.upgrades[kind] + queued + 1, info = UPGRADES[kind][level - 1];
   return info ? { ...info, food: 0, level } : null;
 }
+
+/** Jonon kärjessä varoja odottavan kohdan tiedot. Kehityksestä se taso, jota odotetaan, ei sitä seuraava. */
+export const waitingInfo = (v: Pick<Town, 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null => productInfo({ ...v, buildings: [] }, kind);
 
 const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
   {
