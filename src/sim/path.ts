@@ -26,21 +26,19 @@ export const OPEN: Record<Way, Uint8Array> = {
  * Rantavesi: vesiruutu, jonka jokin sivu koskettaa avointa maata. Vain siihen voi kahlata. Muuri, metsä, vuori, silta ja jää eivät
  * ole avointa maata, joten rantaan asti ulottuvaa muuria ei voi kiertää vedestä. Ruutujen pitää olla kartan sisällä.
  */
-export function shallow(nav: Uint8Array, t: number, N: number): boolean {
-  if (nav[t] !== T.WATER) return false;
+export const shallow = (nav: Uint8Array, t: number, N: number): boolean => nav[t] === T.WATER && touches(nav, t, N, T.GRASS);
+/** Koskettaako jokin ruudun sivu maastoa kind. */
+function touches(nav: Uint8Array, t: number, N: number, kind: number): boolean {
   const x = t % N;
-  return (x > 0 && nav[t - 1] === T.GRASS) || (x < N - 1 && nav[t + 1] === T.GRASS) || (t >= N && nav[t - N] === T.GRASS) || (t < nav.length - N && nav[t + N] === T.GRASS);
+  return (x > 0 && nav[t - 1] === kind) || (x < N - 1 && nav[t + 1] === kind) || (t >= N && nav[t - N] === kind) || (t < nav.length - N && nav[t + N] === kind);
 }
 /** Pääseekö kahlaaja ruutuun: maa kuten kävelijälle, vesi vain rannassa. */
 export const wadeOpen = (nav: Uint8Array, t: number, N: number): boolean => OPEN.wade[nav[t]] === 1 && (nav[t] !== T.WATER || shallow(nav, t, N));
 /** Kahlaajan eteen on rakennettu, eikä sen oma vesiruutu ole enää rantavettä. Silloin se saa kulkea rakennuksen viertä pois. */
 export const cutOff = (nav: Uint8Array, t: number, N: number): boolean => nav[t] === T.WATER && !shallow(nav, t, N);
-/** Vesiruutu, jonka jokin sivu koskettaa rakennusta. */
-export function besideBuilding(nav: Uint8Array, t: number, N: number): boolean {
-  if (nav[t] !== T.WATER) return false;
-  const x = t % N;
-  return (x > 0 && nav[t - 1] === T.BUILDING) || (x < N - 1 && nav[t + 1] === T.BUILDING) || (t >= N && nav[t - N] === T.BUILDING) || (t < nav.length - N && nav[t + N] === T.BUILDING);
-}
+/** Voiko kahlaaja astua ruutuun. out = sen eteen on rakennettu (cutOff), joten myös rakennuksen viereinen vesi kelpaa. */
+export const wadeStep = (nav: Uint8Array, t: number, N: number, out: boolean): boolean =>
+  wadeOpen(nav, t, N) || (out && nav[t] === T.WATER && touches(nav, t, N, T.BUILDING));
 const WET_SPOT = 2, SPOT_INSET = 0.2;
 const apart = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 /** Lähin paikka maalla tai rantavedessä, josta laivaan yltää. Maa on parempi kuin vesi. null = laiva on liian kaukana rannasta. */
@@ -56,9 +54,9 @@ export function strikeSpot(nav: Uint8Array, from: Vec, t: Vec, range: number): V
   return best;
 }
 const WADE_COST = 2 / WADING.speed; // kahlaaja nousee maalle, kun pääsee: vedessä on hidas ja haavoittuva
-/** Reittihaun kustannuskerroin laivan jäälle (puolet hitaampi) ja soutajan vedelle (soutaminen on kävelyä hitaampaa). */
 /** Näin monta ruutua laiva kiertää mieluummin kuin ajaa yhden miinaruudun läpi. */
 const MINE_COST = 100;
+/** Reittihaun kustannuskerroin laivan jäälle (puolet hitaampi) ja soutajan vedelle (soutaminen on kävelyä hitaampaa). */
 export const SAIL_ICE_COST = 1 / SHIP_ICE_SPEED;
 export const ROW_WATER_COST = 4 / ROW_SPEED; // lähetti ja scout kävelevät noin 4 ruutua sekunnissa
 export const openTo = (way: Way, t: number): boolean => OPEN[way][t] === 1;
@@ -235,7 +233,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (x < 0 || y < 0 || x >= N || y >= N) continue;
       const next = y * N + x;
       const kind = nav[next];
-      if (open[kind] === 0 || (wade && kind === WATER && !shallow(nav, next, N) && !(out && besideBuilding(nav, next, N)))) continue;
+      if (wade ? !wadeStep(nav, next, N, out) : open[kind] === 0) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
       if (diagonal && wade && !(wadeOpen(nav, cy * N + x, N) && wadeOpen(nav, y * N + cx, N))) continue;
