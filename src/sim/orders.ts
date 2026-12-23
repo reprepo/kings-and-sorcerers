@@ -4,7 +4,7 @@ import { canRepair, isDamaged, isMachineDamaged } from './buildings';
 import { iceRisky } from './climate';
 import { beingDismantled, canDismantle } from './dismantle';
 import { BUILDINGS, SHIP_GAP, SHIP_LENGTH, canAutocast, canBoard, canCast, isCarrier, isCaster } from './data';
-import { breakFollowCycle } from './follow';
+import { breakFollowCycle, unaware } from './follow';
 import { landingOrder } from './griffins';
 import { formationRowOf, formationTargets } from './formation';
 import { minedFor, sailToSpot } from './mines';
@@ -550,12 +550,13 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   if (step.kind === 'follow') {
     if (!step.targetId || step.targetId === u.id) return false;
     const target = w.byId.get(step.targetId);
-    if (!target || target.dead || target.team !== u.team || !breakFollowCycle(w, u, target)) return false;
+    // Kaatunutta, josta omistaja ei ole kuullut, lähdetään yhä etsimään: jääminen kertoisi sen kohtalon (follow.ts).
+    if (!target || target.dead || target.team !== u.team ? !step.points[0] || !unaware(w, u, step.targetId, step.points[0]) : !breakFollowCycle(w, u, target)) return false;
     if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
     u.current = step;
-    u.followId = target.id;
+    u.followId = step.targetId;
     u.followWork = false;
-    u.followLast = step.points[0] ? vec(step.points[0]) : vec(target);
+    u.followLast = step.points[0] ? vec(step.points[0]) : vec(target!);
     u.gather = null;
     u.active = null;
     return true;
