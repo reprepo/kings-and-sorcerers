@@ -779,7 +779,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .hud:has(.tutoriaali.levea) .kyltit { left: calc((100vw + var(--pk) - 564px) / 2); }
 .hud:has(.tutoriaali.levea) .kyltti.ohje { max-width: calc(100vw - var(--pk) - 636px); }
 /* Kartan muokkaus: vasemmalla on aina väärennyspaneeli ja oikea reuna on tyhjä, joten kyltit keskitetään niiden väliin */
-.hud.muokkaa:not(:has(.tutoriaali.levea)) .kyltit { left: calc(50% + 192px); }
+.hud.muokkaa:not(:has(.tutoriaali.levea)) .kyltit { left: calc(50% + 192px); width: max-content; }
 .hud.muokkaa:not(:has(.tutoriaali.levea)) .kyltti.ohje { max-width: min(760px, 100vw - 420px); }
 .kyltti.ohje small { display: block; font-size: 13px; opacity: .85; }
 .kyltti.katsoja { background: #264838; flex-wrap: wrap; gap: 8px 12px; max-width: min(92vw, 760px); white-space: normal; }
