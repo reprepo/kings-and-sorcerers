@@ -252,6 +252,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Liittolaisen nimi väritäpläksi (nimi on vihjeessä) */
 .ylapalkki.tiivis-7 .liittolainen .liittolainen-rivi .liittolainen-tila { box-sizing: border-box; width: 13px; height: 13px; min-width: 0; max-width: none; border: 1px solid var(--muste); border-radius: 50%; background: var(--muste-haalea); font-size: 0; }
 .ylapalkki.tiivis-7 .liittolainen .liittolainen-rivi.yhteys .liittolainen-tila { background: var(--liittolaisvari, var(--vihrea)); }
+/* Sulamisvaroitus kapeammaksi: siinä on oma varoituskuvake, joten talven kuvake väistyy sen ajaksi */
+.ylapalkki.tiivis-7 .kausi-pilleri:has(> .sulaa-merkki:not([hidden])) > .kausi-kuvake { display: none; }
+.ylapalkki.tiivis-7 .sulaa-merkki { padding-inline: 5px; font-size: 12px; }
 .ylapalkki.tiivis-8 { flex-wrap: wrap; justify-content: center; row-gap: 5px; white-space: normal; }
 .ylapalkki.tiivis-8 > * { white-space: nowrap; }
 
