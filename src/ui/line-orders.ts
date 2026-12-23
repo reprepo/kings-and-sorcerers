@@ -33,10 +33,10 @@ export class LineOrders {
     this.drafts.push({ kind, curve, slots, at, ids: new Set(), seenAt: 0, found: false, goals: [], settled: false });
   }
 
-  /** Käskyt lähtivät. Uusi käsky korvaa joukon aiemmat linjat, jonon perään lisätty ei. */
+  /** Käskyt lähtivät. Uusi käsky korvaa joukon aiemmat linjat, jonon perään lisätty tai sen edelle otettu ei. */
   sent(specs: readonly CommandSpec[], tick: number): void {
     for (const spec of specs) {
-      if (!spec.append && spec.kind !== 'none') for (const o of this.orders) for (const id of spec.unitIds) o.ids.delete(id);
+      if (!spec.append && !spec.first && spec.kind !== 'none') for (const o of this.orders) for (const id of spec.unitIds) o.ids.delete(id);
     }
     for (const spec of specs) for (const step of [spec, ...(spec.then ?? [])]) {
       if (!step.line) continue;
