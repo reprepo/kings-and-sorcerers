@@ -119,6 +119,7 @@ export interface Belief {
   allyBuildings: AllyBuildingView[];
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
+  sighted: Map<number, { x: number; y: number; tick: number }>; // omin silmin nähdyt vihollisen rakennukset (keskikohta), joita ei ole pyyhitty kartalta (Game.remembered)
   fakeTrees: FakeTreeView[]; // valossa olevat valepuut: vihollisen naamioituneet ruutikärryt
   trails: Trail[];        // pelaajan näkemät kohoumat
   corpses: CorpseView[];  // pelaajan valossa näkemät kaatuneet
@@ -148,7 +149,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), ownMines: new Map(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
-    enemies: [], enemyBuildings: [], fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], sighted: new Map(), fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(), kingSeen: new Map(), kingsDown: new Set(),
   };
 }
@@ -1569,15 +1570,16 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.lengt
 /**
  * Piirroksesta pyyhitty joukko tai rakennus katoaa vastaanottajan kartalta kokonaan, myös vanha merkintä muualla. Samoin käy sille, mitä
  * kartalla on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä tiedustelija näki vielä vapauduttuaan, jää voimaan, samoin se, minkä joku
- * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa.
+ * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa. Omin silmin nähdyt (sighted) eivät ole kartalla, joten ne eivät muuta sitä.
  */
-function forgetErased(chart: Chart, sketch: Chart, f: Forgery): boolean {
+function forgetErased({ chart, sighted }: Belief, sketch: Chart, f: Forgery): boolean {
   const N = mapSizeOf(chart.terrain), blank = (x: number, y: number): boolean => {
     const t = idx(Math.floor(x), Math.floor(y), N);
     return f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN;
   };
   const until = f.changed ?? f.tick;
   let changed = false;
+  for (const [id, o] of sighted) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x, o.y))) sighted.delete(id);
   for (const [id, m] of chart.marks) if (m.tick <= until && !sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
   for (const [id, o] of chart.buildings) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
     chart.buildings.delete(id); changed = true;
@@ -1605,7 +1607,7 @@ function collectSketches(w: World, b: Belief): void {
       const ground = groundOf(w, b);
       for (const p of w.players) if (p.team === team) for (const t of p.ours) b.chart.terrain[t] = ground[t];
       // Liittolaisten kartat ovat yhteiset: liittolaiselle jäänyt merkintä palaisi heti takaisin.
-      for (const p of w.players) if (p.team === team && p.belief && forgetErased(p.belief.chart, u.sketch, fake)) {
+      for (const p of w.players) if (p.team === team && p.belief && forgetErased(p.belief, u.sketch, fake)) {
         if (p.belief === b) got.changed = true; else p.belief.chartVersion++;
       }
     }
@@ -1720,7 +1722,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   b.enemyBuildings = [];
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
-    const owner = w.players[o.owner];
+    const owner = w.players[o.owner], seen = b.sighted.get(o.id);
+    if (seen) seen.tick = w.tick; else b.sighted.set(o.id, { x: o.x + o.size / 2, y: o.y + o.size / 2, tick: w.tick });
     b.enemyBuildings.push({ ...outsideOf(w, o), ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}) });
   }
   seeTrails(w, b, lit);
