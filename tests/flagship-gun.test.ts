@@ -241,15 +241,16 @@ describe('kanuunankuulat', () => {
 });
 
 describe('hidas lippulaiva laivastossa', () => {
-  it('muu laivasto ei hidastu sen vauhtiin yhteisellä käskyllä, ja lippulaiva tulee perässä samaan paikkaan', () => {
+  // Käyttäjän päätös 23.12.2026: samalla käskyllä lähetetyt laivat kulkevat lippulaivan vauhtia (ennen muut menivät edeltä).
+  it('muu laivasto kulkee sen vauhtia yhteisellä käskyllä, ja kaikki tulevat perille yhdessä', () => {
     const a = isles(), ship = flagship(a, p(50.5, 15.5)), scout = [a.put(0, 'fighterShip', 47.5, 15.5), a.put(0, 'fighterShip', 53.5, 15.5)];
     a.raise('futuristicTech', 4, 4); // käskyt menevät perille heti
     a.command({ unitIds: [ship.id, ...scout.map((u) => u.id)], points: [p(50.5, 55.5)] });
-    a.run(22 * TPS); // 40 ruutua, 2,55 ruutua sekunnissa
-    for (const u of scout) expect(gap(u, p(50.5, 55.5))).toBeLessThan(6);
-    expect(gap(ship, p(50.5, 15.5))).toBeCloseTo(22 * 0.675, 0);
+    a.run(22 * TPS); // hävittäjälaiva ehtisi yksin perille: 40 ruutua, 2,55 ruutua sekunnissa
+    expect(gap(ship, p(50.5, 15.5))).toBeCloseTo(22 * 0.675, 0); // lippulaiva itse ei odota ketään
+    for (const u of scout) expect(gap(u, ship)).toBeLessThan(6);
     a.until(() => ship.active === null, 50 * TPS);
-    expect(gap(ship, p(50.5, 55.5))).toBeLessThan(6);
+    for (const u of [ship, ...scout]) expect(gap(u, p(50.5, 55.5))).toBeLessThan(6);
   });
 });
 

@@ -177,6 +177,7 @@ export interface ActiveOrder {
   patrol?: boolean;    // partiomatka: taistelee matkalla tulitilan mukaan ja palaa sitten reitille
   areaRadius?: number; // dynaamisen aluehyökkäyksen / aluetaistelun säde
   march?: string;      // yhteisen marssin tunnus (step.id), kun ryhmässä on >= 2 yksikköä
+  fleet?: true;        // marssi on lippulaivan johtama laivasto: muut laivat pitävät paikkansa sen ympärillä (movement.ts)
   startRem?: number;   // jäljellä oleva matka vaiheen alussa marssin etenemistä varten
 }
 
