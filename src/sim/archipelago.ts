@@ -2,9 +2,10 @@
 // Huom: kuten mapgen.ts:ssä, vain determinististä aritmetiikkaa ja Math.sqrt (ei trigonometriaa tai potensseja),
 // jotta sama seed tuottaa täsmälleen saman kartan kaikissa selaimissa.
 //
-// Kulku: yksi aloitussaari tehdään mallina ja leimataan jokaiselle pelaajalle kierrettynä tai peilattuna, joten
+// Kulku: yksi aloitussaari tehdään mallina ja leimataan jokaiselle aloituspaikalle kierrettynä tai peilattuna, joten
 // aloitussaaret ovat täsmälleen yhtä hyviä (sama kulta, puu ja rakennustila). Aloitussaaret ovat kehällä kartan
-// keskipisteen ympärillä tasavälein. Keskelle tulee keskussaari (hyvin suurella ja massiivisella kaksi), sitten
+// keskipisteen ympärillä tasavälein. Niitä on kaksi enemmän kuin pelaajia (homeIslesOf), ja pelaajat arvotaan niille: oma paikka
+// ei kerro, missä vastustaja on. Tyhjäksi jäänyt aloitussaari on tavallinen vapaa saari. Keskelle tulee keskussaari (hyvin suurella ja massiivisella kaksi), sitten
 // jokaiselle pelaajalle samassa asennossa oleva lähisaari ("satelliitti"), jos sellaiset mahtuvat, sitten
 // muut saaret satunnaisesti kauemmas ja lopuksi pienet ja keskikokoiset lisäsaaret vapaaseen mereen niin, että jokaisella on
 // kodin lähellä suunnilleen yhtä monta vapaata saarta. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös
@@ -13,7 +14,7 @@ import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, HOME_MINE_GOLD, MINE_SI
 import { layered, gradientNoise, type Noise } from './mapgen';
 import { computeRegions, seaSideOf, type SeaSide } from './regions';
 import { Rng } from './rng';
-import { MAP_SIZES, T, type MineSpec, type TeamSpawnMode, type Vec } from './types';
+import { MAP_SIZES, T, homeIslesOf, islandAnchors, type MineSpec, type TeamSpawnMode, type Vec } from './types';
 
 /** start = pelaajan aloitussaari, big = iso, small = pieni, rich = rikas pieni (iso kaivos, ei puuta), centre = keskussaari. */
 export type IslandKind = 'start' | 'big' | 'small' | 'rich' | 'centre';
@@ -27,7 +28,7 @@ export interface IslandSpec {
   at: Vec;
   r: number;              // tavoitesäde ruutuina (muoto vaihtelee tämän ympärillä)
   tiles: number;          // maaruutujen määrä
-  player: number | null;  // aloitussaaren pelaaja (paikka bases-listassa), muuten null
+  player: number | null;  // aloitussaaren paikka bases-listassa (joukkuepelissä eri kuin pelaajan numero), null = vapaa saari (myös tyhjäksi jäänyt aloitussaari)
   mines: number[];        // saaren kaivokset indekseinä ArchipelagoMap.mines-listaan
   harbour: HarbourSpot;   // yksi kelvollinen telakan paikka (rannassa, saavutettavalla maalla)
 }
@@ -40,18 +41,19 @@ export interface ArchipelagoMap {
   playerBase: Vec;
   enemyBase: Vec;
   teamBases?: [Vec, Vec, Vec, Vec];
-  /** Ensin aloitussaarten kaivokset pelaajajärjestyksessä, sitten muiden saarten. */
+  /** Ensin aloitussaarten kaivokset islands-listan järjestyksessä, sitten muiden saarten. */
   mines: MineSpec[];
-  /** Aloitussaaret pelaajajärjestyksessä, sitten keskussaaret ja muut. */
+  /** Aloitussaaret pelaajajärjestyksessä, tyhjäksi jääneet aloitussaaret, sitten keskussaaret ja muut. */
   islands: IslandSpec[];
 }
 
-const MAX_ATTEMPTS = 60;
+const MAX_ATTEMPTS = 400;   // kahdeksan aloitussaaren kartalla noin joka kymmenes yritys kelpaa: 60 ei aina riittänyt
+const STRICT_ATTEMPTS = 6; // näin monta ensimmäistä yritystä vaatii tasauksen tavoitteen, loput vain ehdottoman rajan
 const EDGE = 5;             // vähintään näin monta ruutua vettä saaren ja kartan reunan välissä
 const FAIRNESS = 1.25;      // matka lähimmälle vapaalle saarelle saa erota pelaajien välillä enintään 25 %
 const START_R = 17;
-/** Suurelle kartalle mahtuu 5–6 pelaajan aloitussaaren lisäksi vähintään yksi saari pelaajaa kohti vain, jos saaret ovat pienempiä. */
-const CROWDED_START_R: Record<number, number> = { 5: 15, 6: 12 };
+/** Suurelle kartalle mahtuu 7–8 aloitussaaren (5–6 pelaajaa) lisäksi vähintään yksi saari pelaajaa kohti vain, jos saaret ovat pienempiä. */
+const CROWDED_START_R: Record<number, number> = { 7: 13, 8: 12 };
 const CROWDED_CENTRE_R = [13, 14] as const;
 const RADIUS: Record<Exclude<IslandKind, 'start'>, readonly [number, number]> = {
   big: [13, 18], small: [6, 9], rich: [6, 8], centre: [13, 18],
@@ -114,7 +116,8 @@ const sizeClass = (N: number): 'large' | 'huge' | 'massive' => (N >= MAP_SIZES.m
 
 /**
  * Saaristokartta. Parametrit kuten generateMap:ssä: teams = 2 vs. 2, playerCount = FFA:n pelaajamäärä (2–6).
- * Koon pitää olla vähintään suuri kartta (MAP_SIZES.large).
+ * Koon pitää olla vähintään suuri kartta (MAP_SIZES.large). sides = epätasaisten puolten koot (esim. 4 ja 2), kun liittolaisten pitää
+ * olla vierekkäin: bases-listassa ovat silloin ensin puolen 0 paikat, sitten puolen 1.
  */
 export function generateArchipelago(
   seed: string,
@@ -122,12 +125,14 @@ export function generateArchipelago(
   size: number = MAP_SIZES.large,
   teamSpawn: TeamSpawnMode = 'sides',
   playerCount?: number,
+  sides?: readonly [number, number],
 ): ArchipelagoMap {
   if (size < MAP_SIZES.large) throw new Error('Saaristo vaatii vähintään suuren kartan.');
-  const count = playerCount ?? (teams ? 4 : 2);
+  const count = playerCount ?? (teams ? 4 : 2), blocks = teams && teamSpawn === 'sides' ? [2, 2] as const : sides;
+  if (blocks && blocks[0] + blocks[1] !== count) throw new Error('Puolten koot eivät vastaa pelaajien määrää.');
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const rng = new Rng(attempt === 0 ? `saaristo/${seed}` : `saaristo/${seed}#${attempt}`);
-    const map = build(rng, size, teams, teamSpawn, count);
+    const map = build(rng, size, teams, blocks, count, attempt < STRICT_ATTEMPTS);
     if (map) return map;
   }
   throw new Error(`Saariston luonti epäonnistui: ${seed}`);
@@ -357,14 +362,18 @@ function carve(cells: Uint8Array, reached: Uint8Array, from: number, to: number,
 
 interface Placed { patch: Patch; cx: number; cy: number; t: number; player: number | null; tiles: number[] }
 
-/** Saaren maaruudut kartalla, tai null, jos saari ei mahdu reunojen sisään. */
-function footprint(p: Patch, cx: number, cy: number, t: number, N: number): number[] | null {
-  const out: number[] = [];
-  const f = D4[t];
-  for (let k = 0; k < p.land.length; k += 2) {
-    const [dx, dy] = f(p.land[k], p.land[k + 1]);
-    const x = cx + dx, y = cy + dy;
-    if (x < EDGE || y < EDGE || x >= N - EDGE || y >= N - EDGE) return null;
+/** Saaren maaruudut kartalla, tai null, jos saari ei mahdu reunojen sisään tai osuu varattuun ruutuun (claim). */
+function footprint(p: Patch, cx: number, cy: number, t: number, N: number, claim: Uint8Array): number[] | null {
+  const f = D4[t], { land } = p, out: number[] = [];
+  if (t === 0) { // useimmat kokeillut paikat hylätään: tarkistetaan ne ensin ilman listaa
+    for (let k = 0; k < land.length; k += 2) {
+      const x = cx + land[k], y = cy + land[k + 1];
+      if (x < EDGE || y < EDGE || x >= N - EDGE || y >= N - EDGE || claim[y * N + x] !== 0) return null;
+    }
+  }
+  for (let k = 0; k < land.length; k += 2) {
+    const [dx, dy] = f(land[k], land[k + 1]), x = cx + dx, y = cy + dy;
+    if (x < EDGE || y < EDGE || x >= N - EDGE || y >= N - EDGE || claim[y * N + x] !== 0) return null;
     out.push(y * N + x);
   }
   return out;
@@ -405,7 +414,7 @@ function nearest(p: Vec, tiles: readonly number[], N: number): number {
   return Math.sqrt(best);
 }
 
-function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n: number): ArchipelagoMap | null {
+function build(rng: Rng, N: number, teams: boolean, blocks: readonly [number, number] | undefined, n: number, strict: boolean): ArchipelagoMap | null {
   const nz: Noises = { shape: layered(rng, 7, 2), wood: layered(rng, 6, 2), rock: gradientNoise(rng, 4), beach: gradientNoise(rng, 6) };
   const MID = N / 2, cls = sizeClass(N);
   const claim = new Uint8Array(N * N);
@@ -417,29 +426,41 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   const mineCountOf = (kind: IslandKind): number => (kind === 'start' ? 2 : kind === 'big' ? rng.int(2, 3) : 1);
 
   // Aloitussaaret kehällä. Malli tehdään kerran ja leimataan jokaiselle samana.
-  const crowded = cls === 'large' && n >= 5;
-  const template = patchOf('start', crowded ? CROWDED_START_R[n] ?? START_R : START_R, 2);
+  const homes = homeIslesOf(n);
+  const template = patchOf('start', cls === 'large' ? CROWDED_START_R[homes] ?? START_R : START_R, 2);
   if (!template) return null;
-  const ring = MID - template.extent - EDGE - 1 - rng.int(0, 3);
-  const a0 = rng.int(0, DIRS - 1), step = DIRS / n;
-  const spots = Array.from({ length: n }, (_, k) => DIR[(a0 + k * step) % DIRS]);
-  const order = teams && teamSpawn === 'random' ? shuffle(rng, spots.map((_, k) => k)) : spots.map((_, k) => k);
+  const ring = MID - template.extent - EDGE - 1 - rng.int(0, 3), turn = DIR[rng.int(0, DIRS - 1)];
+  const anchors = islandAnchors({ x: Math.floor(MID + turn.x * ring) + 0.5, y: Math.floor(MID + turn.y * ring) + 0.5 }, N, n);
+  const towards = (p: Vec): Vec => { const l = dist(p.x, p.y, MID, MID); return { x: (p.x - MID) / l, y: (p.y - MID) / l }; };
+  const spots = anchors.map(towards);
+  // Pelaajat arvotaan paikoille, ja loput jäävät vapaiksi saariksi. order = ensin pelaajien paikat, sitten vapaat.
+  // Kahden vapaan välissä ei ole vain yhtä pelaajaa, kun pelaajia on vähintään neljä: hän saisi molemmat ja joku muu ei kumpaakaan.
+  const lone = (at: readonly number[]): boolean => at.some((k) => !at.includes((k + 1) % homes) && !at.includes((k + homes - 1) % homes));
+  let used: number[];
+  do used = shuffle(rng, spots.map((_, k) => k)).slice(0, n); while (n >= 4 && lone(used));
+  if (blocks) { // liittolaiset ovat aina kehän vierekkäisillä paikoilla: tyhjät jäävät puolten väliin
+    const a = rng.int(0, homes - 1), gap = rng.int(0, homes - n);
+    // Yksinäinen vähintään kolmea vastaan ei saa kumpaakin tyhjää viereensä: molemmat ovat silloin samassa välissä.
+    const b = a + blocks[0] + (n >= 4 && Math.min(...blocks) === 1 && gap === 1 ? rng.int(0, 1) * 2 : gap);
+    used = [...Array.from({ length: blocks[0] }, (_, k) => a + k), ...Array.from({ length: blocks[1] }, (_, k) => b + k)].map((k) => k % homes);
+  }
+  const order = [...used, ...spots.map((_, k) => k).filter((k) => !used.includes(k))];
   const hx = template.harbour.x + 1 - template.half, hy = template.harbour.y + 1 - template.half;
   const bases: Vec[] = [];
-  for (let player = 0; player < n; player++) {
-    const dir = spots[order[player]];
-    const cx = Math.floor(MID + dir.x * ring), cy = Math.floor(MID + dir.y * ring);
+  for (let i = 0; i < homes; i++) {
+    const dir = spots[order[i]], player = i < n ? i : null;
+    const cx = Math.floor(anchors[order[i]].x), cy = Math.floor(anchors[order[i]].y);
     // Telakan paikka kohti kartan keskustaa.
     let t = 0, best = -Infinity;
     for (let k = 0; k < 8; k++) {
       const [tx, ty] = D4[k](hx, hy), score = -(tx * dir.x + ty * dir.y);
       if (score > best + 1e-9) { best = score; t = k; }
     }
-    const tiles = footprint(template, cx, cy, t, N);
-    if (!tiles || !free(claim, tiles)) return null;
+    const tiles = footprint(template, cx, cy, t, N, claim);
+    if (!tiles) return null;
     claimAround(claim, tiles, N);
     placed.push({ patch: template, cx, cy, t, player, tiles });
-    bases.push({ x: cx + 0.5, y: cy + 0.5 });
+    if (player !== null) bases.push({ x: cx + 0.5, y: cy + 0.5 });
   }
 
   const [lo, hi] = OTHERS[cls];
@@ -450,7 +471,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   // Keskussaaret.
   const centres = cls === 'large' ? 1 : 2;
   {
-    const [rlo, rhi] = crowded ? CROWDED_CENTRE_R : RADIUS.centre;
+    const [rlo, rhi] = cls !== 'massive' && homes > 6 ? CROWDED_CENTRE_R : RADIUS.centre;
     const r = rng.int(rlo, rhi);
     const patches = Array.from({ length: centres }, () => patchOf('centre', r, 1));
     if (patches.some((p) => !p)) return null;
@@ -458,15 +479,15 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
     if (centres === 1) {
       for (let k = 0; k < 12 && !done; k++) {
         const cx = Math.floor(MID) + rng.int(-2, 2), cy = Math.floor(MID) + rng.int(-2, 2);
-        const tiles = footprint(patches[0]!, cx, cy, 0, N);
-        if (tiles && free(claim, tiles)) { claimAround(claim, tiles, N); placed.push({ patch: patches[0]!, cx, cy, t: 0, player: null, tiles }); done = true; }
+        const tiles = footprint(patches[0]!, cx, cy, 0, N, claim);
+        if (tiles) { claimAround(claim, tiles, N); placed.push({ patch: patches[0]!, cx, cy, t: 0, player: null, tiles }); done = true; }
       }
     } else {
       const axis = DIR[rng.int(0, DIRS / 2 - 1)], [pa, pb] = [patches[0]!, patches[1]!];
       for (let off = Math.max(pa.extent, pb.extent) + 6; off < Math.max(pa.extent, pb.extent) + 30 && !done; off += 2) {
         const ca = { x: Math.floor(MID + axis.x * off), y: Math.floor(MID + axis.y * off) }, cb = { x: Math.floor(MID - axis.x * off), y: Math.floor(MID - axis.y * off) };
-        const ta = footprint(pa, ca.x, ca.y, 0, N), tb = footprint(pb, cb.x, cb.y, 0, N);
-        if (!ta || !tb || !free(claim, ta) || !free(claim, tb)) continue;
+        const ta = footprint(pa, ca.x, ca.y, 0, N, claim), tb = footprint(pb, cb.x, cb.y, 0, N, claim);
+        if (!ta || !tb) continue;
         const trial = claim.slice();
         claimAround(trial, ta, N);
         if (!free(trial, tb)) continue;
@@ -496,11 +517,11 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
         const trial = claim.slice(), found: Placed[] = [];
         for (let player = 0; player < n; player++) {
           const dir = spots[order[player]], b = bases[player];
-          const mid = DIR[(a0 + order[player] * step + step / 2) % DIRS];
+          const p = anchors[order[player]], q = anchors[(order[player] + 1) % homes], mid = towards({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
           const cx = between ? Math.floor(MID + mid.x * rho) : Math.floor(b.x + (dir.x * v.x - dir.y * v.y) * L);
           const cy = between ? Math.floor(MID + mid.y * rho) : Math.floor(b.y + (dir.y * v.x + dir.x * v.y) * L);
-          const tiles = footprint(patches[player]!, cx, cy, 0, N);
-          if (!tiles || !free(trial, tiles)) break;
+          const tiles = footprint(patches[player]!, cx, cy, 0, N, trial);
+          if (!tiles) break;
           claimAround(trial, tiles, N);
           found.push({ patch: patches[player]!, cx, cy, t: 0, player: null, tiles });
         }
@@ -522,6 +543,16 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
     ...Array<IslandKind>(bigWant).fill('big'),
     ...shuffle(rng, [...Array<IslandKind>(richWant).fill('rich'), ...Array<IslandKind>(smallWant - richWant).fill('small')]),
   ];
+  // Kodin lähellä olevien vapaiden saarten määrä jokaisella pelaajalla.
+  let close = [new Array<number>(n).fill(0), new Array<number>(n).fill(0)]; // lähimmän ruudun ja keskipisteen mukaan
+  const withIsland = (cx: number, cy: number, tiles: number[]): number[][] => [
+    close[0].map((c, i) => c + (nearest(bases[i], tiles, N) <= NEAR_HOME ? 1 : 0)),
+    close[1].map((c, i) => c + (dist(bases[i].x, bases[i].y, cx + 0.5, cy + 0.5) <= NEAR_HOME ? 1 : 0)),
+  ];
+  const spread = (counts: number[][]): number => Math.max(...counts.map((c) => Math.max(...c) - Math.min(...c)));
+  /** Montako saarta puuttuu siitä, että kaikilla olisi yhtä monta kuin eniten saaneella. */
+  const missing = (counts: number[][]): number => counts.reduce((sum, c) => { const most = Math.max(...c); return c.reduce((q, v) => q + most - v, sum); }, 0);
+  for (const p of placed) if (p.player === null) close = withIsland(p.cx, p.cy, p.tiles);
   const nearestFree = (): number[] => bases.map((b) => Math.min(...placed.filter((p) => p.player === null).map((p) => nearest(b, p.tiles, N))));
   let guard = Math.min(...nearestFree());
   for (const kind of kinds) {
@@ -533,16 +564,18 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
       const cx = rng.int(lo2, hi2), cy = rng.int(lo2, hi2);
       // Nopeat hylkäykset ennen koko saaren tarkistusta: keskiruutu on aina maata.
       if (claim[cy * N + cx] !== 0 || bases.some((b) => dist(b.x, b.y, cx + 0.5, cy + 0.5) < guard)) continue;
-      const tiles = footprint(patch, cx, cy, 0, N);
-      if (!tiles || !free(claim, tiles)) continue;
+      const tiles = footprint(patch, cx, cy, 0, N, claim);
+      if (!tiles) continue;
       if (bases.some((b) => dist(b.x, b.y, cx + 0.5, cy + 0.5) - patch.extent * 1.5 < guard && nearest(b, tiles, N) < guard)) continue;
+      const after = withIsland(cx, cy, tiles);
+      if (k < 100 && spread(after) > Math.max(NEAR_GOAL, spread(close))) continue; // ensin paikat, jotka eivät riko tasausta
       claimAround(claim, tiles, N);
       placed.push({ patch, cx, cy, t: 0, player: null, tiles });
+      close = after;
       break;
     }
   }
-  const others = placed.length - n;
-  if (others < Math.max(n, lo)) return null;
+  const least = Math.max(n, lo), others = (): number => placed.length - homes; // muita kuin aloitussaaria
 
   // Reiluus: matka lähimmälle vapaalle saarelle saa erota enintään 25 %.
   const near = nearestFree();
@@ -553,17 +586,9 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   // kenellekään lähemmäs kuin lähin vapaa saari: aloitukset pysyvät yhtä hyvinä. Lisäsaaret myös tasaavat kodin lähellä olevien
   // vapaiden saarten määrän: ensin ne tulevat niille, joilla niitä on vähiten, ja sitten vain paikkoihin, jotka eivät riko tasausta.
   // Ero 2 sallitaan vasta, kun muualle ei enää mahdu.
-  let close = [new Array<number>(n).fill(0), new Array<number>(n).fill(0)]; // lähimmän ruudun ja keskipisteen mukaan
-  const withIsland = (cx: number, cy: number, tiles: number[]): number[][] => [
-    close[0].map((c, i) => c + (nearest(bases[i], tiles, N) <= NEAR_HOME ? 1 : 0)),
-    close[1].map((c, i) => c + (dist(bases[i].x, bases[i].y, cx + 0.5, cy + 0.5) <= NEAR_HOME ? 1 : 0)),
-  ];
-  const spread = (counts: number[][]): number => Math.max(...counts.map((c) => Math.max(...c) - Math.min(...c)));
-  /** Montako saarta puuttuu siitä, että kaikilla olisi yhtä monta kuin eniten saaneella. */
-  const missing = (counts: number[][]): number => counts.reduce((sum, c) => { const most = Math.max(...c); return c.reduce((q, v) => q + most - v, sum); }, 0);
-  for (const p of placed) if (p.player === null) close = withIsland(p.cx, p.cy, p.tiles);
+  // Jos isot saaret eivät mahtuneet, lisäsaaret korvaavat puuttuvat.
   let filling = true; // false = vajaan pelaajan lähelle ei enää mahdu
-  for (let left = Math.round(placed.length * EXTRA_SHARE), misses = 0; left > 0 && misses < 3; ) {
+  for (let left = Math.round(placed.length * EXTRA_SHARE) + Math.max(0, least - others()), misses = 0; left > 0 && misses < 3; ) {
     const uneven = spread(close) > NEAR_GOAL, before = missing(close);
     const medium = rng.next() < EXTRA_MEDIUM_SHARE, kind = !medium && rng.next() < RICH_SHARE ? 'rich' : 'small';
     const [rlo, rhi] = medium ? EXTRA_MEDIUM_R : RADIUS[kind];
@@ -575,8 +600,8 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
       const lo2 = EDGE + patch.extent, hi2 = N - 1 - EDGE - patch.extent;
       for (let y = lo2; y <= hi2; y++) for (let x = lo2; x <= hi2; x++) if (claim[y * N + x] === 0 && bases.every((b) => dist(b.x, b.y, x + 0.5, y + 0.5) >= guard)) room.push(y * N + x);
       for (let k = 0; k < 250 && room.length > 0 && !done; k++) {
-        const c = rng.pick(room), cx = c % N, cy = (c - cx) / N, tiles = footprint(patch, cx, cy, 0, N);
-        if (!tiles || !free(claim, tiles) || bases.some((b) => nearest(b, tiles, N) < guard)) continue;
+        const c = rng.pick(room), cx = c % N, cy = (c - cx) / N, tiles = footprint(patch, cx, cy, 0, N, claim);
+        if (!tiles || bases.some((b) => nearest(b, tiles, N) < guard)) continue;
         const after = withIsland(cx, cy, tiles), gain = before - missing(after);
         if (uneven ? gain < (filling ? 1 : 0) : spread(after) > (misses < 2 ? NEAR_GOAL : NEAR_LIMIT)) continue;
         claimAround(claim, tiles, N);
@@ -587,7 +612,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
     }
     if (done) left--; else if (uneven && filling) filling = false; else misses++; // kolmas huti: meri on täynnä
   }
-  if (spread(close) > NEAR_LIMIT) return null;
+  if (others() < least || spread(close) > (strict ? NEAR_GOAL : NEAR_LIMIT)) return null;
 
   // Kartta.
   const terrain = new Uint8Array(N * N).fill(T.WATER);

@@ -4,7 +4,7 @@ import { SEA_MINE, isShip, missingResearch } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { anchorage } from './fleet';
 import { MINUTE, SECOND, explore, gap, least, openNear, pointOf, tileAt, toward, trace } from './geo';
-import { foeBase, isGone, minute, order, unitCount, type Mind } from './mind';
+import { foeSite, isGone, minute, order, unitCount, type Mind } from './mind';
 import { seaValueOf } from './stats';
 
 export interface Minelayer { at: number; planAt: number; spots: Vec[]; swept: Map<number, number>; laidAt: number; rows: number; sweeps: number }
@@ -80,9 +80,11 @@ function plan(m: Mind, port: Vec): Vec[] {
   return best < 0 ? out : [...out, ...row(best, SEA_MINE.max - HARBOUR)];
 }
 
-/** Meritie omalta telakalta vihollisen rantaan oman kartan mukaan. Tuntematonkin voi olla merta. */
+/** Meritie omalta telakalta vihollisen rantaan oman kartan mukaan. Tuntematonkin voi olla merta. Tyhjä, kun tukikohtaa ei tiedetä. */
 function seaLane(m: Mind, port: Vec): Vec[] {
+  const base = foeSite(m);
+  if (!base) return [];
   const sea = new Uint8Array(m.land.length);
   for (let i = 0; i < sea.length; i++) sea[i] = m.land[i] === T.WATER || m.land[i] === T.ICE ? T.GRASS : m.land[i] === T.UNKNOWN ? T.UNKNOWN : T.WATER;
-  return trace(explore(sea, port, null), openNear(sea, foeBase(m))).map((t) => pointOf(t, m.mapSize));
+  return trace(explore(sea, port, null), openNear(sea, base)).map((t) => pointOf(t, m.mapSize));
 }

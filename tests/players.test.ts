@@ -111,7 +111,7 @@ describe('ottelu kahdella paikalla', () => {
       expect(mine.units.filter((u) => u.kind === 'commander').map((u) => u.team)).toEqual([0]); // team 0 on aina katsojan puoli
       expect(theirs.units.filter((u) => u.kind === 'commander').map((u) => u.team)).toEqual([1]);
       expect(mine.buildings.map((b) => b.team)).toEqual(theirs.buildings.map((b) => 1 - b.team));
-      expect([mine.lies, mine.fakeMarks, mine.fakeBridgeTiles]).toEqual([[], [], []]);
+      expect([mine.lies, mine.fakes]).toEqual([[], []]);
       const tick = m.tick;
       m.step();
       expect([m.tick, w.train(w.view().buildings[0].id, 'worker')]).toEqual([tick, 'notPossible']);

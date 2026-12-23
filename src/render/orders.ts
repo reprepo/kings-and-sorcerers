@@ -1,13 +1,12 @@
 // Käskyt ja hiiren palaute: käskyalue, tähtäys ja valintalaatikko.
-import { getLang } from '../i18n';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { canAimTower, canRally, FLAGSHIP, isShip, WEATHER } from '../sim/data';
 import { STATS, TOWERS } from '../sim/units';
-import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type RevealView, type Vec } from '../sim/types';
-import { unitArt, type Art } from './art';
+import { ATTACK_AREA_RADIUS, MAP_SIZE, PLAYER_COLORS, type Faction, type GameView, type OwnView, type RallyPoint, type Vec } from '../sim/types';
+import type { Art } from './art';
 import { Dashes } from './dashes';
-import { spans } from './features';
 import { U } from './ground';
+import { LieLayer } from './lies';
 import type { Overlay } from './renderer';
 import { RouteLayer } from './routes';
 import { Stamps } from './stamps';
@@ -98,11 +97,7 @@ export class OrderLayer {
   private live = new Graphics();
   private aimLayer = new Container();
   private aim: Stamps;
-  private lies = new Container();
-  private lieLines = new Graphics();
-  private lieStamps: Stamps;
-  private lieKey: RevealView | null = null;
-  private lieZoom = 0;
+  readonly lies: LieLayer;
   private mapSize = MAP_SIZE;
   private auraRing = new Graphics();  // valitun lippulaivan vahvistusalue
   private auraKey = '';
@@ -112,12 +107,10 @@ export class OrderLayer {
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
     this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followHalo.view, this.followDash.view, this.followLines, this.patrolLines, this.lineOrders);
-    const lieImages = new Container();
-    this.lies.addChild(lieImages, this.lieLines);
+    this.lies = new LieLayer(art);
     this.rallyCloth.visible = this.rallyPole.visible = false;
-    this.above.addChild(this.routes.top, this.lies, this.rallyLine, this.live, this.aimLayer, this.rallyCloth, this.rallyPole);
+    this.above.addChild(this.routes.top, this.lies.view, this.rallyLine, this.live, this.aimLayer, this.rallyCloth, this.rallyPole);
     this.aim = new Stamps(art, this.aimLayer);
-    this.lieStamps = new Stamps(art, lieImages);
     this.areaLayer.addChild(this.auraRing, this.reachRing);
     const marks = new Container();
     this.above.addChild(marks);
@@ -166,7 +159,7 @@ export class OrderLayer {
   }
 
   reset(): void {
-    this.lieKey = null;
+    this.lies.reset();
     this.spell = null;
     this.rallyLine.clear();
     this.rallyCloth.visible = this.rallyPole.visible = false;
@@ -714,55 +707,5 @@ export class OrderLayer {
       return;
     }
     for (let i = 0; i < 4; i++) { const a = turn * 5 + (i * Math.PI) / 2; this.aim.put('spark', t.x + Math.cos(a) * r, t.y + 0.3 + Math.sin(a) * r * 0.58, Math.max(1, 20 / tilePx), 1, 0, 0xc793ff); }
-  }
-
-  /** Loppunäkymä: väärennetty silta ja valejoukot merkitään selvästi valheiksi. */
-  reveal(r: RevealView | null, view: GameView, tilePx: number, now: number): void {
-    this.lies.visible = !!r;
-    if (!r) return;
-    const zoom = Math.round(Math.log2(tilePx) * 4);
-    this.lies.children[0].alpha = 0.86 + 0.14 * Math.sin(now / 380);
-    if (this.lieKey === r && this.lieZoom === zoom) return;
-    this.lieKey = r; this.lieZoom = zoom;
-    const g = this.lieLines, px = U / tilePx, st = this.lieStamps;
-    const label = Math.max(0.75, 118 / tilePx / 5), unit = Math.max(1, 25 / (tilePx * 1.7));
-    g.clear(); st.begin();
-    const ring = (c: Vec, rad: number): void => {
-      dashedCircle(g, c, rad, CREAM, Math.max(7, 6 * px), 0.8, 0, 0.35);
-      dashedCircle(g, c, rad, RED, Math.max(4, 3.2 * px), 1, 0, 0.35);
-    };
-    const tags: { c: Vec; rad: number }[] = [];
-    for (const b of spans(r.terrain, r.fakeBridgeTiles)) {
-      const p = this.art.get('bridge.ink');
-      st.put('bridge.ink', b.c.x, b.c.y, b.length / p.w, 1, b.angle);
-      st.put('goal.lie', b.c.x, b.c.y, (b.width * 0.62) / 0.8, 1);
-      tags.push({ c: b.c, rad: Math.max(b.length, b.width) / 2 + 1 });
-    }
-    // Lähekkäiset valejoukot saavat yhteisen kehän ja leiman.
-    const left = [...r.fakeMarks];
-    while (left.length) {
-      const group = [left.pop()!];
-      for (let i = 0; i < group.length; i++) for (let j = left.length - 1; j >= 0; j--) {
-        if (Math.hypot(left[j].x - group[i].x, left[j].y - group[i].y) < 5) group.push(...left.splice(j, 1));
-      }
-      group.sort((a, b) => a.y - b.y);
-      const c = { x: 0, y: 0 };
-      for (const m of group) { c.x += m.x / group.length; c.y += m.y / group.length; }
-      let rad = 0;
-      for (const m of group) {
-        rad = Math.max(rad, Math.hypot(m.x - c.x, m.y - c.y));
-        const mark = [...view.chart.marks.values()].find((k) => Math.hypot(k.x - m.x, k.y - m.y) < 0.3);
-        st.put(unitArt(mark?.kind ?? 'swordsman', view.enemyFaction, 'mark'), m.x, m.y + 0.3, unit, 1);
-      }
-      for (const m of group) st.put('goal.lie', m.x, m.y - 0.35 * unit, unit * 0.95, 0.95);
-      tags.push({ c, rad: rad + 1.5 * unit });
-    }
-    for (const t of tags) {
-      ring(t.c, t.rad);
-      const h = 5 * label * 0.35;
-      const above = t.c.y - t.rad - h * 0.75;
-      st.put(getLang() === 'fi' ? 'stamp.lie' : 'stamp.lie.en', Math.max(2.5 * label, Math.min(this.mapSize - 2.5 * label, t.c.x)), above < 0.5 ? t.c.y + t.rad + h * 0.75 : above, label);
-    }
-    st.end();
   }
 }

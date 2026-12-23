@@ -89,4 +89,4 @@ Takaa-ajo katkeaa noin 9 ruudun jälkeen, ja joukko jatkaa käskyään tai palaa
 - **Valmiiksi väärennetty kartta:** neljännen scoutin piirroksessa on olematon silta kolmannessa kohdassa ja keksitty vihollisarmeija oikean sillan luona. Muuten piirros on tosi. Peli ei kerro väärennöksestä ennen ottelun loppua.
 - Vihollinen: pääkomentaja, vartiot ja partioita. Vihollinen ei hyökkää tukikohtaan, vaan puolustaa ja partioi. *(oletus)*
 - **Voitto:** vihollisen pääkomentaja kuolee. **Tappio:** oma pääkomentaja kuolee tai kaikki taistelujoukot ovat kuolleet. *(jälkimmäinen on oletus)*
-- Lopuksi voi katsoa totuuden: oikea kartta ja luettelo väärennöksistä.
+- Lopuksi voi katsoa totuuden: oikea kartta, jolle kaikki väärennökset on merkitty, ja luettelo niistä (`docs/VAIHE3.md`, Paljastuminen).

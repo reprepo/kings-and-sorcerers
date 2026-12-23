@@ -4,7 +4,7 @@
 import { FORTS, POWDER_CART, missingResearch } from '../sim/data';
 import { T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, toward, trace } from './geo';
-import { foeBase, foesNear, isGone, minute, order, unitCount, type FoeBuilding, type Mind } from './mind';
+import { foeSite, foesNear, isGone, minute, order, unitCount, type FoeBuilding, type Mind } from './mind';
 import { flies } from './stats';
 import { vanguard, type War } from './war';
 
@@ -73,9 +73,11 @@ function blowCrowd(m: Mind, c: Carts, u: OwnView): boolean {
   return true;
 }
 
-/** Ansan paikka vihollisen reitillä: oman rannan puolella heti viimeisen sillan jälkeen, tai noin 15 ruudun päässä kotoa. */
+/** Ansan paikka vihollisen reitillä: oman rannan puolella heti viimeisen sillan jälkeen, tai noin 15 ruudun päässä kotoa. Reitti tiedetään vain, kun tukikohta tiedetään. */
 function trapSpot(m: Mind, c: Carts): Vec | null {
-  const tiles = trace(explore(m.walk, foeBase(m), null), openNear(m.walk, m.home));
+  const base = foeSite(m);
+  if (!base) return null;
+  const tiles = trace(explore(m.walk, base, null), openNear(m.walk, m.home));
   if (tiles.length < 30) return null;
   let last = -1;
   tiles.forEach((t, i) => { if (m.land[t] === T.BRIDGE) last = i; });
