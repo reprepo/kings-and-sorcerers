@@ -424,6 +424,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
         if (i < 0) return [g];
         return riders[i].flatMap((id) => b.ghosts.get(id) ?? []).filter((r) => steps.some((one) => willDo(r.kind, r.thrall, one) && one.targetId !== r.id) && !bound(w, b, r, steps[0], target));
       });
+      group = [...new Set(group)]; // sekä laiva että sen matkustajat voivat olla valittuna
       if (group.length === 0) return;
     }
   }
@@ -444,16 +445,21 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   }
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan. Kaukaisen lautan käsky lähtee ensin: jos viejiä on
   // vain yksi, joukot pääsevät silti klikattuun paikkaan.
+  const main = group.length > 0 ? makeOrder(w, b.me, spec, group, planningMap(b)) : null;
   const redirect = (live: boolean): void => {
     for (const { carrier, drop } of plan?.redirects ?? []) {
       if (carrier.live !== live) continue;
       const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
-      for (const s of order.steps) if (s.kind === 'unload') { s.ferried = true; escorts(s, steps[0], plan!.target); } // lautan purku: keräämään menevien lautta jää sukkulaksi
+      const mates = main && !live ? cargoOf(w, carrier).filter((id) => group.some((g) => g.id === id)) : [];
+      for (const s of order.steps) if (s.kind === 'unload') { // lautan purku: keräämään menevien lautta jää sukkulaksi
+        s.ferried = true; escorts(s, steps[0], plan!.target);
+        if (main && mates.length > 0) s.mates = { ids: mates, order: main };
+      }
       deliver(w, b, order, [carrier], !!given.pigeon);
     }
   };
   redirect(false);
-  if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
+  if (main) deliver(w, b, main, group, !!given.pigeon);
   redirect(true);
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat jatkavat käskyä ilman sitä. Yhteydessä olevat
   // saavat käskyn sellaisenaan heti, kaukaiset luopuvat lautasta saatuaan käskyn (lautta ei saanut omaansa).

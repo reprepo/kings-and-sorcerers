@@ -244,4 +244,42 @@ describe('itse valittu laiva', () => {
     a.command({ unitIds: [s.id], points: [ON_B], ferry: true });
     expect(a.b.pending.map((p) => [p.unitIds, p.order.steps.map((o) => o.kind)])).toEqual([[[s.id], ['move']]]);
   }, 120_000);
+
+  /** Lautta on viemässä kolmea joukkoa saarelle C ja melkein perillä: käsky saarelle B tavoittaa sen vasta purun jälkeen. */
+  const late = (kind: 'swordsman' | 'worker', couriers: number): { a: Arena; s: Unit; us: Unit[] } => {
+    const a = setup(), s = ship(a), us = squad(a, 3, kind);
+    a.command({ unitIds: ids(us), points: [ON_C], ferry: true });
+    a.until(() => s.cargo.length === 3, 90 * TPS);
+    a.until(() => gap(s, ON_C) < 14 || s.cargo.length < 3, 90 * TPS);
+    expect(s.cargo.length).toBe(3);
+    for (let i = 0; i < couriers; i++) a.put(0, 'messenger', 27.5, 17.5 + i);
+    return { a, s, us };
+  };
+
+  it.each([['laiva', 1], ['laiva', 2], ['joukot', 2], ['molemmat', 2]] as const)('kaukainen lautta ehtii purkaa ennen uutta käskyä: se hakee joukot takaisin kyytiin ja vie ne uudelle saarelle (valittuna %s, viestinviejiä %i)', (who, couriers) => {
+    const { a, s, us } = late('swordsman', couriers);
+    a.command({ unitIds: who === 'laiva' ? [s.id] : who === 'joukot' ? ids(us) : [s.id, ...ids(us)], points: [ON_B], ferry: true });
+    for (const p of a.b.pending) expect(new Set(p.unitIds).size).toBe(p.unitIds.length); // sama joukko on kirjeessä vain kerran
+    a.until(() => onC(us), 60 * TPS); // vanha käsky ehti ensin
+    a.until(() => onB(us) && near(us, ON_B), 180 * TPS);
+  }, 120_000);
+
+  it('keräämään käsketyt työläiset haetaan samoin, ja ne alkavat kerätä uudella saarella', () => {
+    const { a, us } = late('worker', 2);
+    a.command({ unitIds: ids(us), kind: 'gather', points: [TREE], ferry: true });
+    a.until(() => onC(us), 60 * TPS);
+    a.until(() => onB(us) && us.some((u) => u.carrying === 'wood'), 240 * TPS);
+  }, 120_000);
+
+  it('jos haettavia ei ole, kaukainen lautta jää rantaan eikä aja tyhjänä uudelle saarelle', () => {
+    const { a, s, us } = late('swordsman', 1);
+    a.command({ unitIds: [s.id], points: [ON_B], ferry: true });
+    const [{ order }] = a.b.pending as [Arena['b']['pending'][number]];
+    a.until(() => onC(us), 60 * TPS);
+    for (const u of us) { u.hp = 0; u.dead = true; }
+    a.until(() => s.received.has(order.seq), 120 * TPS);
+    a.run(30 * TPS);
+    expect(s.y).toBeGreaterThan(50);
+    expect(s.current).toBeNull();
+  }, 120_000);
 });
