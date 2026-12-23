@@ -183,8 +183,10 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lähin laiva saa lähimmän paikan.
-  const fleetOrder = ships.slice().sort((a, b) => dist(a, end) - dist(b, end) || a.id - b.id);
+  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lippulaiva valitsee ensin ja jää laivaston keskelle, ja muista
+  // lähin laiva saa lähimmän paikan.
+  const turn = (g: Addressee): number => (g.kind === 'flagship' ? 0 : 1);
+  const fleetOrder = ships.slice().sort((a, b) => turn(a) - turn(b) || dist(a, end) - dist(b, end) || a.id - b.id);
   const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
   fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
   return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
@@ -226,8 +228,6 @@ export function shipSlots(chart: Uint8Array, center: Vec, kinds: readonly UnitKi
 const AIR_SLOTS = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 1.2], [-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2]];
 export const clampToMap = (p: Vec, size = MAP_SIZE): Vec => ({ x: Math.max(0.5, Math.min(size - 0.5, p.x)), y: Math.max(0.5, Math.min(size - 0.5, p.y)) });
 
-const rowOf = formationRowOf;
-
 /** Jakaa ryhmälle omat paikat niin, että lähitaistelijat tulevat eteen ja reitit risteävät vähän. */
 function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<number, Vec> {
   const slots = new Map<number, Vec>();
@@ -245,7 +245,7 @@ function assignSlots(points: Vec[], spots: Vec[], group: Addressee[]): Map<numbe
   const across = (v: Vec): number => v.y * dx - v.x * dy;
   const rest = spots.slice().sort((a, b) => along(b) - along(a) || across(a) - across(b));
   for (let row = 0; row <= 4; row++) {
-    const units = group.filter((u) => rowOf(u.kind) === row).sort((a, b) => across(a) - across(b) || a.id - b.id);
+    const units = group.filter((u) => formationRowOf(u.kind) === row).sort((a, b) => across(a) - across(b) || a.id - b.id);
     const mine = rest.splice(0, units.length).sort((a, b) => across(a) - across(b) || along(b) - along(a));
     units.forEach((u, i) => slots.set(u.id, mine[i] ?? center));
   }
@@ -616,15 +616,16 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
   const tile = tileOf(areaCenter, w.mapSize);
   const groundTree = ground && fellsTrees(u.kind) && (step.chart[tile] === T.FOREST || w.ground[u.team][tile] === T.FOREST);
   const targetId = fakeTreeUnit(w, step.targetId);
-  // Lippulaiva on niin hidas, ettei muu laivasto sovita vauhtiaan siihen: se tulee perässä omaa tahtiaan.
-  const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2 && u.kind !== 'flagship';
+  const march = !work && (step.kind === 'move' || step.kind === 'attack') && step.slots.size >= 2;
+  // Laivasto kulkee lippulaivan vauhtia sen ympärillä. Samalla käskyllä lähteneet maajoukot ja lentävät eivät odota laivoja.
+  const fleet = march && isShip(u.kind) && ledByFlagship(w, step);
   u.active = {
     seq: step.seq, kind: step.kind === 'attack' && canAttack(u.kind) ? 'attack' : 'move',
     points, leg: 0, center: vec(areaCenter), dest: vec(work ? points[points.length - 1] : step.dest),
     home: false, from: step.from, onsite: false, arrivedAt: 0, targetId, ...(targetId !== step.targetId ? { fakeTree: true as const } : {}),
     ...(step.own ? { own: true } : {}),
     ...(ground ? { ground: true } : {}), ...(groundTree ? { groundTree: true } : {}),
-    ...(march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),
+    ...(fleet ? { march: `${step.id}/laivasto`, fleet: true as const } : march ? { march: step.id, startRem: remainingDist(u, points, 0) } : {}),
     ...(step.patrol && step.kind === 'move' ? { patrol: true } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
@@ -632,6 +633,12 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     u.wantBurrow = true; u.autoDig = true;
   }
   return true;
+}
+
+/** Onko käskyn saaneissa lippulaiva, joka on yhä elossa. */
+function ledByFlagship(w: World, step: Step): boolean {
+  for (const id of step.slots.keys()) { const o = w.byId.get(id); if (o && o.kind === 'flagship' && !o.dead) return true; }
+  return false;
 }
 
 /** Merkitsee työn ja palauttaa paikan, johon ensin kävellään. null = työ alkaa suoraan. 'skip' = kaivos täynnä tai tyhjä. */

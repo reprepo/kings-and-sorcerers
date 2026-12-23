@@ -28,8 +28,9 @@ export const isWater = (t: number): boolean => t === T.WATER || t === T.BRIDGE |
 /** Näytteiden lähimmät rantapisteet (px, py) ja niiden etäisyyksien neliöt d2. */
 interface Near { px: Float32Array; py: Float32Array; d2: Float32Array; sw: number; sh: number }
 
-/** Rivien y0..y1-1 rantapisteet: kohdat, joissa vesikenttä f ylittää rajan kahden näytteen välissä. */
-function shoreRows({ px, py, d2, sw, sh }: Near, f: Float32Array, y0: number, y1: number): void {
+/** Rivien y0..y1-1 rantapisteet: kohdat, joissa vesikenttä f ylittää rajan kahden näytteen välissä. Palauttaa, oliko niitä. */
+function shoreRows({ px, py, d2, sw, sh }: Near, f: Float32Array, y0: number, y1: number): boolean {
+  let any = false;
   const offer = (i: number, x: number, y: number, qx: number, qy: number): void => {
     const d = (x - qx) * (x - qx) + (y - qy) * (y - qy);
     if (d < d2[i]) { d2[i] = d; px[i] = qx; py[i] = qy; }
@@ -38,13 +39,14 @@ function shoreRows({ px, py, d2, sw, sh }: Near, f: Float32Array, y0: number, y1
     const i = y * sw + x, a = f[i] - SHORE;
     if (x + 1 < sw) {
       const b = f[i + 1] - SHORE;
-      if (a > 0 !== b > 0) { const q = x + a / (a - b); offer(i, x, y, q, y); offer(i + 1, x + 1, y, q, y); }
+      if (a > 0 !== b > 0) { const q = x + a / (a - b); any = true; offer(i, x, y, q, y); offer(i + 1, x + 1, y, q, y); }
     }
     if (y + 1 < sh) {
       const b = f[i + sw] - SHORE;
-      if (a > 0 !== b > 0) { const q = y + a / (a - b); offer(i, x, y, x, q); offer(i + sw, x, y + 1, x, q); }
+      if (a > 0 !== b > 0) { const q = y + a / (a - b); any = true; offer(i, x, y, x, q); offer(i + sw, x, y + 1, x, q); }
     }
   }
+  return any;
 }
 
 /** Ensimmäinen pyyhkäisy ylhäältä alas riveille y0..y1-1. */
@@ -142,9 +144,10 @@ export function shoreField(tiles: Uint8Array, N: number, b: Box): ShorePart {
 
   // Jokainen näyte tietää lähimmän rantapisteen. Tieto levitetään kahdella pyyhkäisyllä.
   const near: Near = { px: new Float32Array(n).fill(1e6), py: new Float32Array(n).fill(1e6), d2: new Float32Array(n).fill(1e12), sw, sh };
-  shoreRows(near, f, 0, sh);
-  sweepDown(near, 0, sh);
-  sweepUp(near, sh - 1, -1);
+  if (shoreRows(near, f, 0, sh)) { // avomerellä ei ole levitettävää
+    sweepDown(near, 0, sh);
+    sweepUp(near, sh - 1, -1);
+  }
 
   // Kaukana rannasta ja täysin tunnetulla tai tuntemattomalla alueella arvot ovat aina samat.
   const { d2 } = near, far2 = (FAR * S) ** 2, land = toHalf(-FAR), sea = toHalf(FAR), none = toHalf(0), all = toHalf(1);

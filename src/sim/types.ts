@@ -620,6 +620,9 @@ export interface Game {
   /** Pelaajan käsky. Menee heti perille lähelle, kauas lähetin mukana. */
   command(spec: CommandSpec): void;
   view(): GameView;
+  /** Tekoälyn muisti: vihollisen rakennukset, jotka pelaaja on nähnyt omin silmin ja joita ei ole sen jälkeen pyyhitty hänen kartaltaan.
+   *  Ei kuulu näkymään, joten sitä ei piirretä eikä lähetetä verkkopelin asiakkaalle. Puuttuu asiakkaan pelistä (net/remote-game.ts). */
+  remembered?(): { has(buildingId: number): boolean };
   /** Reitti, jonka joukko saisi, jos se käskettäisiin nyt näihin pisteisiin. Laskee vain pelaajan tiedoista,
    *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta. Tyhjä, jos reittiä ei ole. */
   planRoute(unitIds: number[], points: Vec[]): Vec[];
