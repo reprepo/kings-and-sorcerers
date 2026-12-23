@@ -33,6 +33,14 @@ export function shallow(nav: Uint8Array, t: number, N: number): boolean {
 }
 /** Pääseekö kahlaaja ruutuun: maa kuten kävelijälle, vesi vain rannassa. */
 export const wadeOpen = (nav: Uint8Array, t: number, N: number): boolean => OPEN.wade[nav[t]] === 1 && (nav[t] !== T.WATER || shallow(nav, t, N));
+/** Kahlaajan eteen on rakennettu, eikä sen oma vesiruutu ole enää rantavettä. Silloin se saa kulkea rakennuksen viertä pois. */
+export const cutOff = (nav: Uint8Array, t: number, N: number): boolean => nav[t] === T.WATER && !shallow(nav, t, N);
+/** Vesiruutu, jonka jokin sivu koskettaa rakennusta. */
+export function besideBuilding(nav: Uint8Array, t: number, N: number): boolean {
+  if (nav[t] !== T.WATER) return false;
+  const x = t % N;
+  return (x > 0 && nav[t - 1] === T.BUILDING) || (x < N - 1 && nav[t + 1] === T.BUILDING) || (t >= N && nav[t - N] === T.BUILDING) || (t < nav.length - N && nav[t + N] === T.BUILDING);
+}
 const WET_SPOT = 2, SPOT_INSET = 0.2;
 const apart = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 /** Lähin paikka maalla tai rantavedessä, josta laivaan yltää. Maa on parempi kuin vesi. null = laiva on liian kaukana rannasta. */
@@ -206,6 +214,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
   ensureBuffers(N2);
   if (++round > 0xfffffffe) { mark.fill(0); round = 1; }
   heapSize = 0;
+  const out = wade && cutOff(nav, start, N);
   mark[start] = round;
   g[start] = 0;
   f[start] = 0;
@@ -228,7 +237,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (x < 0 || y < 0 || x >= N || y >= N) continue;
       const next = y * N + x;
       const kind = nav[next];
-      if (open[kind] === 0 || (wade && kind === WATER && !shallow(nav, next, N))) continue;
+      if (open[kind] === 0 || (wade && kind === WATER && !shallow(nav, next, N) && !(out && besideBuilding(nav, next, N)))) continue;
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
       if (diagonal && wade && !(wadeOpen(nav, cy * N + x, N) && wadeOpen(nav, y * N + cx, N))) continue;

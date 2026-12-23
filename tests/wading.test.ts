@@ -187,6 +187,31 @@ describe('vedessä', () => {
 });
 const vec2 = (v: Vec): Vec => ({ x: v.x, y: v.y });
 
+describe('rakennus kahlaajan edessä', () => {
+  it('joukko pääsee pois vedestä, vaikka rantaan rakennetaan leveä rakennus tai pitkä muuri sen eteen', () => {
+    for (const what of ['barracks', 'wall'] as const) {
+      const a = beach(), u = a.put(0, 'swordsman', 38.5, 30.5);
+      a.command({ unitIds: [u.id], points: [p(40.5, 30.5)], returnHome: false });
+      a.run(5 * TPS);
+      expect(wet(a, u)).toBe(true);
+      if (what === 'barracks') a.raise(what, 37, 29); else for (let y = 24; y <= 36; y++) a.raise(what, 39, y);
+      expect(shallow(a.w.ground[0], idx(40, 30), MAP_SIZE)).toBe(false);
+      a.command({ unitIds: [u.id], points: [p(30.5, 45.5)], returnHome: false });
+      a.run(30 * TPS, () => { if (wet(a, u)) expect(Math.floor(u.x)).toBe(40); }); // ei syvään veteen
+      expect(gap(u, p(30.5, 45.5)), what).toBeLessThan(1.5);
+    }
+  });
+  it('valmiin muurin eteen ei kahlata sen ohi', () => {
+    const a = beach(), u = a.put(0, 'swordsman', 38.5, 20.5);
+    for (let y = 24; y <= 36; y++) a.raise('wall', 39, y);
+    a.command({ unitIds: [u.id], points: [p(40.5, 22.5)], returnHome: false });
+    a.run(5 * TPS);
+    expect(wet(a, u)).toBe(true);
+    a.command({ unitIds: [u.id], points: [p(40.5, 30.5)], returnHome: false });
+    a.run(15 * TPS, () => { if (wet(a, u)) expect(u.y).toBeLessThan(24); });
+  });
+});
+
 describe('jää', () => {
   it('rannassa kiinni oleva ruutu sulaa: joukko jää kahlaamaan ja nousee maalle, kauempana oleva hukkuu', async () => {
     const { drownAt } = await import('../src/sim/climate');

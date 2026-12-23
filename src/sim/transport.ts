@@ -152,23 +152,25 @@ export function boardStep(w: World, u: Unit): void {
 const REFETCH_REACH = 20; // ruutua: näin läheltä laivaa juuri maihin nousseet matkustajat kuulevat uuden käskyn laivalta
 
 /**
- * Kaukaisen lautan uusi käsky (ferried) tuli perille. Jos matkustajat ehtivät jo nousta maihin, lautta ei lähde tyhjänä: he saavat
+ * Kaukaisen lautan uusi käsky (purku tunnettuun rantaan tai siirto tuntemattomaan paikkaan) tuli perille. Jos matkustajat ehtivät jo nousta maihin, lautta ei lähde tyhjänä: he saavat
  * käskynsä laivalta ja nousevat takaisin kyytiin, ja lautta odottaa heitä kuten noutorannassa (ferryHold). Uudemman käskyn saaneet,
- * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos ketään ei ole haettavana, lautta jää rantaan heidän lähelleen.
+ * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää rantaan heidän lähelleen.
  */
 export function refetch(w: World, c: Unit): void {
-  const { mates, ...s } = c.current!, { ids, order } = mates!;
+  const { mates, ...s } = c.current!, mine = mates!.find((m) => m.ship === c.id);
   c.current = s;
-  if (c.cargo.length > 0) return;
+  if (!mine || c.cargo.length > 0) return;
+  const { ids, order } = mine;
   const got = ids.flatMap((id) => w.byId.get(id) ?? []).filter((p) => !p.dead && p.owner === c.owner && p.thrall === null && p.aboard === 0
     && p.orderSeq <= order.seq && dist(p, c) <= REFETCH_REACH && sameIsland(w.regions, p, c) && !sameIsland(w.regions, p, s.dest));
   for (const p of got) {
-    const board: Step = { ...order.steps[0]!, id: `${order.seq}.nouto`, kind: 'board', points: [vec(p)], dest: vec(p), slots: new Map([[p.id, vec(p)]]), targetId: c.id, ferry: s.seq };
+    const board: Step = { ...(order.steps[0] ?? s), id: `${order.seq}.nouto`, kind: 'board', points: [vec(p)], dest: vec(p), slots: new Map([[p.id, vec(p)]]), targetId: c.id, ferry: s.seq };
     for (const k of ['fight', 'patrol', 'ground', 'own', 'spell', 'gather', 'site', 'tiles', 'line', 'area', 'auto'] as const) delete board[k];
     p.received.delete(order.seq); // oma kirje on voinut jo tulla perille: sama käsky alkaa nyt noususta
     receiveOrder(w, p, { ...order, steps: [board, ...order.steps] });
   }
   if (got.length > 0) { c.current = { ...s, riders: { seq: order.seq, ids: got.map((p) => p.id) } }; return; }
+  if (s.kind !== 'unload') return; // pelkkä siirtokäsky pätee ilman matkustajiakin
   halt(c);
   c.active = null; c.post = vec(c); c.stepDone = true;
 }

@@ -5,7 +5,7 @@ import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
-import { OPEN, SHORE_ONLY, findPath, lineClear, openTo, searchCost, slotsAround, wadeOpen, type Way } from './path';
+import { OPEN, SHORE_ONLY, besideBuilding, cutOff, findPath, lineClear, openTo, searchCost, slotsAround, wadeOpen, type Way } from './path';
 import type { Regions } from './regions';
 import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
@@ -698,14 +698,16 @@ function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): voi
   }
 }
 
-/** Kahlaajan siirto: maalle kuten kävelijä, veteen vain rantaan. Omassa ruudussaan saa aina liikkua, jotta vedestä pääsee pois. */
+/** Kahlaajan siirto: maalle kuten kävelijä, veteen vain rantaan. Omassa ruudussaan saa aina liikkua, jotta vedestä pääsee pois, ja jos
+ *  eteen on rakennettu, myös rakennuksen viertä. */
 function shiftWader(u: Unit, ground: Uint8Array, N: number, dx: number, dy: number, avoidIce: boolean): void {
   const nx = u.x + dx, ny = u.y + dy, x0 = Math.floor(u.x), y0 = Math.floor(u.y), x1 = Math.floor(nx), y1 = Math.floor(ny);
+  const out = cutOff(ground, y0 * N + x0, N);
   const ok = (x: number, y: number): boolean => {
     if (x === x0 && y === y0) return true;
     if (x < 0 || y < 0 || x >= N || y >= N) return false;
     const t = y * N + x;
-    return wadeOpen(ground, t, N) && (!avoidIce || ground[t] !== T.ICE);
+    return (wadeOpen(ground, t, N) || (out && besideBuilding(ground, t, N))) && (!avoidIce || ground[t] !== T.ICE);
   };
   const xOk = ok(x1, y0), yOk = ok(x0, y1);
   if ((xOk || yOk) && ok(x1, y1)) { u.x = nx; u.y = ny; return; }
