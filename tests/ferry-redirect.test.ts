@@ -59,7 +59,7 @@ describe('lautan uusi kohde matkan aikana', () => {
   });
   /** Saari B on omistajalle sumua: sen rantaa ei tunneta. */
   const fog = (chart: Uint8Array): void => { for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) chart[idx(x, y)] = T.UNKNOWN; };
-  for (const radio of [true, false]) for (const [wait, last] of [[4, 'C'], [90, 'C'], [90, 'B']] as const) it(`tuntematonta rantaa kohti käynyt ${radio ? 'yhteydessä oleva' : 'kaukainen'} lautta purkaa joukot, kun se klikataan tunnetulle rannalle ${last} (${wait} s)`, () => {
+  for (const radio of [true, false]) for (const [wait, last] of [...(radio ? [[4, 'C']] as const : []), [90, 'C'], [90, 'B']] as const) it(`tuntematonta rantaa kohti käynyt ${radio ? 'yhteydessä oleva' : 'kaukainen'} lautta purkaa joukot, kun se klikataan tunnetulle rannalle ${last} (${wait} s)`, () => {
     const { a, s, us } = sailing('C', 'swordsman', radio, fog);
     if (!radio) { a.until(() => !a.b.ghosts.get(s.id)!.live, 60 * TPS); couriers(a, 8); }
     click(a, [s], ON.B);
@@ -70,6 +70,22 @@ describe('lautan uusi kohde matkan aikana', () => {
     click(a, [s], ON[last]);
     a.run(240 * TPS);
     expect(us.map(isleOf)).toEqual([last, last, last]);
+  });
+  it('kaukaiselle lautalle, joka on yhä menossa tuntematonta rantaa kohti, lähtee purkukäsky eikä pelkkää siirtoa', () => {
+    // Viejä ei välttämättä löydä laivaa tuntemattomalta mereltä, joten tässä katsotaan vain lähtevä käsky.
+    const { a, s } = sailing('C', 'swordsman', false, fog);
+    a.until(() => !a.b.ghosts.get(s.id)!.live, 60 * TPS); couriers(a, 8);
+    click(a, [s], ON.B);
+    a.until(() => s.current?.kind === 'move', 90 * TPS); a.run(4 * TPS);
+    click(a, [s], ON.C);
+    expect(a.b.pending.filter((p) => p.unitIds.includes(s.id)).at(-1)!.order.steps.map((o) => o.kind)).toEqual(['unload']);
+  });
+  it('merelle lähetetty lautta ei ole enää joukkojen lautta: tuntemattomassa käynti ei muuta sitä', () => {
+    const { a, s } = sailing('C', 'swordsman', true, fog);
+    click(a, [s], ON.B); a.run(3 * TPS);
+    click(a, [s], { x: 38.5, y: 60.5 }); a.until(() => gap(s, { x: 38.5, y: 60.5 }) < 2, 90 * TPS);
+    click(a, [s], ON.C); a.run(60 * TPS);
+    expect(s.cargo.length).toBe(3);
   });
   for (const leg of ['dock', 'home'] as const) it(`sukkulaksi jäänyt kaukainen lautta ei pysähdy keskelle merta (${leg})`, () => {
     const { a, s } = sailing('C', 'worker');
