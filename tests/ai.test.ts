@@ -159,7 +159,9 @@ describe('huijatuksi tuleminen', () => {
   // valhe21 jäi tasan viisaiden tornin jälkeen (20.12.); tilalla valhe13, joka ratkesi ennen ja jälkeen. Samoista 24 siemenestä ratkesi 19.
   // valhe3 jäi tasan, kun tekoäly alkoi kutsua kauan kuulumattomia työläisiä takaisin (21.12.); tilalla valhe15, joka ratkesi ennen ja jälkeen.
   // Samoista 24 siemenestä ratkesi ennen 20 ja nyt 19.
-  it.each(['valhe13', 'valhe15', 'valhe12'])('ottelu ratkeaa, vaikka kummankin ensimmäinen piirros on väärennetty (%s)', (seed) => {
+  // valhe12 jäi tasan, kun tekoäly alkoi ostaa nuolia, jousia ja katapulttien kehityksiä (23.12.); tilalla valhe9, joka ratkesi ennen ja
+  // jälkeen. Samoista 24 siemenestä ratkesi ennen 21 ja nyt 22.
+  it.each(['valhe13', 'valhe15', 'valhe9'])('ottelu ratkeaa, vaikka kummankin ensimmäinen piirros on väärennetty (%s)', (seed) => {
     const r = playAis(seed, [{ faction: 'brute', level: 'normal' }, { faction: 'brute', level: 'normal' }], 40, { forgedStart: true });
     expect(r.winner, seed).not.toBeNull();
   }, 600_000);

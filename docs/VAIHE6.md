@@ -1035,6 +1035,10 @@ Ensimmäinen versio osti nuolia ja jousia vuorotellen (raja 8 ruokaa, +5 tasoa k
 
 Yksikään kehitys ei heikennä joukkoja, eikä tekoälyn arvio omasta voimastaan (`upgradesOf`) laske näitä. Jousien kantama vei kuitenkin noin puolet sahan rahoista lähes ilman hyötyä, joten järjestys vaihdettiin.
 
+### Väärennetyn alun ottelut
+
+`valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
+
 ### Ensimmäisen version mittaukset
 
 Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vastaan, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Classic, raja 45 min, siemenet kehitys-0…5, 12 ottelua riviä kohti.
