@@ -32,6 +32,7 @@ it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
 // Jokien levennyksen jälkeen (23.12.) h4-f53 ratkeaa 34,4 minuutissa, mutta kuningas löytyy jo 23 sekunnin etsinnällä. Siemenistä
 // h4-f50..f57 ratkesi 8/8 ennen ja jälkeen, joten siemen vaihtui: h4-f57 ratkeaa 39,1 minuutissa, ja raunioilta etsitään 33 minuuttia
 // yhteenlaskettuna (docs/VAIHE6.md, Mantereen joet).
+// Kun raunioiden jälkeen tutkitaan aloituspaikat (23.12.), h4-f57 ratkeaa 36,6 minuutissa ja raunioilta etsitään 17 minuuttia.
 it('FFA h4-f57: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
   let searched = 0;
   const r = playAis('h4-f57', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
