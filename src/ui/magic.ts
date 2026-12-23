@@ -234,8 +234,8 @@ export function forgeCasterMana(u: Vec, own: readonly OwnView[], tick: number): 
 
 /** Oppilaan hallinnan rajat kartan väärennyksessä. */
 export const pupilLimit = (): string => (getLang() === 'fi'
-  ? ` Oppilaan hallinnassa siitä näkyy ${PUPIL_FORGE.see} ruutua ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruutua kaappauspaikan ympäriltä (vihreä raja).`
-  : ` Under an apprentice you see ${PUPIL_FORGE.see} tiles and can change ${PUPIL_FORGE.edit} tiles around the place of capture (green line).`);
+  ? ` Oppilaan hallinnassa se näkyy ${PUPIL_FORGE.see} ruudun päähän kaappauspaikasta, ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruudun päähän (vihreä raja).`
+  : ` Under an apprentice you see it up to ${PUPIL_FORGE.see} tiles from the place of capture and can change it up to ${PUPIL_FORGE.edit} tiles away (green line).`);
 
 /** Mitä hallitulla voi tehdä juuri nyt: kenen luo se pitää viedä, jos väärentäminen ei vielä onnistu. */
 export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
