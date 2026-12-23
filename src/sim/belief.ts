@@ -553,16 +553,20 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
+  const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)); // myös ne, jotka jäävät lautasta: vanha lautta ei odota heitä enää
   // Kuorma, jota klikattu varasto ei ota (tai pelkkä palautusnappi): lautta haetaan vain, jos omalla saarella ei ole varastoa eikä sukkulaa
   // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.
   if (first.kind === 'deliver') {
     const clicked = w.buildings.find((o) => o.id === first.buildingId);
     // Työläinen, jonka kuormat sukkula vie, vie tämänkin sille ja jatkaa keruuta: toista lauttaa ei haeta.
     const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return !!u && shuttleOf(w, u) !== null; };
-    group = group.filter((g) => !g.carrying || (!served(g) && clicked && takesLoad(clicked, g.carrying))
-      || (!dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying) && dropsHere(w, map, undefined, b.me, target, g.carrying)));
+    const here = (g: Ghost): boolean => dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying!);
+    const rides = (g: Ghost): boolean => !g.carrying || (!served(g) && !!clicked && takesLoad(clicked, g.carrying)) || (!here(g) && dropsHere(w, map, undefined, b.me, target, g.carrying));
+    const stuck = group.find((g) => g.live && !rides(g) && !here(g)); // kuormalle ei ole paikkaa kummallakaan saarella: työläinen pysähtyy
+    if (stuck) say(w, b, { k: 'pathBlocked', who: 'unit' }, 'bad', stuck);
+    group = group.filter(rides);
   }
-  const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
+  const carriers: Carrier[] = [], loaded: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids, party, target);
     if (own && own.load > 0) loaded.push(g);
