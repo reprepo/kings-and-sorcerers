@@ -232,7 +232,7 @@ export function forgeCasterMana(u: Vec, own: readonly OwnView[], tick: number): 
 }
 
 /** Oppilaan hallinnan rajat kartan väärennyksessä. */
-export const pupilLimit = (): string => (getLang() === 'fi'
+const pupilLimit = (): string => (getLang() === 'fi'
   ? ` Oppilaan hallinnassa se näkyy ${PUPIL_FORGE.see} ruudun päähän kaappauspaikasta, ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruudun päähän (vihreä raja).`
   : ` Under an apprentice you see it up to ${PUPIL_FORGE.see} tiles from the place of capture and can change it up to ${PUPIL_FORGE.edit} tiles away (green line).`);
 
