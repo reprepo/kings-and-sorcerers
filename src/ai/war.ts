@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { combThrough, jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, knowsFoe, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { combThrough, jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, foeSite, knowsFoe, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -565,7 +565,8 @@ function comeBack(m: Mind, w: War, force: OwnView[], at: Vec): void {
 /** Kotona tarvitaan apua: armeija kääntyy, ellei se ole jo voittamassa. */
 function recall(m: Mind, w: War, force: OwnView[], at: Vec, need: number): boolean {
   if (need < 60 || w.phase === 'siege' && foeKing(m)?.seen && powerOf(m, force) > need) return false;
-  if (gap(at, m.home) > gap(at, foeBase(m)) * 1.4 && powerOf(m, force) > need * 0.9) return false; // lyhyempi matka on voittoon
+  const site = foeSite(m) ?? fledFrom(m) ?? foeKing(m); // aloituspaikka-arvauksen takia ei jätetä kotia puolustamatta
+  if (site && gap(at, m.home) > gap(at, site) * 1.4 && powerOf(m, force) > need * 0.9) return false; // lyhyempi matka on voittoon
   w.restUntil = m.tick + 20 * SECOND;
   finish(m, w, 'back');
   return true;

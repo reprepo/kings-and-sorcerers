@@ -384,6 +384,25 @@ describe('hyökkäys pyyhkimisen jälkeen', () => {
     expect(w.launches + crossed.length).toBe(1);
   });
 
+  it.each([['arvausta', false], ['tiedettyä tukikohtaa', true]] as const)('kotona on uhka, ja armeija on melkein perillä kohti %s: vain tiedetty tukikohta pitää sen matkalla', (_name, known) => {
+    const f = field('classic');
+    f.a.w.tick = 20 * 60 * TPS;
+    if (known) byScout(f);
+    army(f, 0); f.look(1);
+    const w = createWar(f.m);
+    clock(f, known ? 0 : 13);
+    for (let i = 0; i < 5 && w.phase === 'home'; i++) { launched(f, w); f.look(1); }
+    expect([w.phase, foeSite(f.m) !== null]).toEqual(['march', known]);
+    const goal = foeBase(f.m), at = { x: f.m.home.x + (goal.x - f.m.home.x) * 0.75, y: f.m.home.y + (goal.y - f.m.home.y) * 0.75 };
+    let i = 0;
+    for (const u of f.a.w.units) if (w.force.has(u.id) || (u.owner === 0 && u.kind === 'minicommander')) { u.x = at.x + (i % 8) * 0.6 - 2; u.y = at.y + Math.floor(i++ / 8) * 0.6 - 2; }
+    f.look(1);
+    expect(foeSite(f.m) !== null).toBe(known); // matkalla ei nähty mitään uutta
+    expect(f.m.soldiers.filter((u) => w.force.has(u.id) && u.live).length).toBeGreaterThan(20); // armeijaan on yhteys, joten se saa käskyn
+    runWar(f.m, w, 100);
+    expect(w.phase).toBe(known ? 'march' : 'back');
+  });
+
   it('löydettyyn tukikohtaan hyökätään heti', () => {
     const f = field('classic');
     f.a.w.tick = 8 * 60 * TPS;
