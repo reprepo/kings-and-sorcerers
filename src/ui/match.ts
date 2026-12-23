@@ -1914,7 +1914,14 @@ export class Match {
     return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected) !== null;
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
+    if (kind === 'gate' && this.gateSplitsWall(at)) return this.game.canPlace(kind, at); // portti korvaa jonossa olevan muurinpalan (gateSteps)
     return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds, this.queueing(kind) ? this.selected : undefined);
+  }
+  /** Onko kohdalla valittujen työläisten vielä rakentamaton muurinpala, jonka tilalle portti käy suoraan. */
+  private gateSplitsWall(at: Vec): boolean {
+    const same = (t: Vec): boolean => t.x === at.x && t.y === at.y;
+    return !this.input.shift && !this.dragShift && !this.input.front && !this.collected.length && this.units().some((u) => this.wallCrew.has(u.id))
+      && this.wallPlan.some(same) && !this.wallGates.some(same);
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
@@ -2065,7 +2072,8 @@ export class Match {
       return;
     }
     const onward = !front && this.continuesWall(intent);
-    if (!onward && !front && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
+    // Jonon edelle otettu jatkaa vanhaa muuria vain, jos joku vielä rakentaa sitä.
+    if (!onward && (!front || this.wallCrew.size === 0) && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
     const specs = buildSpecs(this.units(), steps ?? given, front ? 'first' : onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }
