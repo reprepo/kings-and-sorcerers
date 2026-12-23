@@ -263,6 +263,20 @@ describe('voimassa olevat reitit', () => {
     expect(a.view().routes.map((r) => [r.confirmed, r.unitIds])).toEqual([[true, ids(near)], [false, [tail.id]], [false, [tail2.id]]]);
   });
 
+  it('pitkän jonon loppu piirretään suorina: satojen vaiheiden reittiä ei haeta kartalta joka vaiheen jälkeen', () => {
+    const a = arena('true', river), u = a.put(0, 'swordsman', 20.5, 13.5), sides = [{ x: 60.5, y: 15.5 }, { x: 24.5, y: 15.5 }];
+    const queue = (n: number): Vec[] => {
+      a.command({ unitIds: [u.id], points: [sides[0]], then: Array.from({ length: n - 1 }, (_, i) => ({ kind: 'move' as const, points: [sides[(i + 1) % 2]] })) });
+      a.run(2);
+      return routeOf(a.view(0), u)!.path;
+    };
+    const short = queue(40), long = queue(200);
+    const straight = (path: Vec[]): number => path.slice(1).filter((p, i) => Math.abs(p.x - path[i].x) > 30 && Math.abs(p.y - path[i].y) < 1).length;
+    expect(straight(short)).toBe(0); // joka väli kiertää sillan kautta
+    expect(straight(long)).toBeGreaterThan(130);
+    expect(long.at(-1)!.x).toBeCloseTo(sides[1].x, 0);
+  });
+
   it('lyhyt suora matka näkyy liikkeen loppuun asti', () => {
     const a = arena('true', river);
     const [u] = squad(a, 1);

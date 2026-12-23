@@ -95,11 +95,17 @@ function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mu
   return out;
 }
 
+/** Näin monelle jonon paikalle haetaan reitti kartalta. Loput piirretään suorina: koko jono lasketaan uudestaan aina, kun yksi vaihe
+ *  valmistuu, ja satojen vaiheiden jono pysäyttäisi palvelimen joka kerta. */
+const CHAIN_SEARCHES = 60;
+
 /** Vaiheet peräkkäin yhtenä viivana ilman lähtöpistettä. */
 function chain(from: Vec, parts: Part[], mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
   const out: Vec[] = [];
-  let at = from;
+  let at = from, searched = 0;
   for (const p of parts) {
+    if (searched >= CHAIN_SEARCHES) { out.push(...p.points.map(vec)); at = out.at(-1) ?? at; continue; }
+    searched += p.points.length;
     for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask, iceCost, p.mined)) out.push(q);
     at = out.at(-1) ?? at;
   }
@@ -229,7 +235,8 @@ function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; conf
       trip = t; steps = left; confirmed = false;
     }
     if (!moves(p.order)) continue;
-    const mine = p.order.steps.filter((s) => canDo(g.kind, s));
+    let mine = p.order.steps.filter((s) => canDo(g.kind, s));
+    for (const q of g.unqueued ?? []) if (q.seq > p.order.seq) mine = withoutBuild(mine, q);
     if (p.order.first) {
       if (mine.length === 0) continue;
       steps = [...mine, ...(trip === g.trip ? resumedTrip(g) : []), ...steps];

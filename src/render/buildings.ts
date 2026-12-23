@@ -303,7 +303,7 @@ export class House {
   private living(): Living {
     const { b, faction, enemy, color, mask, dock, mode } = this.e, l = this.life ??= {} as Living;
     l.id = b.id; l.kind = b.kind; l.faction = faction; l.enemy = enemy; l.color = color; l.mask = mask; l.dock = dock; l.gear = b.gear ?? 0; l.winter = this.winter;
-    l.face = this.face; l.alpha = this.body.alpha * (mode === 'ally' ? 0.9 : 1);
+    l.face = this.face; l.alpha = this.body.alpha * (mode === 'ally' ? 0.9 : 1); l.pale = mode === 'ally';
     return l;
   }
 

@@ -361,7 +361,7 @@ export function ferryHold(w: World, c: Unit): boolean {
     const p = w.byId.get(id);
     if (!p || p.dead) continue;
     if (p.aboard === c.id) aboard++;
-    else if (p.aboard === 0 && coming(w, p, c, s.seq, f.seq)) waiting++;
+    else if (p.aboard === 0 && coming(w, p, c, s.seq, f.joined?.find((o) => o.id === id)?.seq ?? f.seq)) waiting++;
   }
   if (aboard > st.aboard) { st.aboard = aboard; st.until = w.tick + FERRY_WAIT; }
   // Tyhjä lautta ei lähde FERRY_WAITin jälkeen, jos joku on yhä tulossa: se lähtisi ilman ketään, ja rantaan ehtivät jäisivät
@@ -413,6 +413,18 @@ const takes = (b: Building, what: Gather['kind']): boolean => b.done && b.hp > 0
 export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null {
   if (w.mapKind !== 'archipelago') return nearestDrop(w, owner, at, what);
   return nearestBuilding(w, at, (b) => b.owner === owner && takes(b, what) && sameIsland(w.regions, at, centreOf(b)));
+}
+
+/** Ovatko paikat pelaajan kartan mukaan samalla saarella (tai sen rannassa). */
+export function sameShore(map: Uint8Array, a: Vec, b: Vec): boolean {
+  const r = regionsOf(map), isle = shoreAt(r, a);
+  return isle !== 0 && isle === shoreAt(r, b);
+}
+
+/** Saako kantava työläinen kuormansa perille omalta saareltaan pelaajan kartan map mukaan: varastoon tai sukkulalle (u = työläinen, jos siihen on yhteys). */
+export function dropsHere(w: World, map: Uint8Array, u: Unit | undefined, owner: PlayerId, at: Vec, what: Gather['kind']): boolean {
+  const r = regionsOf(map), isle = shoreAt(r, at);
+  return w.buildings.some((b) => b.owner === owner && takes(b, what) && shoreAt(r, centreOf(b)) === isle) || (!!u && shuttleOf(w, u) !== null);
 }
 
 /** Mitä työläinen kerää tai on menossa keräämään: keruu voi olla vasta jonossa (siirto ensin) tai alue, josta puuta ei ole

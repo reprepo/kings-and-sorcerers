@@ -1,5 +1,5 @@
 // Kielituki (englanti ja suomi). Ei DOM-riippuvuuksia: toimii selaimessa, palvelimella ja testeissä.
-import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ProductKind, type ResearchKind, type Season, type SpectatorMode, type SpellKind, type Stance, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
+import { T, type BuildingKind, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type ResearchKind, type Season, type SpectatorMode, type SpellKind, type Stance, type TeamSpawnMode, type UnitKind, type UnitState, type UpgradeKind, type Weather } from './sim/types';
 
 export type Lang = 'en' | 'fi';
 export const DEFAULT_LANG: Lang = 'en';
@@ -389,7 +389,6 @@ export const WEATHER_LABELS_EN: Record<Weather, string> = {
 export const WEATHER_LABELS_FI: Record<Weather, string> = {
   clear: 'Selkeä', fog: 'Sade ja sumu', snow: 'Lumisade',
 };
-export const WEATHER_LABELS: Record<Weather, string> = localizedRecord(WEATHER_LABELS_EN, WEATHER_LABELS_FI);
 export const weatherLabel = (w: Weather, lang: Lang = currentLang): string =>
   (lang === 'fi' ? WEATHER_LABELS_FI : WEATHER_LABELS_EN)[w];
 
@@ -402,9 +401,6 @@ export const CLIMATE_PACE_NAMES_FI: Record<ClimatePace, string> = {
   short: 'Lyhyt', normal: 'Normaali', long: 'Pitkä',
 };
 export const CLIMATE_PACE_NAMES: Record<ClimatePace, string> = localizedRecord(CLIMATE_PACE_NAMES_EN, CLIMATE_PACE_NAMES_FI);
-export const climatePaceLabel = (p: ClimatePace, lang: Lang = currentLang): string =>
-  (lang === 'fi' ? CLIMATE_PACE_NAMES_FI : CLIMATE_PACE_NAMES_EN)[p];
-
 export const CLIMATE_LABELS_EN = {
   seasons: 'Seasons', dayNight: 'Day & night', on: 'On', off: 'Off',
   startSeason: 'Starting season', seasonFixed: 'Season',
@@ -468,7 +464,7 @@ export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> =
 // ---- Verkkovirheet ----
 
 export type NetErrorKey =
-  | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'failed'
+  | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'notReady' | 'failed'
   | 'replaced' | 'flood' | 'noConnect' | 'lost' | 'outdated' | 'hostClosed' | 'hostLost' | 'restoreFailed';
 
 const NET_ERRORS_EN: Record<NetErrorKey, string> = {
@@ -480,6 +476,7 @@ const NET_ERRORS_EN: Record<NetErrorKey, string> = {
   tooMany: 'The server has too many rooms right now. Try again later.',
   slow: 'You are sending commands too fast, so some were skipped.',
   notAllowed: 'That cannot be done right now.',
+  notReady: 'Everyone must be ready first. Changing the match settings clears the others\' ready state.',
   failed: 'Could not start the match.',
   replaced: 'The game was opened in another window.',
   flood: 'The server closed the connection due to too many messages.',
@@ -500,6 +497,7 @@ const NET_ERRORS_FI: Record<NetErrorKey, string> = {
   tooMany: 'Palvelimella on jo liian monta huonetta. Yritä myöhemmin uudestaan.',
   slow: 'Lähetät käskyjä liian nopeasti, joten osa jäi tekemättä.',
   notAllowed: 'Tätä ei voi tehdä nyt.',
+  notReady: 'Kaikki eivät ole vielä valmiita. Ottelun asetusten muutos nollaa muiden valmiuden.',
   failed: 'Ottelua ei voitu aloittaa.',
   replaced: 'Peli avattiin toisessa ikkunassa.',
   flood: 'Palvelin katkaisi yhteyden liian monen viestin takia.',
@@ -1093,12 +1091,3 @@ export const aiLevelLabel = (level: 'easy' | 'normal' | 'hard', lang: Lang = cur
   lang === 'fi'
     ? (level === 'easy' ? 'Helppo tekoäly' : level === 'normal' ? 'Tavallinen tekoäly' : 'Vaikea tekoäly')
     : (level === 'easy' ? 'Easy AI' : level === 'normal' ? 'Normal AI' : 'Hard AI');
-
-export const productNameOf = (k: ProductKind, isBuildingUpg: boolean, lang: Lang = currentLang): string =>
-  k in UPGRADE_NAMES_EN
-    ? (lang === 'fi' ? UPGRADE_NAMES_FI : UPGRADE_NAMES_EN)[k as UpgradeKind]
-    : k in RESEARCH_NAMES_EN
-    ? researchName(k as ResearchKind, lang)
-    : isBuildingUpg
-      ? buildingName(k as BuildingKind, lang)
-      : cap(unitName(k as UnitKind, false, lang));

@@ -54,7 +54,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   shipyard: 'Builds ships.',
   knowledgeTower: 'Research here unlocks stronger troops. Finished research is kept even if the tower falls.',
   wall: 'Blocks the way. Drag with the mouse for a long wall.',
-  gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
+  gate: 'Only your own units can pass through. Goes in a 1-tile gap in the wall, or where its builders have not started yet.',
 };
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
@@ -77,7 +77,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   shipyard: 'Rakentaa laivoja.',
   knowledgeTower: 'Täällä kehitetään taitoja, jotka avaavat uusia joukkoja. Valmis kehitys säilyy, vaikka torni tuhoutuisi.',
   wall: 'Estää kulun. Vedä hiirellä pitkä muuri.',
-  gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
+  gate: 'Vain omat joukkosi pääsevät läpi. Tulee muurin yhden ruudun aukkoon tai kohtaan, jota muurin rakentajat eivät ole vielä aloittaneet.',
 };
 
 export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI), (text, k) => text + seaExtra(k));
@@ -213,7 +213,6 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
 
 /** Puolten järjestys kaikissa valinnoissa: uusi ottelu, verkkopeli ja tutoriaali. */
 export const FACTION_ORDER: readonly Faction[] = ['brute', 'noble'];
-export const otherFaction = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);
 /** Mitä kehitys avaa tällä puolella ja ottelun kartalla, esimerkiksi "Avaa: pommittaja, lentävä vaunu." */

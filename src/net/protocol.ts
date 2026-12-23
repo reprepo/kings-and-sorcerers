@@ -7,7 +7,7 @@ import {
   type RallyKind, type RallyPoint, type Season, type SpectatorMode, type SpectatorSettings, type SpellKind, type Stance, type Team, type TeamSpawnMode, type UnitKind, type Vec,
 } from '../sim/types';
 
-export const PROTOCOL_VERSION = 23; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta. 8: uudet joukot ja loitsut asetuksineen, lippulaivan nopean kanuunan kuulat. 9: kyyhky on käskyjen oletusviejä, kyyhkyt rakennuksen tiedoissa (BuildingView.pigeons). 10: manaajan automaattinosto ja työläisen automaattikorjaus (AutoKind raiseDead, repair), luurankoja enintään 5. 11: talli, ja velhon oppilas tulee alun scoutin mukana. 12: ruutikärryn ansa on puu (GameView.fakeTrees). 13: viisaiden torni ja sen kehitykset (GameView.research). 14: oman rakennuksen purku (CommandSpec dismantle). 15: luojan paluu: ottelu toistetaan kirjauksesta (MatchStatus.restoring), ja vieras odottaa poissa olevaa luojaa (sulkemiskoodi CLOSE.hostAway). 16: autolautan tehtävä omissa joukoissa (OwnView.duty). 17: autolautan ruuman kuormat omissa joukoissa (OwnView.loads) ja niiden menetys (LogMsg holdLost). 18: jousien, nuolten ja katapulttien kehitykset (UpgradeKind bows, arrows, siege). 19: tiedustelukone ja tiedustelulaiva (UnitKind scoutPlane, scoutShip). 20: kuninkaiden tila näkymässä (kings) ja ilmoitus vihollisen kuninkaan kaatumisesta. 21: käsky jonon edelle (CommandSpec first), rakennuksen poisto jonosta (unqueue) ja jonossa olevien rakennusten työläiset (PlannedBuildView.by). 22: kuorman vienti varastoon (käskylaji deliver). 23: rakennuksen ulkona näkyvät kehitykset (BuildingView.gear)
+export const PROTOCOL_VERSION = 24; // 2: huoneen luoja aloittaa ottelun (begin). 3: karttatyyppi (Saaristo), laivat ja ilmajoukot. 4: suljetut paikat ja vapaat puolten koot. 5: pingit ja piirrokset omalle puolelle, lippulaivan maatykin osumat (HitView 'volley'). 6: käskyillä ei ole voimakkuutta, väärennetyn käskyn saajat (Letter.recipients, LetterView.recipients). 7: taistelutilaa ei ole, vaan fight koskee vain liikkumisvaihetta. 8: uudet joukot ja loitsut asetuksineen, lippulaivan nopean kanuunan kuulat. 9: kyyhky on käskyjen oletusviejä, kyyhkyt rakennuksen tiedoissa (BuildingView.pigeons). 10: manaajan automaattinosto ja työläisen automaattikorjaus (AutoKind raiseDead, repair), luurankoja enintään 5. 11: talli, ja velhon oppilas tulee alun scoutin mukana. 12: ruutikärryn ansa on puu (GameView.fakeTrees). 13: viisaiden torni ja sen kehitykset (GameView.research). 14: oman rakennuksen purku (CommandSpec dismantle). 15: luojan paluu: ottelu toistetaan kirjauksesta (MatchStatus.restoring), ja vieras odottaa poissa olevaa luojaa (sulkemiskoodi CLOSE.hostAway). 16: autolautan tehtävä omissa joukoissa (OwnView.duty). 17: autolautan ruuman kuormat omissa joukoissa (OwnView.loads) ja niiden menetys (LogMsg holdLost). 18: jousien, nuolten ja katapulttien kehitykset (UpgradeKind bows, arrows, siege). 19: tiedustelukone ja tiedustelulaiva (UnitKind scoutPlane, scoutShip). 20: kuninkaiden tila näkymässä (kings) ja ilmoitus vihollisen kuninkaan kaatumisesta. 21: käsky jonon edelle (CommandSpec first), rakennuksen poisto jonosta (unqueue) ja jonossa olevien rakennusten työläiset (PlannedBuildView.by). 22: kuorman vienti varastoon (käskylaji deliver). 23: rakennuksen ulkona näkyvät kehitykset (BuildingView.gear). 24: saman klikkauksen muut joukot lautan kutsussa (CommandSpec party)
 export const WS_PATH = '/ws';
 
 export const LIMITS = {
@@ -16,6 +16,9 @@ export const LIMITS = {
   name: 20, seed: 40, chat: 200,
   // Pitkä muuri portteineen ja pitkä Shift-jono mahtuvat yhteen käskyyn. Koko viestin raja (message) pitää käskyn silti pienenä.
   units: 400, points: 1000, steps: 400, edits: 2000,
+  // Muurin ruutuja ja miinoja voi olla paljon, muissa vaiheissa on yksi paikka. Jokainen paikka haetaan kartalta, joten palvelin rajaa
+  // myös vaiheiden määrää: work kerralla ja workPerSecond jatkuvasti (hub.ts, orderWork).
+  places: 20, work: 500, workPerSecond: 100,
   pingText: 60, strokePoints: 64, // pingin teksti ja yhden piirrosviestin pisteet
 } as const;
 /** Sulkemisen syyt, joiden jälkeen selain ei yritä uudestaan. */
@@ -231,11 +234,12 @@ const autocast: Read<NonNullable<CommandSpec['autocast']>> = (v) => {
   const o = record(v);
   return { spell: oneOf<AutoKind>('mindControl', 'heal', 'raiseDead', 'repair')(o.spell), on: bool(o.on) };
 };
+const places = (kind: unknown): Read<Vec[]> => list(point, kind === 'build' || kind === 'mine' ? LIMITS.points : LIMITS.places);
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
-    points: list(point, LIMITS.points)(o.points),
+    points: places(o.kind)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
@@ -248,9 +252,9 @@ const commandSpec: Read<CommandSpec> = (v) => {
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
-    points: list(point, LIMITS.points)(o.points),
+    points: places(o.kind)(o.points),
     ...optional<CommandSpec>(o, {
-      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, ferry: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
+      stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, ferry: bool, party: list(id, LIMITS.units), trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, first: bool, unqueue, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
     }),
   };

@@ -166,6 +166,8 @@ const STEP_BUDGET_MS = 40; // devmoden suurilla nopeuksilla askeliin käytettäv
 const PREY_MS = 8000; // näin kauan ilmoituksesta klikattua saalista odotetaan velhon luo
 const OPEN_MS = 4000; // näin kauan odotetaan, että palvelin lähettää hallitun kartan tai käskyn
 
+const SAME_CLICK = 8; // ruutua: näin lähellä toisiaan alkavat saman klikkauksen käskyt vievät samaan paikkaan (muodostelman ja rakennuksen koko)
+
 export class Match {
   readonly game: Game;
   readonly el = h('div', { class: 'ottelu' });
@@ -1914,7 +1916,14 @@ export class Match {
     return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected) !== null;
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
+    if (kind === 'gate' && this.gateSplitsWall(at)) return this.game.canPlace(kind, at); // portti korvaa jonossa olevan muurinpalan (gateSteps)
     return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds, this.queueing(kind) ? this.selected : undefined);
+  }
+  /** Onko kohdalla valittujen työläisten vielä rakentamaton muurinpala, jonka tilalle portti käy suoraan. */
+  private gateSplitsWall(at: Vec): boolean {
+    const same = (t: Vec): boolean => t.x === at.x && t.y === at.y;
+    return !this.input.shift && !this.dragShift && !this.input.front && !this.collected.length && this.units().some((u) => this.wallCrew.has(u.id))
+      && this.wallPlan.some(same) && !this.wallGates.some(same);
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
@@ -2049,12 +2058,15 @@ export class Match {
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
     const step: Step = { intent, ...(othersMove ? { othersMove } : {}) }, given: Step[] = after ? [step, { intent: after, othersMove: true }] : [step];
-    const front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
+    let front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
     if (this.input.front) this.input.useFront();
-    if (front && (isEndless([step]) || intent.type === 'patrol') && this.units().some((u) => this.hasQueue(u))) {
-      this.audio.play('uiError');
-      this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
-      return;
+    if (front && (isEndless([step]) || intent.type === 'patrol')) {
+      if (this.units().some((u) => this.hasQueue(u))) {
+        this.audio.play('uiError');
+        this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
+        return;
+      }
+      front = false; // ei jonoa, vain liike tai keruu: tavallinen käsky korvaa sen heti. Edelle otettuna keruu alkaisi vasta vanhan matkan jälkeen
     }
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
@@ -2065,7 +2077,8 @@ export class Match {
       return;
     }
     const onward = !front && this.continuesWall(intent);
-    if (!onward && !front && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
+    // Jonon edelle otettu jatkaa vanhaa muuria vain, jos joku vielä rakentaa sitä.
+    if (!onward && (!front || this.wallCrew.size === 0) && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
     const specs = buildSpecs(this.units(), steps ?? given, front ? 'first' : onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }
@@ -2104,7 +2117,9 @@ export class Match {
     // Kaukaisille käsky lähtee kyyhkyllä aina, kun se on mahdollista: lopullisen valinnan tekee simulaatio (belief.ts).
     const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
-    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true }) }));
+    const going = given.filter((s) => s.kind !== 'none' && s.kind !== 'stop' && !s.append), near = (a: Vec | undefined, b: Vec | undefined): boolean => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) <= SAME_CLICK;
+    const party = (s: CommandSpec): number[] => [...new Set(going.filter((o) => o !== s && near(o.points[0], s.points[0])).flatMap((o) => o.unitIds))];
+    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true, ...(going.includes(s) && party(s).length > 0 ? { party: party(s) } : {}) }) }));
     if (specs.length) this.soundCommand(specs);
     this.lineOrders.sent(specs, this.view.tick);
     for (const spec of specs) {

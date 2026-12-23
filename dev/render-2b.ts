@@ -109,20 +109,21 @@ export function newScene(scene: string, k: Kit): Extra {
     dig(76, 79, 84); own('mole', 79.2, 84, { burrowed: true, state: 'moving', hp: 60 });
     return { after: null, hits: null };
   }
-  if (scene === 'life') { // jokainen rakennus kaikkine kehityksineen: omat, ja &foe viholliset (&gear=0 ilman kehityksiä, &busy koulutus käynnissä, &winter)
+  if (scene === 'life') { // jokainen rakennus kaikkine kehityksineen: omat, &foe viholliset tai &ally liittolaisen (&gear=0 ilman kehityksiä, &busy koulutus käynnissä, &winter)
     grass(40, 50, 100, 96); known(40, 50, 100, 96); view.buildings.length = 0;
     const kinds: BuildingKind[] = ['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'airComplex', 'shipyard', 'futuristicTech', 'blacksmith', 'lumberMill', 'farm', 'manaFountain', 'knowledgeTower', 'archerTower', 'cannonTower', 'rocketTower', 'scoutTower', 'gate', 'wall'];
     const tier = k.q.has('gear') ? Number(k.q.get('gear')) : 3, all = { ...NO_UPGRADES, weapons: tier, armor: tier, siege: tier, bows: tier, arrows: tier };
     kinds.forEach((kind, i) => {
       const x = 50 + (i % 7) * 5, y = 56 + Math.floor(i / 7) * 6, gear = tier ? gearOf(kind, all, GEAR_RESEARCH) : 0;
-      if (k.q.has('foe')) { enemy(kind, x, y, true, false); view.enemyBuildings.at(-1)!.gear = gear; } else { const b = build(kind, x, y); b.gear = gear; if (k.q.has('busy')) b.queue.push({ kind: 'worker', progress: 0.4 }); }
+      if (k.q.has('foe')) { enemy(kind, x, y, true, false); view.enemyBuildings.at(-1)!.gear = gear; }
+      else if (k.q.has('ally')) view.allyBuildings.push({ id: k.nextId(), kind, x, y, size: BUILDINGS[kind].size, hp: 100, maxHp: 100, progress: 1, faction: view.faction, gear, ...(kind === 'shipyard' ? { dock: 'e' as const } : {}) });
+      else { const b = build(kind, x, y); b.gear = gear; if (k.q.has('busy')) b.queue.push({ kind: 'worker', progress: 0.4 }); }
     });
     place(boss, 48, 62); own('cavalry', 49, 63); own('archer', 65, 78);
     if (k.q.has('winter')) view.climate = {
       seasons: true, dayNight: false, season: 'winter', seasonTick: 100, seasonLeft: 9999, weather: 'clear', isNight: false, dayTick: 0, dayPhase: 0.2,
       nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1,
     } as ClimateView;
-    return { after: null, hits: null };
     return { after: null, hits: null };
   }
   if (scene === 'walls') { // oma valossa, vihollinen valossa, vihollinen kartalla, oma musteella

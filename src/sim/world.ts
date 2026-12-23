@@ -16,6 +16,9 @@ import type { Corpse, Memory } from './corpses';
 import type { Trip } from './routes';
 import { isArmed, isChief, isSupport, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
+/** Juuri kutsuttu lautta: saman klikkauksen toinen käsky pääsee kyytiin (belief.ts, joinFerry). goal = käskyn kohde, board = nousupaikka, by = matkustajien määräaika. */
+export interface FerryJoin { at: number; goal: Vec; board: Vec; by: number }
+
 /** Käskyn yksi vaihe. Sama olio on kaikilla käskyn saajilla, joten sitä ei saa muuttaa. */
 export interface Step {
   id: string;              // järjestysnumero ja vaiheen paikka käskyssä
@@ -35,12 +38,13 @@ export interface Step {
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
+  auto?: true;             // deliver: itse alkanut kuorman vienti työn jälkeen, väistyy jonoon lisätyn työn tieltä
   once?: true;             // jonon edelle otettu vaihe: se ei jää toistuvaan jonoon
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
-  riders?: { seq: number; ids: number[]; back?: Step }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
+  riders?: { seq: number; ids: number[]; back?: Step; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
@@ -385,7 +389,7 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'noDrop' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
     | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'ferryEmpty' | 'holdLost';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää

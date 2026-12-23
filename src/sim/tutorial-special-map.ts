@@ -18,7 +18,6 @@ export const KNOWLEDGE_SPOT: Vec = { x: 17.5, y: 41.5 }; // viisaiden torni
 export const SANCTUM_SPOT: Vec = { x: 24.5, y: 54.5 };  // taian pyhäkkö
 export const WORKSHOP_SPOT: Vec = { x: 20.5, y: 54.5 };
 export const AIR_SPOT: Vec = { x: 26.5, y: 41.5 };      // ilmakeskus
-export const PIGEON_PATH: readonly Vec[] = [{ x: 46.5, y: 41.5 }, { x: 27.5, y: 37.5 }, { x: 29.5, y: 57.5 }]; // vihollisen kyyhky lentää tukikohdan ohi
 // ---- Etuvartio joen länsipuolella (vaihe 4) ----
 export const OUTPOST: Vec = { x: 32.5, y: 29.5 };
 // ---- Joki ----

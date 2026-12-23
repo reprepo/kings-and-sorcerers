@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { formatLogMsg, setLang } from '../src/i18n';
 import { setTutorialClimate } from '../src/sim/climate';
+import { isMain } from '../src/sim/data';
+import { centreOf } from '../src/sim/places';
 import { FERRY_WAIT, SHUTTLE_WAIT, dutyOf, planFerry, shuttleOf } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
@@ -459,6 +461,135 @@ describe('autolautta', () => {
     a.until(() => ship.shuttle?.leg === 'dock', 120 * TPS); // ja palaa
     expect(ship.x).toBeGreaterThan(38);
     expect(us.every((u) => u.x > 45 && u.gather?.kind === 'wood')).toBe(true);
+  }, 240_000);
+
+  it.each<['gold' | 'wood', boolean]>([['gold', true], ['wood', true], ['gold', false], ['wood', false]])('kuorma (%s) toiselta saarelta: lautta tuo kantajan kotiin (varastoa klikattu: %s)', (what, clicked) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), u = a.put(0, 'worker', 50.5, 18.5), before = a.me[what];
+    a.put(0, 'minicommander', 52.5, 18.5); // yhteys toiselle saarelle
+    u.carrying = what;
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [centreOf(main)], ferry: true, ...(clicked ? { buildingId: main.id } : { resource: what }) });
+    expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    a.until(() => a.me[what] > before, 240 * TPS);
+    expect(u.carrying).toBe(null);
+    expect(u.x).toBeLessThan(31);
+  }, 240_000);
+
+  it('toisen saaren sahaa klikattu: puun kantaja lähtee lautalla, mutta kullan kantaja vie kuormansa kotisaaren päärakennukseen', () => {
+    const a = setup(), mill = a.raise('lumberMill', 50, 18), ship = a.put(0, 'transportShip', 33.5, 16.5), [gold, wood] = squad(a, 2, 'worker'), had = { gold: a.me.gold, wood: a.me.wood };
+    gold.carrying = 'gold'; wood.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [gold.id, wood.id], kind: 'deliver', buildingId: mill.id, points: [centreOf(mill)], ferry: true });
+    expect(wood.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    expect(gold.current?.kind).toBe('deliver');
+    a.until(() => a.me.gold > had.gold && a.me.wood > had.wood, 240 * TPS);
+    expect(gold.x).toBeLessThan(31);
+    expect(wood.x).toBeGreaterThan(45);
+  }, 240_000);
+
+  it('sekavalinta toiselta saarelta: tyhjä työläinen pääsee samaan lauttaan kuin kantaja, vaikka käskyjä on kaksi', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, ship = a.put(0, 'transportShip', 33.5, 16.5);
+    const full = a.put(0, 'worker', 50.5, 18.5), empty = a.put(0, 'worker', 51.5, 19.5), before = a.me.gold;
+    a.put(0, 'minicommander', 52.5, 18.5); // yhteys toiselle saarelle
+    full.carrying = 'gold';
+    a.run(1);
+    a.command({ unitIds: [full.id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: [empty.id] });
+    a.command({ unitIds: [empty.id], kind: 'move', points: [centreOf(main)], ferry: true, party: [full.id] });
+    expect(noCarrier(a)).toBe(false);
+    for (const u of [full, empty]) expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    a.until(() => a.me.gold > before && empty.x < 31 && empty.aboard === 0, 240 * TPS);
+  }, 240_000);
+
+  it.each([1, 10, 40, 100])('sekavalinta: uusi klikkaus %i askeleen päästä ei jätä ketään rantaan', (wait) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, us = [0, 1, 2, 3].map((i) => a.put(0, 'worker', 58.5 + i, 18.5)), before = a.me.gold;
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    us[0].carrying = us[1].carrying = 'gold';
+    const click = (): void => {
+      a.command({ unitIds: [us[0].id, us[1].id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: [us[2].id, us[3].id] });
+      a.command({ unitIds: [us[2].id, us[3].id], kind: 'move', points: [centreOf(main)], ferry: true, party: [us[0].id, us[1].id] });
+    };
+    a.run(1); click(); a.run(wait); click();
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => a.me.gold >= before + 20 && us.every((u) => u.x < 31 && u.aboard === 0), 240 * TPS);
+  }, 240_000);
+
+  it.each([2, 10, 60])('sekavalinta: uusi klikkaus %i askeleen päästä kolmannen saaren sahaan vie kaikki sinne', (wait) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
+    const us = [0, 1, 2, 3].map((i) => a.put(0, 'worker', 58.5 + i, 18.5)), before = a.me.wood;
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    us[0].carrying = us[1].carrying = 'wood';
+    for (let i = 0; i < 6; i++) a.put(0, 'messenger', 24.5, 14.5 + i); // laiva on välillä yhteyden ulkopuolella
+    const click = (b: typeof main): void => {
+      a.command({ unitIds: [us[0].id, us[1].id], kind: 'deliver', buildingId: b.id, points: [centreOf(b)], ferry: true, party: [us[2].id, us[3].id] });
+      a.command({ unitIds: [us[2].id, us[3].id], kind: 'move', points: [centreOf(b)], ferry: true, party: [us[0].id, us[1].id] });
+    };
+    a.run(1); click(main); a.run(wait); click(mill);
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => a.me.wood >= before + 20 && us.every((u) => u.y > 55 && u.aboard === 0), 300 * TPS);
+  }, 240_000);
+
+  it('lautta ei lähde liittyneiden luota, kun vain sen kutsuja lähetetään toiselle saarelle', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
+    const [full, empty] = [0, 1].map((i) => a.put(0, 'worker', 58.5 + i, 18.5));
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    full.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [full.id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: [empty.id] });
+    a.command({ unitIds: [empty.id], kind: 'move', points: [centreOf(main)], ferry: true, party: [full.id] });
+    a.run(10);
+    a.command({ unitIds: [full.id], kind: 'deliver', buildingId: mill.id, points: [centreOf(mill)], ferry: true });
+    expect(noCarrier(a)).toBe(true); // ainoa lautta on varattu
+    a.until(() => empty.x < 31 && empty.aboard === 0, 240 * TPS);
+  }, 240_000);
+
+  it('lautta odottaa kaukaista, jonka käsky on vielä lähetillä, ja lähellä oleva nousee samaan lauttaan', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    const near = a.put(0, 'worker', 54.5, 18.5), far = a.put(0, 'worker', 66.5, 18.5), chief = a.put(0, 'minicommander', 64.5, 18.5), before = a.me.gold;
+    a.put(0, 'transportShip', 33.5, 16.5);
+    for (let i = 0; i < 2; i++) a.put(0, 'messenger', 53.5, 19.5 + i);
+    far.carrying = 'gold';
+    a.run(5); // omistaja näkee kuorman
+    chief.x = chief.post.x = 50.5;
+    a.run(5);
+    expect(a.me.belief!.ghosts.get(far.id)!.live).toBe(false);
+    a.command({ unitIds: [far.id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: [near.id] });
+    a.command({ unitIds: [near.id], kind: 'move', points: [centreOf(main)], ferry: true, party: [far.id] });
+    a.until(() => a.me.gold >= before + 10 && near.x < 31 && near.aboard === 0, 300 * TPS);
+  }, 240_000);
+
+  it('sekavalinta: täyteen lauttaan ei oteta enempää, ja muille kerrotaan, ettei kuljetusta ole', () => {
+    const a = setup(), ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 10), more = a.put(0, 'swordsman', 24.5, 22.5);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    a.command({ unitIds: [more.id], points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+    expect(more.current?.kind).toBe('move');
+    expect(ship.queue[0]?.riders?.ids).toHaveLength(10);
+  });
+
+  it('myöhemmin käsketty ryhmä ei nouse jo aiemmin kutsuttuun lauttaan', () => {
+    const a = setup(), us = squad(a, 2);
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.command({ unitIds: [us[0].id], points: [TARGET], ferry: true });
+    a.run(10);
+    a.command({ unitIds: [us[1].id], points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+  });
+
+  it('kuorman palautusnappi ei tuo lauttaa, jos sukkula palvelee työläistä', () => {
+    const a = forest(), ship = a.put(0, 'transportShip', 33.5, 16.5), [u] = squad(a, 1, 'worker'), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    a.command({ unitIds: [u.id], kind: 'gather', points: [{ x: 62.5, y: 20.5 }], ferry: true });
+    a.until(() => ship.shuttle !== null && u.carrying === 'wood', 240 * TPS);
+    a.put(0, 'transportShip', 33.5, 20.5);
+    a.put(0, 'minicommander', u.x, u.y + 2); // yhteys toiselle saarelle
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [centreOf(main)], resource: 'wood', ferry: true });
+    expect(u.current?.kind).toBe('deliver');
+    a.until(() => ship.loads !== null && ship.loads.wood > 0, 120 * TPS);
   }, 240_000);
 
   it('ilmakuljetuskin sukkuloi: kuormat lentävät kotisaarelle', () => {
