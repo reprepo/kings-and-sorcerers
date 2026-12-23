@@ -25,6 +25,7 @@ export interface Trip {
   mined: Uint8Array | null; // laivan kiertämät miinaruudut
   stop: Stop;
   build?: { kind: BuildingKind; tiles: Vec[] }; // kaukaisen rakentajan vielä aloittamattomat paikat tästä vaiheesta
+  lift?: true; // autolautan purku (ferry.ts): käsin annetun purun lasti ei tottele laivan uutta käskyä
 }
 
 /** Yksi vaihe reitillä sen joukon kannalta, jota viiva edustaa. */
@@ -183,6 +184,8 @@ function buildOf(u: Unit): Trip['build'] {
   return b.id === 0 ? { kind: b.kind, tiles: [{ x: b.x, y: b.y }] } : undefined;
 }
 
+/** Onko vaihe autolautan purku: matkustajien kutsuma tai heidän uusi kohteensa. */
+export const lifts = (s: Step | null | undefined): boolean => !!s && !!(s.riders || s.ferried);
 /** Tallentaa meneillään olevan vaiheen sellaisena kuin se on nyt, kun yhteys katkeaa tai lähetti tapaa joukon. */
 export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
   const a = u.active, s = u.current;
@@ -191,10 +194,10 @@ export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
     return {
       id: s?.id ?? `h${a.seq}`, kind: a.kind, way: wayOf(u), map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
       stop: s ? stopOf(s) : { at: vec(a.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined,
-      ...(build ? { build } : {}),
+      ...(build ? { build } : {}), ...(lifts(s) ? { lift: true } : {}),
     };
   }
-  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s), mined: null, ...(build ? { build } : {}) } : null;
+  return s ? { id: s.id, kind: 'move', way: wayOf(u), map: s.chart, from: vec(from), points: [], dest: vec(from), stop: stopOf(s), mined: null, ...(build ? { build } : {}), ...(lifts(s) ? { lift: true } : {}) } : null;
 }
 
 /** Onko käsky muutakin kuin asetuksia tai tilannekysely. */

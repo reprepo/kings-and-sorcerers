@@ -121,7 +121,7 @@ Jos taistelujoukko on mind controlissa, omistaja huomaa sen vain näkemällä: y
 ### Rakennukset
 
 * Sovitut: päärakennus (päätukikohta ja uudet tukikohdat), parakit, scout tower (watch-tower), archer tower, muurit, blacksmith, lumber mill, maatila, mana fountain
-* **Blacksmith** päivittää aseita ja haarniskoja: joukot tekevät enemmän vahinkoa ja ottavat sitä vähemmän. Lisäksi se parantaa katapultteja, ja **lumber mill** jousimiesten ja kentaurien jousia ja nuolia.
+* **Blacksmith** päivittää aseita ja haarniskoja: joukot tekevät enemmän vahinkoa ja ottavat sitä vähemmän. Lisäksi se parantaa katapultteja, ja **lumber mill** jousimiesten, kentaurien ja luurankojousimiesten jousia ja nuolia.
 * **Archer towerin** voi päivittää **cannon toweriksi**. Se tekee lisävahinkoa miekkamiehiin ja piiritysjoukkoihin, kuten katapultteihin, mutta ei voi hyökätä ilmaan. Sen voi käskeä ampumaan valittua kohtaa (G), ja sen kuulat kaatavat puita.
 
 ### Joukot

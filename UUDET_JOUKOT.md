@@ -168,6 +168,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 
 * **Luurankoja** saa olla enintään **5 manaajaa kohti**, sekä itse että automaattisesti nostettuja. Ne seuraavat manaajaa eivätkä tarvitse viestinviejiä tai ruokaa. *(raja oli ensin 8; seuraaminen on ehdotus)*
 * **Luuranko muistaa aseensa:** kaatuneesta jousimiehestä ja kentaurista nousee ampuva luuranko, ratsumiehestä nopea ja muista lähitaistelija. Luurangolla on 40 % alkuperäisen kestosta ja 60 % vahingosta. *(osuudet ovat ehdotuksia)*
+* **Luurankojousimiehen jouset ja nuolet ovat nostajan:** kantama ja nuolten lisävahinko tulevat luurangon omistajan lumber millin tasoista, eivät kaatuneen omistajan. Lisä tulee siis kerran, myös silloin, kun kaatunut oli oma. Nuolten taso nostaa vahinkoa yhtä monta prosenttiyksikköä kuin elävällä jousimiehellä, ja tuloksesta luuranko tekee 60 %. Aseiden tasot periytyvät yhä kaatuneelta. *(päätetty 23.12.2026)*
 * **Ruumiin räjäytys** vahingoittaa myös omia. Räjäytettyä kaatunutta ei voi enää nostaa.
 * **Kaatunut säilyy maassa 60 sekuntia, talvella 2 minuuttia.** Koneista ja laivoista ei jää ruumista, eikä luurangoista tai hukkuneista. *(luurangot ja hukkuneet ovat ehdotus)*
 * Sekä omat että vihollisen kaatuneet kelpaavat. *(ehdotus)*

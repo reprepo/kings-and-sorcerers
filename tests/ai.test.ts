@@ -240,7 +240,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
       v.own.push(unit(v, 10, 'catapult'), unit(v, 11, 'catapult'));
     });
     const mBrute = createMind(sBrute.game, SKILLS.hard, new Dice('brute-h'));
-    for (let i = 0; i < 12; i++) mBrute.foes.set(900 + i, { id: 900 + i, kind: 'archer', x: 60, y: 60, tick: mBrute.tick, health: 1, seen: false, sketch: false });
+    for (let i = 0; i < 12; i++) mBrute.foes.set(900 + i, { id: 900 + i, kind: 'archer', x: 60, y: 60, tick: mBrute.tick, mark: null, health: 1, seen: false, sketch: false });
     expect(machineFor(mBrute)).toBe('flyingWagon');
 
     // Noble hard 28 min: katapultit ja M.O.L.E:t.

@@ -9,9 +9,9 @@ import { Dice } from './rng';
 import { hitsGround, isRaider, isSoldier, isTower, valueOf } from './stats';
 
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
-export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
+export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean; mark: { x: number; y: number; tick: number } | null } // mark = sama vihollinen kartan merkintänä
 /** Vihollisen rakennus. ready = valmis, sikäli kuin tiedetään. */
-export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean; sketch: boolean } // sketch = tieto on kartalta, ei omin silmin
+export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean; sketch: boolean; charted: number } // sketch = tieto on kartalta, ei omin silmin. charted = minkä ikäisenä se on kartalla, -1 = ei ole ollut
 /** Paikka, jossa kartta on ollut väärässä tai ristiriidassa. checked = siellä on käyty uudestaan. */
 export interface Doubt { at: Vec; tick: number; checked: boolean }
 
@@ -23,6 +23,10 @@ export interface Mind {
   main: BuildingView | null;    // valmis päärakennus, jota pidetään kotina
   mine: Vec | null;             // kotikaivoksen keskikohta
   readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
+  readonly guesses: readonly Vec[]; // kaikki arvaukset arvotussa järjestyksessä: näistä foeHomes täytetään uudestaan, kun tukikohta on unohtunut
+  forgotAt: number;             // milloin vihollisen tukikohta pyyhkiytyi kartalta, -1 = ei koskaan tai se on sen jälkeen löytynyt
+  homesFrom: number;            // vain tätä uudempi havainto karsii arvauksen: kun kaikki oli jo nähty tyhjiksi, ne tutkitaan uudestaan
+  foeGone: boolean;             // unohtamisen jälkeen kaikki arvaukset on tutkittu turhaan: vihollinen on muualla
   foeHomesChecked: Vec[];       // ehdokkaat, joista on nähty suurin osa eikä mitään löytynyt: ne ovat viimeisenä vuorossa
   front: Vec;                   // suunta, josta vihollisen odotetaan tulevan
   king: OwnView | null;
@@ -76,7 +80,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, guesses: [...foeHomes], forgotAt: -1, homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
@@ -273,18 +277,21 @@ function seeFoes(m: Mind): void {
   const { v, foes, foeBuildings } = m;
   for (const f of foes.values()) f.seen = false;
   for (const e of v.enemies) {
-    foes.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, tick: m.tick, health: e.hp / e.maxHp, seen: true, sketch: false });
+    foes.set(e.id, { id: e.id, kind: e.kind, x: e.x, y: e.y, tick: m.tick, health: e.hp / e.maxHp, seen: true, sketch: false, mark: foes.get(e.id)?.mark ?? null });
   }
   for (const k of v.chart.marks.values()) {
     if (k.tick <= (m.clearedFoes.get(k.id) ?? -1)) continue;
     const f = foes.get(k.id);
-    if (!f || k.tick > f.tick) foes.set(k.id, { id: k.id, kind: k.kind, x: k.x, y: k.y, tick: k.tick, health: 1, seen: false, sketch: true });
+    if (!f || k.tick > f.tick) foes.set(k.id, { id: k.id, kind: k.kind, x: k.x, y: k.y, tick: k.tick, health: 1, seen: false, sketch: true, mark: { x: k.x, y: k.y, tick: k.tick } });
+    else if (f.mark?.tick !== k.tick) f.mark = { x: k.x, y: k.y, tick: k.tick };
   }
   for (const f of foes.values()) {
     if (f.seen) continue;
-    // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin, tai merkintä on poissa kartalta, josta se tiedettiin.
-    if (lit(m, f, 1) || (f.sketch && !v.chart.marks.has(f.id)) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) {
-      if (f.sketch && !v.chart.marks.has(f.id)) m.foeFliers.delete(f.id);
+    // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin, tai merkintä on poissa kartalta, josta se tiedettiin. Omin silmin
+    // nähty unohtuu samalla, ellei merkintä kadonnut siksi, että sen vanhassa paikassa käytiin: joukko on silloin vain liikkunut.
+    const wiped = !v.chart.marks.has(f.id) && (f.sketch || (f.mark !== null && v.chart.seenAt[tileAt(f.mark, m.mapSize)] <= f.mark.tick + SECOND));
+    if (lit(m, f, 1) || wiped || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) {
+      if (wiped) m.foeFliers.delete(f.id);
       foes.delete(f.id);
       m.clearedFoes.set(f.id, Math.max(m.clearedFoes.get(f.id) ?? -1, f.tick));
     }
@@ -294,20 +301,36 @@ function seeFoes(m: Mind): void {
     if (b.tick <= (m.clearedBuildings.get(b.id) ?? -1)) continue;
     noteHome(m, b);
     const old = foeBuildings.get(b.id);
-    if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true, sketch: true });
+    if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true, sketch: true, charted: b.tick });
+    else if (old.charted !== b.tick) old.charted = b.tick;
   }
   const now = new Set<number>();
   for (const b of v.enemyBuildings) {
     now.add(b.id);
     noteHome(m, b);
-    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner, sketch: false });
+    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner, sketch: false, charted: foeBuildings.get(b.id)?.charted ?? -1 });
   }
+  const mine = m.game.remembered?.();
+  const blanks: Vec[] = []; // rakennukset, joiden ympäristössä ei kartan mukaan ole vihollista
+  const forgot: Vec[] = []; // kartalta kadonneet päärakennukset
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
     const c = centreOf(b), known = v.chart.buildings.has(b.id);
-    // Kartalta pyyhitty rakennus unohtuu. Sitä ei ole nähty tuhottuna, joten se ei kerro raunioista mitään.
-    if (b.sketch && !known && v.chart.seenAt[tileAt(c, m.mapSize)] <= b.tick + SECOND && !lit(m, c, 0.5)) { foeBuildings.delete(b.id); continue; }
-    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !known)) {
+    // Kartalta puuttuva rakennus unohtuu, myös omin silmin nähty: joko merkintä on pyyhitty tai paikassa on käyty eikä siinä ole mitään.
+    // Sitä ei ole itse nähty tuhottuna, joten se ei kerro raunioista eikä vihollisen paosta mitään.
+    if (!known && !lit(m, c, 0.5)) {
+      const at = v.chart.seenAt[tileAt(c, m.mapSize)];
+      // Omin silmin nähty voi olla pyyhitty jo ennen kuin se ehti kartalle. Silloin vain oma muisti kertoo sen.
+      const blank = (b.charted >= 0 && at <= b.charted + SECOND) || (!b.sketch && mine !== undefined && !mine.has(b.id));
+      if (!blank && at <= b.tick + SECOND) continue; // kartta ei kerro paikasta mitään uutta
+      foeBuildings.delete(b.id);
+      forgetHome(m, b.id);
+      // Kun kartalla ei ole lähellä muitakaan rakennuksia, koko paikka on kartan mukaan tyhjä, eikä yksi rakennus vain ole tuhoutunut.
+      if (blank || !chartedNear(m, c)) blanks.push(c);
+      if (isMain(b.kind)) forgot.push(c);
+      continue;
+    }
+    if (lit(m, c, 0.5)) {
       foeBuildings.delete(b.id);
       m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
       // Elossa olevan vihollisen kotipesä on tuhottu. Kaatuneen rauniot eivät kerro mitään, eikä laajennuksen päärakennus
@@ -326,6 +349,12 @@ function seeFoes(m: Mind): void {
       }
     }
   }
+  // Silloin myös vieressä itse nähty unohtuu, vaikka tiedustelija olisi piirtänyt tukikohdasta vain osan ja se osa on pyyhitty.
+  if (blanks.length > 0) {
+    const by = (p: Vec): boolean => blanks.some((c) => gap(c, p) < WIPED_NEAR);
+    for (const b of foeBuildings.values()) if (!now.has(b.id) && !v.chart.buildings.has(b.id) && by(centreOf(b))) { foeBuildings.delete(b.id); forgetHome(m, b.id); if (isMain(b.kind)) forgot.push(centreOf(b)); }
+    for (const f of foes.values()) if (!f.seen && !v.chart.marks.has(f.id) && by(f)) { foes.delete(f.id); m.foeFliers.delete(f.id); }
+  }
   // Lentävät muistetaan pidempään kuin muut: niihin varaudutaan torneilla ja hävittäjillä.
   for (const f of foes.values()) {
     if (!isRaider(f.kind)) continue;
@@ -334,23 +363,81 @@ function seeFoes(m: Mind): void {
   }
   for (const [id, f] of m.foeFliers) if (m.tick - f.tick > 8 * MINUTE) m.foeFliers.delete(id);
   for (const b of foeBuildings.values()) if (b.kind === 'airComplex') m.foeAirComplexAt = Math.max(m.foeAirComplexAt, b.tick);
-  // Karsitaan tutkitut ja tyhjiksi todetut aloituspaikkaehdokkaat (vähintään yksi jätetään aina).
-  m.foeHomesChecked = [];
-  for (let i = m.foeHomes.length - 1; i >= 0 && m.foeHomes.length > 1; i--) {
-    const p = m.foeHomes[i], share = Math.max(seenShare(v.chart.seenAt, p, m.mapSize), seenShare(m.landAt, p, m.mapSize));
-    if (share < 0.9) { if (share >= 0.6) m.foeHomesChecked.push(p); continue; } // osa voi jäädä vuorten taakse iäksi
-    let found = false;
-    for (const b of foeBuildings.values()) if (gap(centreOf(b), p) <= 16) { found = true; break; }
-    if (!found) for (const f of foes.values()) if (gap(f, p) <= 16) { found = true; break; }
-    if (!found) m.foeHomes.splice(i, 1);
-  }
+  guessHomes(m, forgot);
   // Milloin vihollisen kotia on katsottu viimeksi.
   const base = foeBase(m);
   let at = v.chart.seenAt[tileAt(base, m.mapSize)];
   if (lit(m, base)) at = m.tick;
   for (const b of foeBuildings.values()) if (gap(centreOf(b), base) < 12) at = Math.max(at, b.tick);
-  m.foeSeenAt = at > 0 ? at : -1;
+  m.foeSeenAt = at > 0 && (at > m.homesFrom || foeBuildings.size > 0) ? at : -1;
 }
+
+const WIPED_NEAR = 16;
+/** Onko kartalla vihollisen rakennuksia paikan lähellä. */
+function chartedNear(m: Mind, c: Vec): boolean {
+  for (const b of m.v.chart.buildings.values()) if (gap(centreOf(b), c) < WIPED_NEAR) return true;
+  return false;
+}
+/** Pyyhitty päärakennus ei enää kerro, kenen kotipesä aloituspaikalla on. */
+function forgetHome(m: Mind, id: number): void {
+  for (const [i, main] of m.homeIds) if (main === id) { m.homeIds.delete(i); m.homeOwners.delete(i); }
+}
+
+/** Kuinka suuri osa arvauksen ympäristöstä on nähty arvausten tutkimisen alettua. */
+const shareOf = (m: Mind, p: Vec): number => Math.max(seenShare(m.v.chart.seenAt, p, m.mapSize, m.homesFrom), seenShare(m.landAt, p, m.mapSize, m.homesFrom));
+function foeBy(m: Mind, p: Vec): boolean {
+  for (const b of m.foeBuildings.values()) if (gap(centreOf(b), p) <= 16) return true;
+  for (const f of m.foes.values()) if (gap(f, p) <= 16) return true;
+  return false;
+}
+/**
+ * Aloituspaikka-arvaukset: tutkitut ja tyhjiksi todetut karsitaan, mutta vähintään yksi jätetään aina. Kun tieto tukikohdasta katoaa
+ * kartalta (forgot), viimeinen arvaus osoittaisi yhä oikeaan paikkaan, vaikka mitään tietoa ei ole. Silloin jäljelle jäävät vain
+ * paikat, joita ei ole nähty tyhjinä ja joista tukikohta ei juuri kadonnut. Jos kaikki on jo nähty, mikä tahansa niistä on yhtä
+ * mahdollinen, ja ne tutkitaan uudestaan.
+ */
+function guessHomes(m: Mind, forgot: readonly Vec[]): void {
+  if (m.forgotAt >= 0) {
+    let found = false;
+    for (const b of m.foeBuildings.values()) if (isMain(b.kind) && b.tick > m.forgotAt) { found = true; break; }
+    if (found) { m.forgotAt = m.homesFrom = -1; m.foeGone = false; keepHomes(m, m.foeHomes.filter((p) => m.guesses.includes(p))); }
+  }
+  if (forgot.length > 0) {
+    m.forgotAt = m.tick; m.foeGone = false;
+    keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
+    if (m.foeHomes.length === 0) searchAgain(m);
+  }
+  m.foeHomesChecked = [];
+  for (let i = m.foeHomes.length - 1; i >= 0; i--) {
+    const p = m.foeHomes[i], share = shareOf(m, p);
+    if (share < 0.9) { if (share >= 0.6) m.foeHomesChecked.push(p); continue; } // osa voi jäädä vuorten taakse iäksi
+    if (foeBy(m, p)) continue;
+    if (m.foeHomes.length > 1) m.foeHomes.splice(i, 1);
+    else if (m.forgotAt >= 0 && !m.foeGone) { if (m.homesFrom < 0) searchAgain(m); else m.foeGone = true; break; }
+    else break;
+  }
+}
+const keepHomes = (m: Mind, homes: readonly Vec[]): void => { m.foeHomes.splice(0, m.foeHomes.length, ...homes); };
+/** Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. */
+function searchAgain(m: Mind): void {
+  const seen = (p: Vec): number => Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
+  const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
+  m.homesFrom = m.tick;
+  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p));
+}
+/** Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi. Kun vihollinen ei kartan mukaan ole siellä, se voi olla millä tahansa isolla saarella. */
+function isleGuesses(m: Mind): Vec[] {
+  if (!m.isles) return [];
+  const { id, tiles, count } = m.isles, N = m.mapSize, sum = Array.from({ length: count + 1 }, () => ({ x: 0, y: 0 }));
+  for (let i = 0; i < id.length; i++) if (id[i] !== 0) { sum[id[i]!]!.x += i % N; sum[id[i]!]!.y += Math.floor(i / N); }
+  const out: Vec[] = [];
+  for (let k = 1; k <= count; k++) {
+    const p = { x: sum[k]!.x / tiles[k]! + 0.5, y: sum[k]!.y / tiles[k]! + 0.5 };
+    if (tiles[k]! >= HOME_ISLE && gap(p, m.home) > 16 && id[tileAt(m.home, N)] !== k && m.guesses.every((g) => gap(g, p) > 16)) out.push(p);
+  }
+  return out;
+}
+const HOME_ISLE = 150; // näin monelle ruudulle mahtuu tukikohta
 
 const RUINS_MOVE = 28;
 /** Aloituspaikka (homeSpots-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */
@@ -381,18 +468,18 @@ function noteHome(m: Mind, b: { id: number; kind: BuildingKind; x: number; y: nu
   m.homeOwners.set(i, owner); m.homeIds.set(i, b.id);
 }
 
-/** Kuinka suuri osa aloituspaikkaehdokkaan ympäristöstä on nähty (0, jos keskusta on näkemättä): keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
+/** Kuinka suuri osa aloituspaikkaehdokkaan ympäristöstä on nähty askeleen since jälkeen (0, jos keskusta on näkemättä): keskusta ja lähes koko ±SEEN_REACH-alue. Oikea päärakennus voi olla
  *  ehdokkaasta noin 8 ruudun päässä (aloituspaikan hajonta ja kaivoksen luo siirretty päärakennus), joten pelkkä lähiympäristö ei riitä. */
 const SEEN_REACH = 9;
-function seenShare(seenAt: Int32Array, p: Vec, size: number): number {
+function seenShare(seenAt: Int32Array, p: Vec, size: number, since: number): number {
   const cx = Math.floor(p.x), cy = Math.floor(p.y);
   const at = (dx: number, dy: number): number => {
     const x = Math.max(0, Math.min(size - 1, cx + dx)), y = Math.max(0, Math.min(size - 1, cy + dy));
     return seenAt[y * size + x];
   };
-  if (at(0, 0) < 0) return 0;
+  if (at(0, 0) <= since) return 0;
   let seen = 0, all = 0;
-  for (let dy = -SEEN_REACH; dy <= SEEN_REACH; dy += 3) for (let dx = -SEEN_REACH; dx <= SEEN_REACH; dx += 3) { all++; if (at(dx, dy) >= 0) seen++; }
+  for (let dy = -SEEN_REACH; dy <= SEEN_REACH; dy += 3) for (let dx = -SEEN_REACH; dx <= SEEN_REACH; dx += 3) { all++; if (at(dx, dy) > since) seen++; }
   return seen / all;
 }
 
@@ -404,6 +491,8 @@ export function foeBase(m: Mind): Vec {
   if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
   const fled = fledFrom(m);
   if (fled) return fled;
+  // Pyyhityn tukikohdan jälkeen arvaukset käydään läpi omassa järjestyksessään (searchAgain).
+  if (m.homesFrom >= 0) return m.foeHomes.find((p) => !m.foeHomesChecked.includes(p)) ?? m.foeHomes[0];
   return least(m.foeHomes, (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) ?? m.foeHomes[0];
 }
 /**
@@ -420,7 +509,9 @@ export function fledFrom(m: Mind): Vec | null {
   return null;
 }
 /** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
-export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && m.clearedBuildings.size > 0;
+export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && (m.clearedBuildings.size > 0 || m.foeGone);
+/** Tukikohta on pyyhkiytynyt kartalta, eikä uutta tietoa vihollisesta vielä ole: ensin tiedustellaan. */
+export const foeForgotten = (m: Mind): boolean => m.forgotAt >= 0 && !m.foeGone && m.foeBuildings.size === 0 && !foeKing(m);
 export const foeKing = (m: Mind): Foe | null => least([...m.foes.values()].filter((f) => f.kind === 'commander'), (f) => gap(f, m.home) - f.tick * 1e-3) ?? null;
 
 export const upgradesOf = (v: GameView): number => v.upgrades.weapons + v.upgrades.armor;

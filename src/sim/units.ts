@@ -151,7 +151,7 @@ export const SPY_NOTICED = 3;              // kuningas ja tornit huomaavat vakoo
 export const SPY_EXPOSED_TICKS = 8 * TPS;
 
 /** Jousella ampuvat, joita sahan jouset ja nuolet parantavat. */
-export const usesBow = (k: UnitKind): boolean => k === 'archer' || k === 'centaur';
+export const usesBow = (k: UnitKind): boolean => k === 'archer' || k === 'centaur' || k === 'skeletonArcher';
 /** Yhden kehitystason vaikutus. arrows ja siege lisätään sepän aseiden osuuteen, bows on ruutuja. */
 export const UPGRADE_STEP: Record<UpgradeKind, number> = { armor: 1.5, weapons: 0.1, siege: 0.15, bows: 0.5, arrows: 0.1 };
 
