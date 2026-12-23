@@ -39,7 +39,7 @@ function closestForeign(label: Uint16Array, N: number, reach: number): number {
 }
 
 /** Kartan tarkistus. Palauttaa löydetyt virheet lauseina (tyhjä = kunnossa), jotta tuhansia ruutuja ei tarvitse tarkistaa expect-kutsuin. */
-function problems(map: ArchipelagoMap, N: number, players: number, size: typeof SIZES[number], teams: boolean, spawn: TeamSpawnMode, stats: { rich: number; small: number; islands: number; maps: number }): string[] {
+function problems(map: ArchipelagoMap, N: number, players: number, size: typeof SIZES[number], teams: boolean, spawn: TeamSpawnMode, stats: { rich: number; small: number; islands: number; maps: number; uneven: number }): string[] {
   const out: string[] = [];
   const fail = (what: string): void => { if (out.length < 20) out.push(what); };
   const { terrain, islands, mines, bases } = map;
@@ -154,6 +154,16 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
   const nearestFree = bases.map((b) => Math.min(...coast.map((t) => gap(centre(t, N), b))));
   if (Math.max(...nearestFree) > Math.min(...nearestFree) * 1.25 + 1e-9) fail(`epäreilu: ${nearestFree.map((d) => d.toFixed(1)).join(', ')}`);
 
+  // Tasaus: vapaita saaria on enintään 45 ruudun päässä kodista kaikilla yhtä monta, ero enintään kaksi (käyttäjän valinta 23.12.2026).
+  // Etäisyys lasketaan sekä saaren lähimpään ruutuun että sen keskipisteeseen.
+  const shoreNear = bases.map((b) => new Set(coast.filter((t) => gap(centre(t, N), b) <= 45).map((t) => r.island[t])).size);
+  const middleNear = bases.map((b) => others.filter((s) => gap(s.at, b) <= 45).length);
+  for (const [how, near] of [['lähin ruutu', shoreNear], ['keskipiste', middleNear]] as const) {
+    const diff = Math.max(...near) - Math.min(...near);
+    if (diff > 2) fail(`vapaita saaria kodin lähellä (${how}): ${near.join(', ')}`);
+    if (diff > 1) stats.uneven++;
+  }
+
   // 2 vs. 2: liittolaiset ovat vierekkäin ("sides"): liittolainen on lähempänä kuin kauimmainen vihollinen eikä kauempana kuin lähin.
   if (teams && spawn === 'sides') {
     for (const [me, ally, foes] of [[0, 1, [2, 3]], [1, 0, [2, 3]], [2, 3, [0, 1]], [3, 2, [0, 1]]] as const) {
@@ -167,7 +177,7 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
 describe('Saariston kartta', () => {
   for (const size of SIZES) {
     it(`${size}: saaret erillään, kaivokset, telakat, reiluus ja tasaiset aloitussaaret kaikilla asetelmilla`, () => {
-      const N = MAP_SIZES[size], stats = { rich: 0, small: 0, islands: 0, maps: 0 };
+      const N = MAP_SIZES[size], stats = { rich: 0, small: 0, islands: 0, maps: 0, uneven: 0 };
       for (const [, teams, spawn, count, players] of MODES) {
         for (let i = 0; i < SEEDS; i++) {
           const seed = `saari-${size}-${players}${teams ? spawn : ''}-${i}`;
@@ -177,6 +187,8 @@ describe('Saariston kartta', () => {
       // Pienistä saarista noin neljäsosa on rikkaita.
       expect(stats.rich / stats.small).toBeGreaterThan(0.12);
       expect(stats.rich / stats.small).toBeLessThan(0.42);
+      // Ero 2 on poikkeus: se sallitaan vain, kun muualle ei enää mahdu saaria (lähinnä 5–6 pelaajan kartoilla).
+      expect(stats.uneven / (2 * stats.maps)).toBeLessThan(0.25);
       // Ennen lisäsaaria (22.12.2026) saaria oli keskimäärin 10, 12 ja 21: nyt noin puolitoistakertaisesti.
       expect(stats.islands / stats.maps).toBeGreaterThan({ large: 13, huge: 16, massive: 27 }[size]);
     }, 120_000);

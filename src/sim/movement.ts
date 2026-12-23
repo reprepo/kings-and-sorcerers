@@ -25,6 +25,7 @@ const MATE_RADIUS = 6;     // näin lähellä toisiaan olevat kulkevat tuntematt
 const COHESION_MAX = 22;   // marssiryhmän enimmäisetäisyys tahdin sovittamiseen
 const COHESION_MAX2 = COHESION_MAX * COHESION_MAX;
 const WAIT_SLOW = 1.5;     // etumatka ruutuina, jonka jälkeen nopeampi alkaa hidastaa
+const CATCH_UP = 1.5;      // laivastossa näin monta ruutua paikastaan jäänyt laiva ajaa täyttä vauhtia
 const WAIT_STOP = 3.5;     // etumatka ruutuina, jossa nopeampi pysähtyy odottamaan hitaampia
 
 interface MarchCohort {
@@ -37,6 +38,7 @@ interface MarchCohort {
   ys: Float64Array;
   speeds: Float64Array;
   progs: Float64Array;
+  flag: { x: number; y: number; speed: number; prog: number } | null; // laivaston lippulaiva
 }
 let marchWorld: World | null = null;
 let marchTick = -1;
@@ -55,6 +57,7 @@ function allocCohort(): MarchCohort {
   if (marchPoolUsed < marchPool.length) {
     const c = marchPool[marchPoolUsed++];
     c.count = 0;
+    c.flag = null;
     return c;
   }
   const c: MarchCohort = {
@@ -65,6 +68,7 @@ function allocCohort(): MarchCohort {
     ys: new Float64Array(64),
     speeds: new Float64Array(64),
     progs: new Float64Array(64),
+    flag: null,
   };
   marchPool.push(c);
   marchPoolUsed++;
@@ -116,7 +120,7 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
     if (o.target !== 0 || o.siege !== 0 || o.rooted || o.stuck >= 2 || o.iceStuck > w.tick) continue;
     const speed = effectiveSpeed(w, o);
     const rem = remainingDist(o, a.points, a.leg);
-    const prog = (a.startRem ?? rem) - rem;
+    const prog = progress(a, rem);
     if (o.id < marchProgArr.length) {
       marchProgArr[o.id] = prog;
       marchProgTick[o.id] = marchProgStamp;
@@ -146,11 +150,17 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
       if (o.y > c.maxY) c.maxY = o.y;
       pushCohortMember(c, o.x, o.y, speed, prog);
     }
+    if (a.fleet && o.kind === 'flagship' && !c.flag) c.flag = { x: o.x, y: o.y, speed, prog };
   }
   return marchInfo;
 }
 
-/** Palauttaa yksikön marssivauhdin (ja asettaa marchWaiting): sovittaa nopeuden ryhmän hitaimpaan ja odottaa jäljessä olevia. */
+/** Marssin eteneminen: kuljettu matka. Laivastossa jäljellä oleva matka miinusmerkkisenä: kun se on kaikilla sama, laivat ovat
+ *  toisiinsa nähden samoilla paikoilla kuin perillä, eli lippulaiva on keskellä myös matkalla. */
+const progress = (a: { startRem?: number; fleet?: true }, rem: number): number => (a.fleet ? 0 : a.startRem ?? rem) - rem;
+
+/** Palauttaa yksikön marssivauhdin (ja asettaa marchWaiting): sovittaa nopeuden ryhmän hitaimpaan ja odottaa jäljessä olevia.
+ *  Laivastossa verrataan vain lippulaivaan: edellä olevat odottavat sitä ja jääneet ottavat paikkansa kiinni. */
 function marchPace(w: World, u: Unit, baseSpeed: number): number {
   marchWaiting = false;
   const a = u.active;
@@ -163,8 +173,15 @@ function marchPace(w: World, u: Unit, baseSpeed: number): number {
 
   let minSpeed = c.minSpeed;
   let minProg = c.minProg;
+  if (a.fleet) {
+    // Lippulaiva ei odota ketään, joten laivasto ei voi jäädä odottamaan toisiaan. Taisteleva tai tuhoutunut ei johda.
+    const f = c.flag;
+    if (!f || u.kind === 'flagship' || (f.x - u.x) ** 2 + (f.y - u.y) ** 2 > COHESION_MAX2) return baseSpeed;
+    minSpeed = f.speed;
+    minProg = f.prog;
+  }
   const spanX = c.maxX - c.minX, spanY = c.maxY - c.minY;
-  if (spanX * spanX + spanY * spanY > COHESION_MAX2) {
+  if (!a.fleet && spanX * spanX + spanY * spanY > COHESION_MAX2) {
     minSpeed = Infinity;
     minProg = Infinity;
     let count = 0;
@@ -194,10 +211,11 @@ function marchPace(w: World, u: Unit, baseSpeed: number): number {
     if (ov !== undefined) prog = ov;
     else {
       const rem = remainingDist(u, a.points, a.leg);
-      prog = (a.startRem ?? rem) - rem;
+      prog = progress(a, rem);
     }
   }
   const lead = prog - minProg;
+  if (a.fleet && lead < 0) return pace + (baseSpeed - pace) * Math.min(1, -lead / CATCH_UP);
   if (lead >= WAIT_STOP) { marchWaiting = true; return 0; }
   if (lead > WAIT_SLOW) {
     const factor = 1 - (lead - WAIT_SLOW) / (WAIT_STOP - WAIT_SLOW);
