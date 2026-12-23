@@ -172,6 +172,8 @@ describe('opastuskortin vapaaehtoinen kohta', () => {
     expect(text()).toContain('Paina Muta (n).'); // näppäin samassa muodossa kuin napissa
     panel.update({ ...state, bodyFi: 'Paina Muta [N].', tipFi: 'Uusi vinkki.' }, false);
     expect(text()).toContain('Uusi vinkki.');
+    panel.update({ ...state, bodyFi: 'Lisää valejoukkoja ja -rakennuksia.' }, false);
+    expect(text()).toContain('ja -\u2060rakennuksia'); // yhdysviiva ei jää yksin rivin loppuun
   });
 });
 
