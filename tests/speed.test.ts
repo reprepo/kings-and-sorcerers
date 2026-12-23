@@ -1,6 +1,6 @@
 // Suorituskykytestit. Ajetaan muiden testien jälkeen yksin (vite.config.ts: projekti 'nopeus'),
 // jotta rinnakkaisten testitiedostojen kuorma ei vääristä mittauksia.
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LightField } from '../src/render/light';
 import { addBuilding, canPlaceOn, finishBuilding } from '../src/sim/buildings';
@@ -56,8 +56,23 @@ describe('kaksi pelaajaa', () => {
   }, 60_000);
 });
 
+// Vakiotyö, johon askelta verrataan: hakuja, etäisyyksiä ja ruudukon lukua kuten simulaatiossa. Koneen muu kuorma hidastaa sekä askelta
+// että tätä, jopa suoritinaikana mitattuna moninkertaisesti (jaettu välimuisti ja ytimet), mutta hidastunut pelikoodi vain askelta.
+// Älä muuta tätä sovittamatta rajoja uudelleen: ne ovat suhteita tähän.
+const things = Array.from({ length: 4000 }, (_, i) => ({ id: i, x: (i * 37) % 96, y: (i * 53) % 96, next: (i * 7919) % 4000, seen: 0 }));
+const byId = new Map(things.map((t) => [t.id, t])), grid = new Uint8Array(8 * 96 * 96);
+let turn = 0;
+function referenceWork(): void {
+  turn++;
+  for (let i = 0; i < 2500; i++) {
+    const a = byId.get((i * 1597 + turn * 31) % 4000)!, b = things[a.next]!, d = Math.hypot(a.x - b.x, a.y - b.y);
+    const at = (turn % 8) * 9216 + a.y * 96 + b.x;
+    if (d < 40 && grid[at]! < 200) { grid[at]!++; a.seen = turn; } else grid[at] = b.seen & 7;
+  }
+}
+
 describe('yksi pelaaja ja muurit', () => {
-  /** Yksi ajo: keskiarvo ja kymmenenneksi pahin askel millisekunteina. */
+  /** Yksi ajo: keskimääräinen ja kymmenenneksi pahin askel suhteessa vakiotyöhön, joka ajetaan jokaisen askeleen jälkeen. */
   function measure(faction: Faction): { average: number; peak: number } {
     const s = createScenario(practice('nopeus', faction)), w = s.world, m = generateMap('nopeus'), at = w.players[0].base;
     const raise = (kind: BuildingKind, x: number, y: number): void => finishBuilding(w, addBuilding(w, 0, kind, x, y));
@@ -85,6 +100,7 @@ describe('yksi pelaaja ja muurit', () => {
     const run = (): void => { stepScenario(s); buildView(w, w.players[0].belief!); };
     for (let i = 0; i < 100; i++) run();
     const times: number[] = [];
+    let reference = 0;
     for (let i = 0; i < 2000; i++) {
       const t = performance.now();
       if (i === 0) {
@@ -102,19 +118,25 @@ describe('yksi pelaaja ja muurit', () => {
         order({ kind: 'attack', points: [nearSites[0].near], then: [{ kind: 'move', points: [nearSites[1].near] }, { kind: 'attack', points: [m.enemyBase] }] }, false);
       }
       run();
-      times.push(performance.now() - t);
+      const done = performance.now();
+      times.push(done - t);
+      referenceWork();
+      reference += performance.now() - done;
     }
     times.sort((a, b) => b - a);
-    return { average: times.reduce((a, b) => a + b, 0) / times.length, peak: times[9] };
+    const unit = reference / times.length, average = times.reduce((a, b) => a + b, 0) / times.length;
+    if (process.env.NOPEUS_MUURIT) appendFileSync(process.env.NOPEUS_MUURIT, `${faction} ${(average / unit).toFixed(2)} ${(times[9]! / unit).toFixed(1)} askel ${average.toFixed(2)} ms\n`);
+    return { average: average / unit, peak: times[9]! / unit };
   }
 
-  it.each(['brute', 'noble'] as const)('%s: 200 joukkoa ja 60 muuria, askel ja näkymä keskimäärin alle 1,5 ms', (faction) => {
-    // Paras kolmesta: koneen muu kuorma ei ratkaise.
+  it.each(['brute', 'noble'] as const)('%s: 200 joukkoa ja 60 muuria, askel ja näkymä alle 5,5 kertaa vakiotyö', (faction) => {
+    // Mitattu kuormitetulla koneella: yksittäisen ajon suhde on 4,0–5,6 ja 50 % hidastetulla askeleella 5,9–8,5.
+    // Paras kuudesta: hetkellinen kuorma ei ratkaise.
     let best = measure(faction);
-    for (let k = 0; k < 2 && (best.average > 1.5 || best.peak > 12); k++) { const next = measure(faction); if (next.average < best.average) best = next; }
-    expect(best.average).toBeLessThan(1.5);
-    expect(best.peak).toBeLessThan(12);
-  }, 60_000);
+    for (let k = 0; k < 5 && (best.average > 5.5 || best.peak > 55); k++) { const next = measure(faction); if (next.average < best.average) best = next; }
+    expect(best.average).toBeLessThan(5.5);
+    expect(best.peak).toBeLessThan(55);
+  }, 240_000);
 });
 
 describe('reitin esikatselu', () => {
