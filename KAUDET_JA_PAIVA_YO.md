@@ -67,7 +67,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 |**Kesä**|Nykyinen tavallinen vehreä ilme|Ei muutoksia (perustila)|
 |**Syksy**|Oranssit/ruskaiset puut, syksyisempi nurmi, sade/sumu- ja lehtiefektit|Ajoittaiset sade-/sumujaksot (\~1–2 min kerrallaan): **−15 %** näköetäisyys (yhteisvaikutus yön kanssa)|
 |**Talvi**|Luminen maa, lumiset puut, jäätynyt joki, kevyt lumisade, **lumijäljet ja taistelumerkit**|Joki jäässä: jää kestää **aina** kuinka monta joukkoa tahansa (ei murru); pyörteet eivät jäädy|
-|**Kevät**|Raikas kevään vihreä, kukkia, sulanut joki, tummanruskeat **mutapaakut**|Alussa \~20 s jään sulamisvaroitus (jäälle jääneet hukkuvat sulaessa); mutapaakut hidastavat maajoukkoja **\~35 %** ja kuivuvat kesällä|
+|**Kevät**|Raikas kevään vihreä, kukkia, sulanut joki, tummanruskeat **mutapaakut**|Alussa \~20 s jään sulamisvaroitus (jäälle jääneet hukkuvat sulaessa, paitsi aivan rannassa); mutapaakut hidastavat maajoukkoja **\~35 %** ja kuivuvat kesällä|
 
 ### 3.1 Syksy: ruska ja sade-/sumujaksot
 
@@ -87,7 +87,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 * **Kevään sulaminen:**
 
   * Talven päättyessä / kevään alussa tulee **\~20 sekunnin varoitus** ("Jää alkaa sulaa!", äänimerkki + loki-ilmoitus + visuaalinen sulamisilme).
-  * Varoituksen päättyessä kaikki jäljellä oleva `T.ICE` sulaa `T.WATER`:ksi, ja jäälle jääneet maajoukot hukkuvat (roiske-efekti ja `iceBreak`-ääni).
+  * Varoituksen päättyessä kaikki jäljellä oleva `T.ICE` sulaa `T.WATER`:ksi, ja jäälle jääneet maajoukot hukkuvat (roiske-efekti ja `iceBreak`-ääni). Rantaruudussa, jonka jokin sivu koskettaa avointa maata, joukko ei huku vaan jää kahlaamaan (`SAARISTO_JA_ILMASOTA.md`, "Laivoihin osuminen").
 
 ### 3.3 Talvi: lumijäljet ja taistelumerkit
 
