@@ -1,8 +1,8 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
-import { FOOD_MAX, isMain, trainInfo } from '../sim/data';
+import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, isGone, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -104,7 +104,6 @@ function gatherAtHome(m: Mind, w: War): void {
     w.unstuckAt = m.tick;
     const field = fieldFrom(m, 'home', m.home);
     order(m, m.soldiers.filter((u) => u.live && u.state === 'blocked' && !w.force.has(u.id) && gap(u, spot) > 6 && onHome(m, w, u) && reaches(field, u)), 'move', [spot], { returnHome: false });
-    callStrays(m, w);
   }
   const far = m.minis.filter((u) => jobless(m, u) && gap(u, m.home) > 7 && onHome(m, w, u));
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
@@ -112,21 +111,6 @@ function gatherAtHome(m: Mind, w: War): void {
 
 /** Onko jossain rakennuksessa tuote valmistumassa. Maksamaton odottaa kultaa: jos sitä ei enää tule, se odottaisi ikuisesti. */
 const producing = (m: Mind): boolean => m.v.buildings.some((b) => b.queue.some((q) => !q.unpaid));
-
-const STRAY = MINUTE, CALL_AGAIN = 90 * SECOND, STRAY_GROUP = 10;
-/**
- * Kauas jääneet kutsutaan kyyhkyllä kotiin, kun viestinviejiä ei ole eikä niihin ole varaa: kukaan muu ei enää saisi heihin
- * yhteyttä, ja armeija olisi menetetty. Viimeksi nähty ryhmä ensin. Kaatuneiksi heidät uskotaan, jos kutsu ei tuo heitä (isGone).
- */
-function callStrays(m: Mind, w: War): void {
-  if (m.v.own.some((u) => u.kind === 'messenger' && !u.thrall && !isGone(m, u))) return;
-  if (m.main && m.v.resources.gold >= trainInfo('messenger', m.v.faction).cost.gold) return;
-  const strays = m.soldiers.filter((u) => !u.live && !u.trap && !w.force.has(u.id) && m.tick - u.seenAt > STRAY && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > CALL_AGAIN && onHome(m, w, u));
-  const last = least(strays, (u) => m.tick - u.seenAt);
-  if (!last) return;
-  const group = strays.filter((u) => gap(u, last) < STRAY_GROUP);
-  if (canFly(m, group, true) && order(m, group, 'move', [rally(m)], { returnHome: true }, true)) noteAsked(m, group);
-}
 
 /** Vihollisen voima sellaisena kuin sen voi arvata: nähdyt joukot, tornit, kuningas ja se, mitä sen jälkeen on ehtinyt syntyä. */
 export function guessFoe(m: Mind): number {
