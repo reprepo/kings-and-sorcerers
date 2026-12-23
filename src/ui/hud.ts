@@ -25,7 +25,7 @@ function setTopLabel(btn: HTMLButtonElement, label: string, key: string): void {
 }
 
 /** Yläpalkin tiivistysasteet: kukin aste lisää edellisten päälle, kunnes palkki mahtuu pikkukartan ja reunan väliin. */
-export const TOP_BAR_LEVELS = 8;
+export const TOP_BAR_LEVELS = 9;
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
 export class SpeedPicker {
@@ -557,7 +557,7 @@ export class Hud {
   /**
    * Yläpalkki mahtuu pikkukartan ja oikean reunan väliin: tiivistetään askel kerrallaan
    * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, liittolaisten nimet lyhyemmiksi ja
-   * äänisäätimet vain valikkoon, lahjoitusnapit kuvakkeiksi, nimet väritäpliksi, lopulta kahdelle riville).
+   * äänisäätimet vain valikkoon, lahjoitusnapit kuvakkeiksi, nimet väritäpliksi, sulamisvaroituksesta vain sekunnit, lopulta kahdelle riville).
    * Mitataan vain, kun leveys, kieli tai palkin sisältö muuttuu.
    */
   fitTopBar(force = false): void {

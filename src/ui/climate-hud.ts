@@ -160,8 +160,9 @@ export class ClimateWidget {
   private weatherIcon = h('span', { class: 'kausi-kuvake', 'aria-hidden': 'true' });
   private weatherText = h('span');
   private weatherBadge = h('span', { class: 'saa-merkki', hidden: true }, this.weatherIcon, this.weatherText);
+  private thawName = h('span', { class: 'sulaa-nimi' });
   private thawText = h('span');
-  private thawBadge = h('span', { class: 'sulaa-merkki', hidden: true }, h('span', { class: 'kausi-kuvake', 'aria-hidden': 'true' }), this.thawText);
+  private thawBadge = h('span', { class: 'sulaa-merkki', hidden: true }, h('span', { class: 'kausi-kuvake', 'aria-hidden': 'true' }), this.thawName, this.thawText);
 
   private lastSeason: Season | null = null;
   private lastWeatherKey = '';
@@ -323,7 +324,7 @@ export class ClimateWidget {
 
       show(this.thawBadge, c.thawWarning);
       if (c.thawWarning) {
-        setText(this.thawText, `${thawWarningLabel()} ${thawSec}\u00a0s`);
+        setText(this.thawName, thawWarningLabel()); setText(this.thawText, `${thawSec}\u00a0s`);
         setAttr(this.thawBadge, 'title', this.sea
           ? tr(`The ice is thawing in ${thawSec} s! Move ground troops off the ice.`, `Jää sulaa ${thawSec} s kuluttua! Siirrä maajoukot pois jäältä.`)
           : tr(`The river ice is thawing in ${thawSec} s! Move ground troops off the ice.`, `Joen jää sulaa ${thawSec} s kuluttua! Siirrä maajoukot pois jäältä.`));
