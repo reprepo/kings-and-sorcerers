@@ -1,0 +1,120 @@
+// Bugijahdin 23.12.2026 löydöt: kuorman vienti, jonosta poistettu rakennus ja edelle otettujen käskyjen järjestys.
+import { describe, expect, it } from 'vitest';
+import { makeOrder, receiveOrder } from '../src/sim/orders';
+import { settleIn } from '../src/sim/pigeons';
+import { T, idx, type CommandSpec, type Vec } from '../src/sim/types';
+import { arena, DUEL, type Arena } from './arena';
+
+const place = (u: { x: number; y: number; px: number; py: number; post: Vec }, x: number, y: number): void => { u.x = u.px = x; u.y = u.py = y; u.post = { x, y }; };
+/** Kuningas kaukana kotoa, jotta työläinen on yhteydessä mutta varasto kaukana. */
+function away(shape?: (t: Uint8Array) => void): Arena {
+  const a = arena('true', shape, undefined, { seats: DUEL, seasons: false, dayNight: false });
+  place(a.me.king, 52, 28); a.me.king.rooted = true;
+  a.me.gold = a.me.wood = 2000;
+  a.run(2);
+  return a;
+}
+const walls = (a: Arena): number => a.w.buildings.filter((b) => b.kind === 'wall').length;
+
+describe('kuorman vienti työn jälkeen', () => {
+  it('väistyy jonoon lisätyn työn tieltä, ja kuorma pysyy mukana', () => {
+    const a = away(), u = a.put(0, 'worker', 50, 28);
+    u.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: [{ x: 52, y: 32 }] });
+    a.until(() => a.w.buildings.some((b) => b.kind === 'wall' && b.done));
+    a.run(20);
+    expect(u.current?.kind).toBe('deliver');
+    a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: [{ x: 54, y: 32 }], append: true });
+    a.until(() => walls(a) === 2, 200);
+    expect(u.carrying).toBe('wood');
+  });
+
+  it('pelaajan oma vientikäsky ei väisty', () => {
+    const a = away(), u = a.put(0, 'worker', 50, 28), main = a.w.buildings.find((b) => b.owner === 0)!;
+    u.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', buildingId: main.id, points: [{ x: 50, y: 28 }] });
+    a.run(5);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'wall', points: [{ x: 54, y: 32 }], append: true });
+    expect(u.current?.kind).toBe('deliver');
+    expect(u.queue).toHaveLength(1);
+  });
+
+  it('ei ala, kun mihinkään varastoon ei pääse, ja pelaajan käskemä vienti loppuu ilmoitukseen', () => {
+    const a = away((t) => { for (let y = 0; y < 96; y++) for (let x = 38; x < 41; x++) t[idx(x, y)] = T.WATER; }), u = a.put(0, 'worker', 50, 28);
+    u.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [{ x: 52, y: 32 }] });
+    a.until(() => a.w.buildings.some((b) => b.kind === 'farm' && b.done));
+    a.run(40);
+    expect(u.current).toBeNull();
+    expect(u.carrying).toBe('wood');
+    place(a.me.king, 44, 20); // yhteydessä rantaan
+    a.command({ unitIds: [u.id], kind: 'deliver', buildingId: a.w.buildings.find((b) => b.owner === 0)!.id, points: [{ x: 50, y: 28 }] });
+    expect(u.current?.kind).toBe('deliver');
+    a.until(() => u.current === null, 3000);
+    expect(u.carrying).toBe('wood');
+    expect(a.b.log.some((l) => l.msg?.k === 'pathBlocked')).toBe(true);
+  });
+
+  it('umpeen muuratun varaston sijasta kuorma menee seuraavaan, johon pääsee', () => {
+    const a = arena('true', undefined, undefined, { seats: DUEL, seasons: false, dayNight: false });
+    a.raise('lumberMill', 34, 24);
+    for (let y = 22; y <= 28; y++) for (let x = 32; x <= 38; x++) if (x === 32 || x === 38 || y === 22 || y === 28) a.raise('wall', x, y);
+    const u = a.put(0, 'worker', 30, 25), before = a.me.wood;
+    u.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [{ x: 30, y: 25 }], resource: 'wood' });
+    a.until(() => a.me.wood > before, 3000);
+  });
+});
+
+it('sukkulan palvelema kaivaja vie kuorman sukkulalle, vaikka toinen laiva olisi vapaana', () => {
+  const isles = (t: Uint8Array): void => { for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) t[idx(x, y)] = y >= 4 && y <= 40 && ((x >= 4 && x <= 30) || (x >= 46 && x <= 70)) ? T.GRASS : T.WATER; };
+  const a = arena('true', isles, undefined, { seats: DUEL, seasons: false, dayNight: false, mapKind: 'archipelago', mines: [{ x: 54, y: 20, gold: 5000 } as never] }), k = a.me.king;
+  place(k, 48.5, 22.5); k.rooted = true;
+  a.run(2);
+  for (const y of [18, 23]) a.put(0, 'transportShip', 33, y);
+  const us = [0, 1, 2].map((i) => a.put(0, 'worker', 27, 18 + i * 2)), main = a.w.buildings.find((b) => b.owner === 0)!;
+  a.run(1);
+  k.x = k.px = 27; a.run(3);
+  a.command({ unitIds: us.map((u) => u.id), kind: 'gather', resource: 'gold', points: [{ x: 55, y: 21 }], ferry: true });
+  a.run(200);
+  k.x = k.px = 50;
+  a.run(2400);
+  a.until(() => us.every((u) => u.carrying === 'gold'), 1500);
+  a.command({ unitIds: us.map((u) => u.id), kind: 'deliver', buildingId: main.id, points: [{ x: 15.5, y: 15.5 }], ferry: true });
+  const before = a.me.gold;
+  a.until(() => a.me.gold >= before + 60, 3600);
+  expect(us.every((u) => u.gather?.kind === 'gold')).toBe(true);
+}, 60_000);
+
+it('jonosta poistettu rakennus ei palaa näkymään, kun poiston viejä palaa ennen rakennuskäskyn viejää', () => {
+  const a = arena('true', undefined, undefined, { seats: DUEL, seasons: false, dayNight: false }), home = a.raise('fortress', 20, 14);
+  a.me.gold = a.me.wood = 2000;
+  const u = a.put(0, 'worker', 60, 28);
+  a.put(0, 'messenger', 19, 19);
+  a.run(3);
+  a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [{ x: 80, y: 30 }], then: [{ kind: 'build', building: 'farm', points: [{ x: 86, y: 30 }] }] });
+  a.run(5);
+  const p = a.put(0, 'pigeon', 21.5, 15.5);
+  settleIn(p, home);
+  a.run(1);
+  a.command({ unitIds: [u.id], kind: 'none', points: [], unqueue: { building: 'farm', x: 80, y: 30 }, pigeon: true });
+  let back = 0;
+  for (let i = 0; i < 4000; i++) { a.run(1); if (a.view().plannedBuilds!.some((q) => q.x === 80)) back++; }
+  expect(back).toBe(0);
+  expect(a.w.buildings.filter((b) => b.kind === 'farm').map((b) => b.x)).toEqual([86]);
+}, 60_000);
+
+it('vanhempi edelle otettu käsky ei keskeytä uudempaa, vaikka se saapuisi myöhemmin', () => {
+  const a = arena('true', undefined, undefined, { seats: DUEL, seasons: false, dayNight: false }), u = a.put(0, 'swordsman', 27, 28);
+  a.run(1);
+  const order = (at: Vec): ReturnType<typeof makeOrder> => makeOrder(a.w, 0, { unitIds: [u.id], kind: 'move', points: [at], first: true } as CommandSpec, [u] as never, a.b.chart.terrain)!;
+  const older = order({ x: 33, y: 28 }), newer = order({ x: 27, y: 33 });
+  receiveOrder(a.w, u, newer);
+  a.run(5);
+  receiveOrder(a.w, u, older);
+  expect([u.current?.seq, ...u.queue.map((s) => s.seq)].slice(0, 2)).toEqual([newer.seq, older.seq]);
+});

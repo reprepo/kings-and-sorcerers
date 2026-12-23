@@ -38,6 +38,7 @@ export interface Step {
   tiles?: Vec[];           // muurin tai portin ruudut järjestyksessä, kun niitä on monta
   line?: boolean;          // true = joukot sijoitettiin vedetylle linjalle (jokaisella oma hyökkäyskeskipiste)
   area?: AreaSpec;         // BAR-tyylinen dynaaminen ympyräalue (repair, assist, gather, attack, fight)
+  auto?: true;             // deliver: itse alkanut kuorman vienti työn jälkeen, väistyy jonoon lisätyn työn tieltä
   once?: true;             // jonon edelle otettu vaihe: se ei jää toistuvaan jonoon
   surface?: boolean;       // M.O.L.E:n käskettiin pysyä pinnalla
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
@@ -388,7 +389,7 @@ export interface SeaMine { id: number; owner: PlayerId; team: Team; x: number; y
 
 export interface News {
   kind: 'done' | 'gold' | 'wood' | 'occupied' | 'unreachable' | 'requires' | 'attacked' | 'destroyed' | 'noTrees' | 'researched' | 'exposed'
-    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
+    | 'mana' | 'wasted' | 'repair' | 'mineEmpty' | 'mineDepleted' | 'mineFull' | 'noShore' | 'noDrop' | 'betrayed' | 'caught' | 'promoteLack' | 'promoted' | 'seaMineMax' | 'seaMineGold'
     | 'noCorpse' | 'skeletonLimit' | 'noMemory' | 'emptyMemory' | 'noBridge' | 'dismantled' | 'ferryLate' | 'ferryEmpty' | 'holdLost';
   owner: PlayerId;
   by?: PlayerId;      // betrayed: liittolainen, joka hyökkää

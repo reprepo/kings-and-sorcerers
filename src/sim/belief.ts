@@ -15,14 +15,14 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, sameShore, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, takesLoad, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type KingStatus, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
+  type Unqueue, type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type KingStatus, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
   type PlayerId, type QueueStep, type ReadLetterView, type Resources, type ShotView, type RouteView, type SnowMark, type SpellAreaView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { protectedFromOwn } from './raze';
@@ -76,6 +76,7 @@ export interface Ghost {
   route: RouteLeg[];  // minne joukon pitäisi olla matkalla viimeisen tiedon jälkeen
   trip: Trip | null;  // viimeksi tiedetty vaihe piirtämistä varten, kun yhteyttä ei ole
   queue: Step[];      // viimeksi tiedetyt vaiheet sen jälkeen
+  unqueued?: (Unqueue & { seq: number })[]; // kuitatut jonosta poistot, joita vanhempi rakennuskäsky on vielä matkalla
   litX: number; litY: number; // paikka, josta liveTerrain on viimeksi päivitetty
 }
 
@@ -349,6 +350,16 @@ function supersedes(next: Order, old: Order): boolean {
     && (old.autocast === undefined || next.autocast?.spell === old.autocast.spell);
 }
 
+/** Kuitattu rakennuksen poisto muistetaan, kun sitä vanhempi käsky on vielä matkalla: joukko jättää rakennuksen pois, kun se saa käskyn. */
+function noteUnqueued(b: Belief, unitId: number, o: Order): void {
+  const g = b.ghosts.get(unitId);
+  if (!g || !o.unqueue) return;
+  const older = b.pending.filter((p) => p.order.seq < o.seq && p.unitIds.includes(unitId));
+  const kept = (g.unqueued ?? []).filter((q) => b.pending.some((p) => p.order.seq < q.seq && p.unitIds.includes(unitId)));
+  if (older.length > 0) kept.push({ ...o.unqueue, seq: o.seq });
+  g.unqueued = kept.length > 0 ? kept : undefined;
+}
+
 function dropPending(b: Belief, unitId: number, match: (o: Order) => boolean): void {
   for (const p of b.pending) if (match(p.order)) p.unitIds = p.unitIds.filter((i) => i !== unitId);
   b.pending = b.pending.filter((p) => p.unitIds.length > 0);
@@ -546,7 +557,9 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.
   if (first.kind === 'deliver') {
     const clicked = w.buildings.find((o) => o.id === first.buildingId);
-    group = group.filter((g) => !g.carrying || (clicked && takesLoad(clicked, g.carrying))
+    // Työläinen, jonka kuormat sukkula vie, vie tämänkin sille ja jatkaa keruuta: toista lauttaa ei haeta.
+    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return !!u && shuttleOf(w, u) !== null; };
+    group = group.filter((g) => !g.carrying || (!served(g) && clicked && takesLoad(clicked, g.carrying))
       || (!dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying) && dropsHere(w, map, undefined, b.me, target, g.carrying)));
   }
   const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
@@ -1790,6 +1803,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         : n.kind === 'requires' ? { k: 'buildingRequires', what: n.what!, need: missingFor(w, b.me, n.what!) ?? 'main' }
         : n.kind === 'occupied' ? { k: 'siteOccupied' }
         : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
+        : n.kind === 'noDrop' ? { k: 'pathBlocked', who: 'unit' }
         : n.kind === 'noShore' ? { k: 'noShore' }
         : n.kind === 'ferryLate' ? { k: 'ferryLate' }
         : n.kind === 'ferryEmpty' ? { k: 'ferryEmpty' }
@@ -1970,6 +1984,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
   for (const r of reports) {
     let g = b.ghosts.get(r.unitId);
     dropPending(b, r.unitId, (o) => o.seq === seq);
+    noteUnqueued(b, r.unitId, c.order);
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
@@ -2047,6 +2062,7 @@ function hearPigeon(w: World, b: Belief, pigeon: Unit, c: Courier): void {
   for (const id of c.lost) { const g = b.ghosts.get(id); if (g && !g.live) g.route = g.route.filter((leg) => leg.seq !== seq); }
   const done = told.flatMap(kindOf), missed = c.lost.flatMap(kindOf);
   for (const id of [...told, ...c.lost]) dropPending(b, id, (o) => o.seq === seq);
+  for (const id of told) noteUnqueued(b, id, c.order);
   if (done.length > 0 || missed.length > 0) say(w, b, { k: 'pigeonBack', done, missed }, missed.length > 0 ? 'bad' : 'good');
 }
 

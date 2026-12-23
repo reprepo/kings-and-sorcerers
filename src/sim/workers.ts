@@ -202,12 +202,28 @@ function stopMine(w: World, u: Unit, tile: number, kind: 'mineEmpty' | 'mineFull
 export const canHaul = (w: World, u: Unit): boolean =>
   u.carrying !== null && (islandDrop(w, u.owner, u, u.carrying) !== null || (w.mapKind === 'archipelago' && shuttleOf(w, u) !== null));
 
-/** Kuorman vienti omana vaiheenaan (deliver). Jos perille ei pääse, yritetään uudelleen, kunnes jonossa on muuta tekemistä. */
+/** Lähin varasto, jonka viereen pääsee kävellen työläisen oman kartan mukaan. */
+export function reachableDrop(w: World, u: Unit): Building | null {
+  const N = w.mapSize, drops = w.buildings.filter((b) => b.owner === u.owner && takesLoad(b, u.carrying!) && (w.mapKind !== 'archipelago' || sameIsland(w.regions, u, centreOf(b))));
+  drops.sort((a, b) => dist(u, centreOf(a)) - dist(u, centreOf(b)) || a.id - b.id);
+  return drops.find((b) => {
+    const spots = ringOf(b, 1, N).filter((t) => walkable(u.nav, t % N, Math.floor(t / N))).map((t) => centreOfTile(t, N)).sort((p, q) => dist(u, p) - dist(u, q));
+    return rectDist(u, b) <= REACH || spots.some((p) => { const end = findPath(u.nav, u, p, 'walk').at(-1); return end !== undefined && rectDist(centreOfTile(end, N), b) <= REACH; });
+  }) ?? null;
+}
+
+/** Kuorman vienti omana vaiheenaan (deliver). Jos varaston viereen ei pääse, kuorma viedään seuraavaksi lähimpään, johon pääsee.
+ *  Ellei sellaista ole, työläinen jää paikalleen kuorma mukanaan, ja pelaajalle kerrotaan siitä. */
 export function haulStep(w: World, u: Unit): void {
   if (w.tick < u.restUntil && u.queue.length === 0) return;
   const stuck = w.tick < u.restUntil;
   if (!stuck && canHaul(w, u)) deliver(w, u);
-  if (!stuck && canHaul(w, u)) return;
+  if (!stuck && canHaul(w, u)) {
+    if (w.tick >= u.restUntil || u.queue.length > 0 || (w.mapKind === 'archipelago' && !islandDrop(w, u.owner, u, u.carrying!))) return; // matkalla, tai sukkula vie
+    const other = reachableDrop(w, u), at = other && centreOf(other);
+    if (other && at) { u.current = { ...u.current!, targetId: other.id, points: [at], dest: at, slots: new Map([[u.id, at]]) }; return; }
+    w.news.push({ kind: 'noDrop', owner: u.owner, what: null, at: vec(u), unitId: u.id });
+  }
   u.restUntil = 0; u.misses = 0; u.spot = null;
   halt(u);
   u.post = vec(u);
