@@ -64,6 +64,8 @@ export const SHORE_ONLY = {
   dry: Uint8Array.from({ length: 256 }, (_, t) => (t !== T.UNKNOWN && t !== T.WATER && walkOk(t) ? 1 : 0)),
 };
 
+/** Kelpaako ruudun maasto kävelijälle. Nopea muoto laajoille hauille, joissa kartan reunat on jo katsottu. */
+export const footing = (tile: number): boolean => OPEN.walk[tile] === 1;
 /** Voiko joukko uskoa pääsevänsä ruutuun: kuljettava tai tuntematon. */
 export function walkable(nav: Uint8Array, x: number, y: number, way: Way = 'walk'): boolean {
   const N = mapSizeOf(nav);
