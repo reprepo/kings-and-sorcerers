@@ -638,7 +638,9 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     deliver(w, b, ride, us, !!given.pigeon);
     const got = us.filter((r) => r.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(r.id)));
     left = left.filter((r) => !us.some((o) => o.id === r.id)); // viejän puuttuminen on jo kerrottu
-    const more = { ...riders, ids: [...new Set([...riders.ids, ...got.map((r) => r.id)])], joined: [...(riders.joined ?? []).filter((o) => !got.some((r) => r.id === o.id)), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] };
+    // Uusi klikkaus samaan paikkaan: sen toinen käsky voi tulla muutaman askeleen päästä ja kuuluu tähän lauttaan.
+    const at = us.some((r) => riders.ids.includes(r.id)) ? w.tick : call.at;
+    const more = { ...riders, call: { ...call, at }, ids: [...new Set([...riders.ids, ...got.map((r) => r.id)])], joined: [...(riders.joined ?? []).filter((o) => !got.some((r) => r.id === o.id)), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] };
     if (!u) leg.riders = more; // kirje on vasta matkalla
     else if (u.current === leg) u.current = { ...leg, riders: more };
     else u.queue = u.queue.map((s) => (s === leg ? { ...leg, riders: more } : s));
