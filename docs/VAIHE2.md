@@ -38,7 +38,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Ilman Shiftiä annettu käsky korvaa koko jonon, ja Seis tyhjentää sen.
 - Shift toimii kaikkien käskyjen kanssa: oikea klikkaus, Liiku, Hyökkää alueelle, Fight, resurssien haku ja rakentaminen.
 - Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)*
-- **Välilyönti pohjassa** annettu käsky tehdään heti, ja keskeytynyt työ ja muu jono jatkuvat sen jälkeen. Jos joukolla on jotain kesken, käskyä, joka ei lopu itse (haku, seuraaminen, partio), ei voi ottaa jonon edelle, ja peli kertoo syyn. Lyhyt välilyönnin painallus keskittää yhä kartan tukikohtaan.
+- **Välilyönti pohjassa** annettu käsky tehdään heti, ja keskeytynyt työ ja muu jono jatkuvat sen jälkeen. Jos joukolla on jono tai rakennus-, korjaus- tai purkutyö kesken, käskyä, joka ei lopu itse (haku, seuraaminen, partio), ei voi ottaa sen edelle, ja peli kertoo syyn. Lyhyt välilyönnin painallus keskittää yhä kartan tukikohtaan.
 - **Shift + klikkaus** valitun työläisen jonossa olevaan rakennukseen poistaa sen jonosta, jos rakennusta ei ole vielä aloitettu. Muu jono jää. Kaukaiselle poiston vie lähetti.
 - Toisen työläisen jono ei varaa paikkaa: samaan kohtaan saa rakentaa heti. Jonossa ollut käsky raukeaa hiljaa, tai muuttuu auttamiseksi, jos sama rakennus on siinä vielä kesken.
 - **Valmis** tarkoittaa: liikkuminen perillä, hyökkäys tai fight perillä ja alue tyhjä vihollisista, rakennus valmis. Kullan tai puun haku ei lopu itse, joten se voi olla vain viimeinen.

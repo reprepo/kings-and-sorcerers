@@ -93,7 +93,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.
 - **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 1,25), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
-- **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)*
+- **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)* Portin voi tehdä myös kesken rakennettavaan muuriin: se korvaa palan, jota valitut työläiset eivät ole vielä rakentaneet.
 - Edellytykset ovat tiedostossa `data.ts` (`requires`).
 - Muurit ja portit eivät valaise.
 - Torni valitsee kohteensa kuten fire at will -joukko. Se ei tarvitse käskyjä.
