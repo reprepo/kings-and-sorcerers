@@ -74,6 +74,8 @@ export const T = {
 export const passable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE || t === T.ICE;
 export const idx = (x: number, y: number, size = MAP_SIZE): number => y * size + x;
 export const inMap = (x: number, y: number, size = MAP_SIZE): boolean => x >= 0 && y >= 0 && x < size && y < size;
+/** Menevätkö kaksi neliönmuotoista alaa, esimerkiksi rakennusta, päällekkäin. */
+export const overlaps = (a: Vec & { size: number }, b: Vec & { size: number }): boolean => a.x < b.x + b.size && b.x < a.x + a.size && a.y < b.y + b.size && b.y < a.y + a.size;
 /** Palauttaa neliökartan sivun pituuden maastotaulukosta. */
 export const mapSizeOf = (terrain: { length: number }): number => (terrain.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.round(Math.sqrt(terrain.length)));
 

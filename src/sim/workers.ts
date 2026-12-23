@@ -11,7 +11,7 @@ import { findPath, lineClear, walkArea, walkable } from './path';
 import { sameIsland } from './regions';
 import { handLoad, islandDrop, shuttleBoard, shuttleDocked, shuttleOf } from './ferry';
 import { boardReach, shoreSpot } from './transport';
-import { T, TPS, idx, inMap, type PlayerId, type Team, type UnitKind, type Vec } from './types';
+import { T, TPS, idx, inMap, overlaps, type PlayerId, type Team, type UnitKind, type Vec } from './types';
 import { TOWERS, layerOf } from './units';
 import { looksArmed, noticeable } from './weapons';
 import { devRule, dist, hostile, tileOf, vec, type BuildJob, type Building, type Gather, type Mine, type News, type Site, type Unit, type World } from './world';
@@ -511,9 +511,8 @@ export function beginBuild(w: World, u: Unit, site: Site, tiles: Vec[] | undefin
 
 /** Onko paikan rakennus jo valmis tai toinen oma rakennus sen tiellä: jonossa ollut käsky raukeaa hiljaa. */
 export const siteGone = (w: World, owner: PlayerId, s: Site): boolean => {
-  const { size } = BUILDINGS[s.kind];
-  return w.buildings.some((b) => b.owner === owner && (b.kind === s.kind && b.x === s.x && b.y === s.y ? b.done
-    : s.x < b.x + b.size && b.x < s.x + size && s.y < b.y + b.size && b.y < s.y + size));
+  const spot = { x: s.x, y: s.y, size: BUILDINGS[s.kind].size };
+  return w.buildings.some((b) => b.owner === owner && (b.kind === s.kind && b.x === s.x && b.y === s.y ? b.done : overlaps(spot, b)));
 };
 
 /** Poistaa rakentajan työstä paikan, jota ei ole vielä aloitettu. Jos se oli juuri vuorossa, siirrytään seuraavaan. */

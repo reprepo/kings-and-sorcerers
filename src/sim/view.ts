@@ -7,13 +7,13 @@ import { corpseView } from './corpses';
 import { BUILDINGS, NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { dutyOf } from './ferry';
-import { idx, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, overlaps, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
 import { hitView, shotView } from './shots';
 import { areaView } from './weather';
-import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Building, type Order, type Player, type Step, type Trail, type World } from './world';
+import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -204,8 +204,8 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
       const key = `${kind}:${x},${y}`;
       let at = seen.get(key);
       if (at === undefined) {
-        const { size } = BUILDINGS[kind];
-        at = b.buildings.some((o) => x < o.x + o.size && o.x < x + size && y < o.y + o.size && o.y < y + size) ? null : { kind, x, y, by: [] };
+        const spot = { x, y, size: BUILDINGS[kind].size };
+        at = b.buildings.some((o) => overlaps(spot, o)) ? null : { kind, x, y, by: [] };
         seen.set(key, at);
         if (at) out.push(at);
       }
