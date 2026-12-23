@@ -204,6 +204,17 @@ describe('jää', () => {
     expect(gap(near, p(36.5, 30.5))).toBeLessThan(1);
     expect(near.wading).toBe(false);
   });
+  it('kun laiva särkee jään, sillä ollut paikka siirtyy maalle eikä joukko jää veteen', () => {
+    const a = beach((t) => { strait(t); t[idx(40, 30)] = T.ICE; }), u = a.put(0, 'swordsman', 36.5, 30.5);
+    u.post = p(40.5, 30.5);
+    a.w.climate.iceActive = true;
+    const ship = a.put(0, 'battleship', 40.5, 30.5);
+    a.run(1);
+    expect(a.w.ground[0][idx(40, 30)]).toBe(T.WATER);
+    ship.hp = 0; ship.dead = true;
+    a.run(8 * TPS);
+    expect(wet(a, u)).toBe(false);
+  });
   it('kun jää sulaa, sinne ei kahlata: joukon paikka tai käskyn maali oli jäällä, mutta joukko itse muualla', async () => {
     const { drownAt, forgetIce } = await import('../src/sim/climate');
     const { changeTerrain } = await import('../src/sim/movement');

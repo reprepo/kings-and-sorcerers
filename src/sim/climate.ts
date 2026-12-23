@@ -375,12 +375,19 @@ export function staysAfloat(w: World, u: Unit, t: number): boolean {
   return true;
 }
 
+/** Jää petti: sillä ollut paikka siirtyy lähimpään maahan. Muuten joutilas kahlaisi paikalleen ja jäisi veteen. Koskee myös niitä, jotka ovat juuri muualla. */
+export function postsAshore(w: World, melted: ReadonlySet<number>): void {
+  for (const u of w.units) {
+    if (u.dead || flies(u.kind) || isShip(u.kind) || u.oars || !melted.has(tileOf(u.post, w.mapSize))) continue;
+    u.post = slotsAround(w.ground[u.team], u.post, 1, u)[0] ?? u.post;
+  }
+}
+
 /** Jää petti ruuduista: niillä olevat maajoukot hukkuvat, paitsi rannassa kiinni olevissa. Laivat jäävät veteen, ja Saariston lähetti ja scout jatkavat soutaen. */
 export function drownAt(w: World, melted: ReadonlySet<number>, all = false): void {
   const c = w.climate, N = w.mapSize;
   const byTile = new Map<number, number>();
-  // Jäällä ollut paikka siirtyy lähimpään maahan: muuten joutilas kahlaisi paikalleen ja jäisi veteen. Koskee myös niitä, jotka ovat juuri muualla.
-  for (const u of w.units) if (!u.dead && !flies(u.kind) && !isShip(u.kind) && !u.oars && melted.has(tileOf(u.post, N))) u.post = slotsAround(w.ground[u.team], u.post, 1, u)[0] ?? u.post;
+  postsAshore(w, melted);
   if (all) for (const t of melted) byTile.set(t, 0); // myös tyhjän ruudun särkyminen näkyy ja kuuluu
   for (const u of w.units) {
     if (u.dead || offGround(u) || u.burrowed || u.oars) continue;

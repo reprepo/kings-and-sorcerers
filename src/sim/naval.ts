@@ -15,7 +15,7 @@
 //     laskee reitin uudestaan kohdan 1 mukaan. Jos kiertotietä ei vieläkään ole, laiva jatkaa ja rikkoo jään (Unit.icePlow).
 // Joukko hukkuu siis vain, kun väistäminen on mahdotonta tai kun se astuu ruutuun samalla askeleella, jolla laiva tulee siihen.
 import { FIRE_SHIP, FLAGSHIP, SHIP_ICE_SPEED, SUB_SHORE, isShip } from './data';
-import { rescued, staysAfloat, unitSight } from './climate';
+import { postsAshore, rescued, staysAfloat, unitSight } from './climate';
 import { changeTerrain } from './movement';
 import { isSea } from './regions';
 import { T, idx, inMap, type Team, type Vec } from './types';
@@ -169,6 +169,7 @@ export function breakIce(w: World): void {
   if (broken.length === 0) return;
   changeTerrain(w, broken, T.WATER, null);
   iceBroken(w, broken);
+  postsAshore(w, new Set(broken));
   // Hukkuvat lasketaan liikkeen jälkeisistä paikoista. Väistötieto (standsOnIce) on voitu laskea tällä askeleella ennen
   // liikettä, joten siitä puuttuisi joukko, joka astui ruutuun samalla askeleella kuin laiva.
   const drowned = new Map<number, number>();
