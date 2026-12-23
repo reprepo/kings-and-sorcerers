@@ -23,7 +23,9 @@ export interface Forgery {
   marks: Map<number, Mark>; goneMarks: UnitKind[]; goneIds?: Set<number>; // goneIds = poistettujen oikeiden joukkojen ja rakennusten tunnukset
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
   changed?: number;    // milloin piirrosta viimeksi muutettiin (tick = ensimmäinen kerta): sen jälkeen nähtyä pyyhkiminen ei vie
-  drawn?: Set<number>; // oppilaan hallinnassa muutetut ruudut: hän näkee ne myös PUPIL_FORGE.see-rajan takana
+  // Kunkin väärentäjän omat muutokset: ne hän näkee oppilaan hallinnassa myös PUPIL_FORGE.see-rajan takana. ids = lisätyt merkinnät,
+  // rakennukset ja miinat, tiles = oppilaan hallinnassa muutetut ruudut. Samaa piirrosta voi väärentää usea pelaaja.
+  drawn?: Map<PlayerId, { tiles: Set<number>; ids: Set<number> }>;
   mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
 
@@ -101,12 +103,12 @@ export const copyOf = (c: Chart): Chart => ({
  * Kauempana olevasta ei saa jäädä mitään jälkeä, ei edes tietoa siitä, onko tiedustelija käynyt siellä.
  */
 function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
-  const out = copyOf(sketch), N = w.mapSize, f = forgeryOf(w, sketch), own = f?.by === me ? f : undefined, shown = new Set(own?.drawn);
+  const out = copyOf(sketch), N = w.mapSize, own = forgeryOf(w, sketch)?.drawn?.get(me), shown = new Set(own?.tiles);
   const r2 = PUPIL_FORGE.see ** 2;
   const near = (x: number, y: number): boolean => (x + 0.5 - limit.x) ** 2 + (y + 0.5 - limit.y) ** 2 <= r2;
   for (const [id, b] of out.buildings) {
     const tiles = tilesOf(b, N);
-    if (own?.houses.has(id) || tiles.some((t) => near(t % N, Math.floor(t / N)))) for (const t of tiles) shown.add(t);
+    if (own?.ids.has(id) || tiles.some((t) => near(t % N, Math.floor(t / N)))) for (const t of tiles) shown.add(t);
     else out.buildings.delete(id);
   }
   let latest = 0;
@@ -116,10 +118,10 @@ function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
   }
   for (const t of shown) if (out.terrain[t] !== T.UNKNOWN && !near(t % N, Math.floor(t / N))) out.seenAt[t] = latest;
   const close = (p: Vec): boolean => near(Math.floor(p.x), Math.floor(p.y));
-  for (const [id, m] of out.marks) if (!close(m)) { if (own?.marks.has(id)) m.tick = latest; else out.marks.delete(id); }
-  for (const [id, b] of out.buildings) if (own?.houses.has(id) && !tilesOf(b, N).every((t) => near(t % N, Math.floor(t / N)))) b.tick = latest;
+  for (const [id, m] of out.marks) if (!close(m)) { if (own?.ids.has(id)) m.tick = latest; else out.marks.delete(id); }
+  for (const [id, b] of out.buildings) if (own?.ids.has(id) && !tilesOf(b, N).every((t) => near(t % N, Math.floor(t / N)))) b.tick = latest;
   out.mines = out.mines.filter((m) => close(m));
-  for (const [id, m] of out.seaMines) if (!close(m) && !own?.mines.has(id)) out.seaMines.delete(id);
+  for (const [id, m] of out.seaMines) if (!close(m) && !own?.ids.has(id)) out.seaMines.delete(id);
   return out;
 }
 
@@ -234,7 +236,11 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi
     } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) f.goneMines++;
   }
-  if (limit) { f.drawn ??= new Set(); for (const t of touched) f.drawn.add(t); }
+  f.drawn ??= new Map();
+  const own = f.drawn.get(me) ?? { tiles: new Set(), ids: new Set() };
+  f.drawn.set(me, own);
+  for (const { edit } of steps) if ('mark' in edit) own.ids.add(edit.mark.id);
+  if (limit) for (const t of touched) own.tiles.add(t);
   for (const [t, value] of was) {
     const first = f.tiles.get(t)?.was ?? value, now = sketch.terrain[t];
     if (first === now) f.tiles.delete(t); else f.tiles.set(t, { was: first, now });

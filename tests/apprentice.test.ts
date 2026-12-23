@@ -6,11 +6,11 @@ afterAll(() => setLang(DEFAULT_LANG));
 import { parseClientMessage } from '../src/net/protocol';
 import { APPRENTICE_CONTROL, BUILDINGS, FORGE, MANA, PROMOTION, PUPIL_FORGE, SPELLS, TRAINING } from '../src/sim/data';
 import { forgeLetter, forgeSketch, openLetter, openSketch } from '../src/sim/deceit';
-import { castNow } from '../src/sim/magic';
+import { castNow, release } from '../src/sim/magic';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { rectDist } from '../src/sim/places';
 import { capture } from '../src/sim/snapshot';
-import { T, TPS, idx, type MapEdit, type OwnView, type UnitKind } from '../src/sim/types';
+import { T, TPS, idx, type MapEdit, type OwnView, type Team, type UnitKind, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import { type Building, type Unit } from '../src/sim/world';
 import { castLines, pickCaster, spellFail, type SpellTarget } from '../src/ui/magic';
@@ -163,6 +163,31 @@ describe('oppilaan väärentämä kartta', () => {
     expect([c.terrain[idx(75, 41)], c.terrain[idx(76, 41)], c.terrain[idx(66, 42)]]).toEqual([T.WATER, T.UNKNOWN, T.BUILDING]);
     expect([[...c.marks.values()].filter((m) => m.kind === 'archer').length, c.buildings.size, c.seaMines.size]).toEqual([1, 2, 2]);
     expect(s.sketch!.terrain[idx(75, 41)]).toBe(T.WATER);
+  });
+
+  it('saman piirroksen toinen väärentäjä näkee omat muutoksensa 50 ruudun takana mutta ei ensimmäisen tekemiä', () => {
+    const seats: { team: Team; base: Vec }[] = [{ team: 0, base: { x: 15.5, y: 15.5 } }, { team: 1, base: { x: 80.5, y: 80.5 } }, { team: 2, base: { x: 15.5, y: 80.5 } }];
+    const a = arena('blank', undefined, undefined, { seats }), s = a.put(1, 'scout', 10.5, 40.5), first = a.put(2, 'apprentice', 13.5, 40.5);
+    s.stance = 'dontAttack';
+    for (const p of a.w.players) p.king.stance = 'dontAttack';
+    first.mana = 50;
+    a.run(1);
+    s.sketch!.terrain.fill(T.GRASS); s.sketch!.seenAt.fill(1);
+    castNow(a.w, first, s, 'mindControl');
+    a.run(1);
+    expect(forgeSketch(a.w, 2, s.id, [tile(66, 36), { type: 'addMark', kind: 'giant', x: 68.5, y: 38.5 }])).toBe('ok');
+    release(a.w, s);
+    const second = a.put(0, 'apprentice', s.x + 3, s.y);
+    second.mana = 50;
+    castNow(a.w, second, s, 'mindControl');
+    a.run(1);
+    expect(forgeSketch(a.w, 0, s.id, [
+      tile(69, 40), { type: 'addMark', kind: 'archer', x: 68.5, y: 40.5 }, { type: 'addBuilding', kind: 'farm', x: 66, y: 45 }, { type: 'addMine', x: 69.5, y: 40.5 },
+    ])).toBe('ok');
+    const c = openSketch(a.w, 0, s.id)!;
+    expect([[...c.marks.values()].map((m) => m.kind), [...c.buildings.values()].map((b) => b.x), c.seaMines.size]).toEqual([['archer'], [66], 1]);
+    expect([c.terrain[idx(69, 40)], c.terrain[idx(66, 36)]]).toEqual([T.WATER, T.UNKNOWN]);
+    expect([...s.sketch!.marks.values()].map((m) => m.kind).sort()).toEqual(['archer', 'giant']); // perille menevät molempien muutokset
   });
 
   it('näkymättömän alueen muuttaminen ei kerro, mitä siellä on', () => {
