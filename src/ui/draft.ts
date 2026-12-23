@@ -58,14 +58,24 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
   const size = mapSizeOf(base.terrain) || MAP_SIZE;
   const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })), seaMines: new Map(base.seaMines) };
   const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
+  // Luonnoksessa lisätty miina katoaa, kun sen ruutu maalataan muuksi kuin vedeksi tai sen päälle tulee rakennus: palvelin hylkäisi muuten kaiken.
+  const sink = (tiles: readonly number[]): void => { for (const m of [...out.seaMines.values()]) if (m.id < 0 && tiles.includes(idx(Math.floor(m.x), Math.floor(m.y), size))) out.seaMines.delete(m.id); };
   for (const a of actions) switch (a.type) {
-    case 'paint': for (const i of a.tiles) out.terrain[i] = a.value; break;
+    case 'paint':
+      for (const i of a.tiles) out.terrain[i] = a.value;
+      if (a.value !== T.WATER && a.value !== T.ICE) sink(a.tiles);
+      break;
     case 'addMark': out.marks.set(a.id, { id: a.id, kind: a.kind, x: a.x, y: a.y, tick }); break;
     case 'removeMark': out.marks.delete(a.id); break;
-    case 'addBuilding': out.buildings.set(a.id, { id: a.id, kind: a.kind, x: a.x, y: a.y, size: BUILDINGS[a.kind].size, tick }); break;
+    case 'addBuilding': {
+      const b = { id: a.id, kind: a.kind, x: a.x, y: a.y, size: BUILDINGS[a.kind].size, tick };
+      out.buildings.set(a.id, b);
+      sink(footprint(b, size));
+      break;
+    }
     case 'removeBuilding': {
       const b = out.buildings.get(a.id);
-      if (b && out.buildings.delete(a.id)) ground(b);
+      if (b && out.buildings.delete(a.id) && a.id >= 0) ground(b); // luonnoksessa lisätyn alla maasto on ennallaan
       break;
     }
     case 'addMine': out.seaMines.set(a.id, { id: a.id, x: a.x, y: a.y }); break;
@@ -76,13 +86,13 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
 
 /** Muutokset lähetettäviksi: maastosta vain lopputulos, ja luonnoksessa lisätty ja taas pyyhitty jää kokonaan pois. */
 export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
-  const gone = new Set(actions.flatMap((a) => (a.type === 'removeMark' || a.type === 'removeBuilding' || a.type === 'removeMine' ? [`${a.type}${a.id}`] : [])));
-  const tiles = new Map<number, number>(), things: MapEdit[] = [];
+  const gone = new Set(actions.flatMap((a) => (a.type === 'removeMark' || a.type === 'removeBuilding' ? [`${a.type}${a.id}`] : [])));
+  const mines = applyDraft(base, actions, 0).seaMines, tiles = new Map<number, number>(), things: MapEdit[] = [];
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) tiles.set(i, a.value); break;
     case 'addMark': if (!gone.has(`removeMark${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
     case 'addBuilding': if (!gone.has(`removeBuilding${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
-    case 'addMine': if (!gone.has(`removeMine${a.id}`)) things.push({ type: a.type, x: a.x, y: a.y }); break;
+    case 'addMine': if (mines.has(a.id)) things.push({ type: a.type, x: a.x, y: a.y }); break;
     default: if (a.id >= 0) things.push({ type: a.type, id: a.id });
   }
   // Poistot ennen lisäyksiä, jotta uuden rakennuksen paikka on vapaa.
@@ -108,7 +118,7 @@ export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: V
 /** Käykö miina tähän: vain piirroksen veteen. */
 export function mineFail(chart: Chart, p: Vec): string | null {
   const n = mapSizeOf(chart.terrain) || MAP_SIZE, t = chart.terrain[idx(Math.floor(p.x), Math.floor(p.y), n)];
-  return t === T.WATER || t === T.ICE ? null : tr('A mine fits only in water', 'Miina käy vain veteen');
+  return (t === T.WATER || t === T.ICE) && !buildingAt([...chart.buildings.values()], p) ? null : tr('A mine fits only in water', 'Miina käy vain veteen');
 }
 /** Miksi kohtaa ei voi muuttaa, kun oppilas hallitsee piirtäjää, tai null. */
 export const reachFail = (limit: Vec | undefined, e: MapEdit, mapSize: number): string | null =>

@@ -125,7 +125,7 @@ export function stepTrails(w: World): void {
 export function stepSpies(w: World): void {
   if (w.climate.isNight) return;
   for (const u of w.units) {
-    if (u.kind !== 'spy' || u.dead || u.thrall) continue; // hallinta ei saa paljastua siitä, että oma kuningas huomaa vakoojansa
+    if (u.kind !== 'spy' || u.dead || u.aboard !== 0 || u.thrall) continue; // kyydissä olevaa ei näe; hallinta ei saa paljastua siitä, että oma kuningas huomaa vakoojansa
     const noticed = rivalsOf(w, u.team).some(({ king }) => !king.dead && dist(king, u) <= SPY_NOTICED)
       || w.buildings.some((b) => b.team !== u.team && b.done && (TOWERS[b.kind] !== undefined || b.kind === 'scoutTower') && rectDist(u, b) <= SPY_NOTICED);
     if (!noticed) continue;

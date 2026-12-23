@@ -79,6 +79,19 @@ describe('miinat kartan väärentämisessä', () => {
     expect(base.seaMines.size).toBe(1);
     expect(toEdits(base, actions)).toEqual([{ type: 'removeMine', id: 7 }, { type: 'addMine', x: 30, y: 30 }]);
   });
+  it('miinan päälle maalattu maa tai lisätty rakennus poistaa luonnoksen miinan, ja kumoaminen tuo sen takaisin', () => {
+    const base = chart(), mine: Action = { type: 'addMine', id: -1, x: 30.5, y: 30.5 }, paint = (value: number): Action => ({ type: 'paint', value, tiles: [idx(30, 30)] }), farm: Action = { type: 'addBuilding', id: -2, kind: 'farm', x: 30, y: 30 };
+    expect(toEdits(base, [mine, paint(T.GRASS)]).map((e) => e.type)).toEqual(['terrain']);
+    expect(toEdits(base, [mine, farm]).map((e) => e.type)).toEqual(['addBuilding']);
+    expect(applyDraft(base, [mine, farm], 1).seaMines.has(-1)).toBe(false);
+    expect(toEdits(base, [mine])).toEqual([{ type: 'addMine', x: 30.5, y: 30.5 }]);
+    expect(applyDraft(base, [{ type: 'paint', value: T.GRASS, tiles: [idx(20, 20)] }], 1).seaMines.has(7)).toBe(true); // aito merkintä pysyy
+  });
+  it('miina ei käy rakennuksen kohdalle vedessä, ja pyyhitty uusi rakennus jättää veden ennalleen', () => {
+    const base = chart(), farm: Action = { type: 'addBuilding', id: -2, kind: 'farm', x: 30, y: 30 };
+    expect(mineFail(applyDraft(base, [farm], 1), p(30.5, 30.5))).not.toBeNull();
+    expect(applyDraft(base, [farm, { type: 'removeBuilding', id: -2 }], 1).terrain[idx(30, 30)]).toBe(T.WATER);
+  });
   it('miina käy vain veteen, ja pyyhekumi osuu miinaan', () => {
     const base = chart();
     expect([mineFail(base, p(5.5, 5.5)) !== null, mineFail(base, p(8.5, 5.5))]).toEqual([true, null]);

@@ -235,7 +235,8 @@ function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; conf
       trip = t; steps = left; confirmed = false;
     }
     if (!moves(p.order)) continue;
-    const mine = p.order.steps.filter((s) => canDo(g.kind, s));
+    let mine = p.order.steps.filter((s) => canDo(g.kind, s));
+    for (const q of g.unqueued ?? []) if (q.seq > p.order.seq) mine = withoutBuild(mine, q);
     if (p.order.first) {
       if (mine.length === 0) continue;
       steps = [...mine, ...(trip === g.trip ? resumedTrip(g) : []), ...steps];
