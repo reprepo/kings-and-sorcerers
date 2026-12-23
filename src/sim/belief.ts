@@ -15,7 +15,7 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
@@ -470,7 +470,7 @@ function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: bool
 
 // ---- Autolautta (ferry.ts) ----
 
-const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle']);
+const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle']);
 
 /** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
  *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas. */
@@ -528,6 +528,8 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
+  // Kuorman palautus lähimpään varastoon: se, jonka omalla saarella on varasto tai sukkula, ei tarvitse lauttaa. Klikattuun varastoon lähtevät kaikki.
+  if (first.kind === 'deliver' && !first.buildingId) group = group.filter((g) => !g.carrying || !dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying));
   const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids);
