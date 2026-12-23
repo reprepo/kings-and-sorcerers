@@ -9,8 +9,8 @@ import { createNaval, runNaval, type Naval } from '../src/ai/naval';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
 import { createWar } from '../src/ai/war';
-import type { CommandSpec, GameView } from '../src/sim/types';
-import { MIN, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
+import { T, type CommandSpec, type GameView } from '../src/sim/types';
+import { MIN, N, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
 
 const FAR = { x: 90.5, y: 5.5 }; // vihollisen koti: rikas saari C on siitä 74 ja kotoa 80 ruudun päässä
 const mind = (s: Stage, level: Level): Mind => { const m = createMind(s.game, SKILLS[level], new Dice(`valtaus/${level}`)); m.foeHomes.splice(0, m.foeHomes.length, FAR); return m; };
@@ -113,5 +113,39 @@ describe('laivat', () => {
     };
     expect(trips('hard')).toBe(1);
     expect(trips('normal')).toBe(0);
+  });
+});
+
+describe('kehitykset ja laajentuminen', () => {
+  /** Ostaako vaikea nuolien kehityksen. Seppää ei ole. Varoista noin 300 kultaa menee ensin minikomentajaan ja viestinviejiin. */
+  const arrows = (map: 'archipelago' | 'classic', minutes: number, funds: number, more: (v: GameView) => void = () => {}): boolean => {
+    const s = stage((v) => {
+      harbour(v, minutes, { soldiers: 20, workers: 16, yard: map === 'archipelago', ship: map === 'archipelago' });
+      v.buildings[0].kind = 'castle';
+      v.buildings.push(building(54, 'lumberMill', 80, 86));
+      for (const u of v.own) if (u.kind === 'swordsman') u.kind = 'archer';
+      if (map === 'archipelago') for (const id of [301, 302, 303]) v.own.push(unit(v, id, 'transportShip', { x: 54.5, y: 78.5 - (id - 300) * 2, hp: 400, maxHp: 400, cargo: [] }));
+      v.resources = { ...v.resources, gold: funds, wood: funds }; more(v);
+    }, map), m = mind(s, 'hard');
+    if (map === 'archipelago') runNaval(m, navy(m), null);
+    m.reserve = { ...m.pledge };
+    runTraining(m, createTraining(m));
+    return s.trained.some((t) => t.kind === 'arrows');
+  };
+  it('Saaristossa kehitys ostetaan vain, kun varoja jää uuden saaren päärakennukseen ja laivaan', () => {
+    expect(arrows('archipelago', 8.3, 700)).toBe(false);
+    expect(arrows('archipelago', 8.3, 3000)).toBe(true);
+    // Ensimmäinen saari on vallattu, eikä toisen aika ole vielä: laivaston tavallinen vara riittää.
+    expect(arrows('archipelago', 8.3, 700, settled)).toBe(true);
+  });
+  it('puuttuva kuljetuslaiva menee kehityksen edelle', () => {
+    expect(arrows('archipelago', 8.3, 3000, (v) => { v.own = v.own.filter((u) => u.kind !== 'transportShip'); })).toBe(false);
+  });
+  it('Mantereella varoja jätetään päärakennukseen vasta, kun laajennus on ajankohtainen', () => {
+    const mine = (v: GameView): void => { for (const [x, y] of [[58, 78], [59, 78], [58, 79], [59, 79]]) v.chart.terrain[y * N + x] = T.MINE; };
+    expect(arrows('classic', 3.5, 450, mine)).toBe(true);
+    expect(arrows('classic', 8.3, 450, mine)).toBe(false);
+    expect(arrows('classic', 8.3, 3000, mine)).toBe(true);
+    expect(arrows('classic', 8.3, 450), 'vapaata kaivosta ei tiedetä').toBe(true);
   });
 });

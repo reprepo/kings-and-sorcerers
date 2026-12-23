@@ -1,14 +1,15 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, UPGRADES, missingResearch, trainInfo } from '../sim/data';
+import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, UPGRADES, missingResearch, trainInfo, type Cost } from '../sim/data';
 import type { BuildingKind, BuildingView, ProductKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
 import { cartWanted } from './carts';
+import { expansionNear } from './economy';
 import { SECOND, sum } from './geo';
 import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
-import { glutted, settledIsles, shipProduct, shipsWanted } from './naval';
+import { glutted, settleNear, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -34,16 +35,27 @@ export function createTraining(m: Mind): Training {
 /** Kuinka paljon joukkoja (ruokana) pitää olla ennen seuraavaa kehitystä, joka koskee vain niitä: ensimmäinen taso ja lisä tasoa kohti. */
 const SHOOTERS_FOR = { first: 8, step: 5 }, SIEGE_FOR = { first: 6, step: 6 };
 
+/** Varat, jotka jätetään seuraavalle laajennukselle, kun se on ajankohtainen ja vapaa paikka on tiedossa: päärakennus, ja uudelle
+ *  saarelle myös kuljetuslaiva. Muuten Saaristossa laivaston tavallinen vara. Matkalle jo sidotut varat (pledge) ovat varauksessa. */
+function expansionKeep(m: Mind): Cost {
+  const main = BUILDINGS.main.cost, ship = trainInfo('transportShip', m.v.faction).cost, base = m.isles ? FLEET_CUSHION : { gold: 0, wood: 0 };
+  const next = settleNear(m) ? { gold: main.gold + ship.gold, wood: main.wood + ship.wood } : expansionNear(m) ? main : base;
+  return { gold: Math.max(base.gold, next.gold - m.pledge.gold), wood: Math.max(base.wood, next.wood - m.pledge.wood) };
+}
+
 /** Vain osaa armeijasta koskevat kehitykset sen mukaan, mitä omassa armeijassa on: sahalta nuolet ja jouset jousimiehille ja
  *  kentaureille, sepältä katapulttien vahinko. Sepän yleiset kehitykset menevät edelle (ne on yritetty jo ennen tätä).
- *  Saaristossa kuljetuslaivat menevät edelle: maihinnousut ratkaisevat ottelun, ja sahan kehitykset veisivät niiden puun. */
+ *  Saaristossa kuljetuslaivat menevät edelle: maihinnousut ratkaisevat ottelun, ja sahan kehitykset veisivät niiden puun.
+ *  Laajentuminenkin menee edelle (expansionKeep): ilman sitä vaikea sai Saaristossa 18 minuutissa yhden päärakennuksen vähemmän. */
 function trainSpecial(m: Mind, can: (b: BuildingView, kind: ProductKind, gold: number, wood: number) => boolean): void {
   if (m.isles && shipsWanted(m) > 0) return;
-  const { v, game, skill } = m, { upgrades: have } = v, spare = m.isles ? FLEET_CUSHION : { gold: 0, wood: 0 };
+  const { v, game, skill } = m, { upgrades: have } = v;
   const food = (...kinds: UnitKind[]): number => sum(m.soldiers.filter((u) => kinds.includes(u.kind)), (u) => foodOf(u.kind));
   const buy = (b: BuildingView | undefined, kind: UpgradeKind): void => {
     const next = UPGRADES[kind][have[kind]];
-    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold + spare.gold, next.cost.wood + spare.wood) || game.train(b.id, kind) !== 'ok') return;
+    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold, next.cost.wood)) return;
+    const keep = expansionKeep(m);
+    if (!can(b, kind, next.cost.gold + keep.gold, next.cost.wood + keep.wood) || game.train(b.id, kind) !== 'ok') return;
     v.resources.gold -= next.cost.gold; v.resources.wood -= next.cost.wood;
   };
   const idle = (kind: BuildingKind): BuildingView | undefined => ready(m, kind).find((b) => b.queue.length === 0);
