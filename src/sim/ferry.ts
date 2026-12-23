@@ -226,23 +226,27 @@ const regionsOf = (map: Uint8Array): Regions => {
 };
 
 /**
- * Paikka, josta laivan merialue luetaan. Laiva voi olla tutkimattomassa ruudussa lähellä maata, ja saarten laskenta pitää sellaista
- * mahdollisena maana (REACH). Laiva on silti vesillä, joten kelpaa lähin meriruutu, johon pääsee tutkimattomia ruutuja pitkin.
+ * Paikat, joista laivan merialue luetaan, lähin ensin ja yksi jokaiselta mereltä. Laiva voi olla tutkimattomassa ruudussa lähellä maata,
+ * ja saarten laskenta pitää sellaista mahdollisena maana (REACH). Siksi yksi meri voi myös näkyä pelaajan kartalla monena irrallisena
+ * vetenä. Laiva on silti vesillä, joten kelpaavat kaikki meret, joille pääsee vettä ja tutkimattomia ruutuja pitkin.
  */
-function afloat(r: Regions, map: Uint8Array, c: Vec): Vec {
+function* watersOf(r: Regions, map: Uint8Array, c: Vec): Generator<Vec> {
   const N = r.size, x0 = Math.floor(c.x), y0 = Math.floor(c.y);
-  if (!inMap(x0, y0, N) || seaAt(r, c) !== 0 || map[idx(x0, y0, N)] !== T.UNKNOWN) return c;
-  const queue = [idx(x0, y0, N)], seen = new Set(queue);
-  for (let head = 0; head < queue.length; head++) {
+  if (!inMap(x0, y0, N)) return;
+  const first = seaAt(r, c), start = idx(x0, y0, N);
+  if (first !== 0) yield c; // tavallinen tapaus: loput haetaan vain, jos tältä mereltä ei pääse perille
+  else if (map[start] !== T.UNKNOWN) return;
+  const queue = new Int32Array(N * N), seen = new Uint8Array(N * N), found = new Set([0, first]);
+  queue[0] = start; seen[start] = 1;
+  for (let head = 0, tail = 1; head < tail; head++) {
     const i = queue[head], x = i % N, y = (i - x) / N;
-    if (r.sea[i] !== 0) return centre(i, N);
+    if (!found.has(r.sea[i])) { found.add(r.sea[i]); yield centre(i, N); }
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const j = idx(x + dx, y + dy, N);
-      if (!inMap(x + dx, y + dy, N) || seen.has(j) || (r.sea[j] === 0 && map[j] !== T.UNKNOWN)) continue;
-      seen.add(j); queue.push(j);
+      if (!inMap(x + dx, y + dy, N) || seen[j] || (r.sea[j] === 0 && map[j] !== T.UNKNOWN)) continue;
+      seen[j] = 1; queue[tail++] = j;
     }
   }
-  return c;
 }
 
 /** Uusi purkupaikka kuljetukselle, jonka kyydissä käskyn saajat jo ovat. null = kohteen rantaan ei pääse. */
@@ -250,8 +254,11 @@ export function ferryDrop(map: Uint8Array, target: Vec, c: Rider): Vec | null {
   const r = regionsOf(map), to = shoreAt(r, target);
   if (to === 0) return null;
   if (c.kind === 'airTransport') return landing(r, map, to, target);
-  const sea = seaAt(r, afloat(r, map, c));
-  return sea ? beach(r, map, to, sea, target, [])?.water ?? null : null;
+  for (const at of watersOf(r, map, c)) {
+    const spot = beach(r, map, to, seaAt(r, at), target, []);
+    if (spot) return spot.water;
+  }
+  return null;
 }
 
 /**
@@ -287,8 +294,13 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
         const board = meetInland(r, map, from, c, riders, drop) ?? vec(riders.slice().sort((a, b) => dist(a, here) - dist(b, here) || a.id - b.id)[0]);
         trip = { carrier: c, riders, pickup: board, board, drop, air: true };
       } else {
-        const at = afloat(r, map, c), sea = seaAt(r, at), shore = sea ? beach(r, map, from, sea, mid, berths) : null, down = shore ? beach(r, map, to, sea, target, drops, shore.water) : null;
-        const up = down ? meetAshore(r, map, from, { ...c, x: at.x, y: at.y }, riders, down.water, berths) ?? shore : shore;
+        let up: ReturnType<typeof beach> = null, down: ReturnType<typeof beach> = null;
+        for (const at of watersOf(r, map, c)) { // meren pitää koskettaa sekä nouto- että kohderantaa
+          const sea = seaAt(r, at), shore = beach(r, map, from, sea, mid, berths);
+          down = shore && beach(r, map, to, sea, target, drops, shore.water);
+          if (shore && down) { up = meetAshore(r, map, from, { ...c, x: at.x, y: at.y }, riders, down.water, berths) ?? shore; break; }
+          up ??= shore;
+        }
         if (up && !down && drops.length === 0) blind = true;
         if (!up || !down) continue;
         berths.push(up.water); drops.push(down.water);
