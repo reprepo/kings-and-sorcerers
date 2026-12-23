@@ -1116,3 +1116,14 @@ Suurin ero lähimmän ruudun mukaan, 60 karttaa kutakin kokoa ja pelaajamäärä
 
 Raja piti kaikissa 21 koon ja pelaajamäärän yhdistelmässä. Isolla ja valtavalla se piti myös 2 100 kartalla, joita ei käytetty kehityksessä (150 siementä yhdistelmää kohti). Jättimäisellä kartalla kodin lähellä ei yleensä ole yhtään vapaata saarta. Kun paikkoja kokeiltiin 250:n sijaan 800 saarta kohti, saaria ei tullut enempää, mutta kartan luonti hidastui moninkertaisesti.
 
+Kaksi tekoälyä, kartta 166, raja 70 min, sama koodi, vain kartta vaihtui. Yhden vastaan yhden kartoista muuttui 8 siementä 24:stä (saari0–23), ja niistä pelattiin neljä. Testien siemen saari7 ei muuttunut.
+
+| Taso, siemen | Ennen | Jälkeen |
+|---|---|---|
+| Vaikea saari5 | 41,0 | 37,4 |
+| Vaikea saari10 | 39,1 | 17,9 |
+| Vaikea saari16 | 27,9 | 28,1 (voittaja vaihtui) |
+| Tavallinen saari12 | 37,2 | 44,2 (voittaja vaihtui) |
+| **Keskiarvo** | **36,3** | **31,9** |
+
+Kaikki ottelut ratkesivat. Neljä ottelua ei riitä osoittamaan, että ottelut lyhenivät, mutta merkkejä pitenemisestä tai jumeista ei ole.
