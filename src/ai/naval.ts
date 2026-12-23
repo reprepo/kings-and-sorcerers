@@ -1165,6 +1165,8 @@ function bringBack(m: Mind, nav: Naval, busy: ReadonlySet<number>, home: Vec): v
 
 /** Vaurioituneet laivat korjataan telakalla: ne ovat koneita eivätkä parane itsestään. */
 function repairShips(m: Mind, nav: Naval): void {
+  // Korjaus auttoi: merkintä pois, jotta myöhemmin uudestaan vaurioitunut laiva voidaan taas ajaa rantaan.
+  for (const u of nav.mended.size > 0 ? m.v.own : []) { const last = nav.mended.get(u.id); if (last && u.hp > last.hp) nav.mended.delete(u.id); }
   if (m.tick - nav.repairAt < 8 * SECOND || m.tick - m.alarm < 10 * SECOND || m.v.resources.gold < 80 || m.workers.some((u) => u.job === 'repair')) return;
   nav.repairAt = m.tick;
   const busy = busyIds(nav), yard = ready(m, 'shipyard')[0];
@@ -1176,8 +1178,8 @@ function repairShips(m: Mind, nav: Naval): void {
   const adrift = hurt.find((u) => fails(u) && !nav.mended.get(u.id)!.moved);
   if (adrift) {
     const at = landings(m, homeIsle(m), 1, m.home, (p) => gap(p, adrift))[0], last = nav.mended.get(adrift.id)!;
-    last.moved = true;
-    if (at && gap(at, adrift) > 0.5) { last.hp = -1; m.game.command({ unitIds: [adrift.id], kind: 'move', points: [at], returnHome: false }); }
+    last.moved = true; // rannassa korjausta yritetään heti uudestaan (tick)
+    if (at && gap(at, adrift) > 0.5) { last.tick = -1e9; m.game.command({ unitIds: [adrift.id], kind: 'move', points: [at], returnHome: false }); }
     return;
   }
   const broken = least(hurt.filter((u) => !fails(u)), (u) => u.hp / u.maxHp);
