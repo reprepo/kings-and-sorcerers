@@ -352,7 +352,7 @@ export interface Unit {
   blind: Blind[];          // hallinnan jälkeen piirros ei näytä näillä alueilla hallinneen puolen rakennuksia eikä joukkoja (scouts.ts)
 
   // Manaaja ja luurangot (corpses.ts)
-  raised: { from: UnitKind; by: number; until: number; hp: number; damage: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto ja vahinkokerroin
+  raised: { from: UnitKind; by: number; until: number; hp: number; damage: number; arrow: number } | null; // luuranko: kenestä ja kenen nostama, milloin hajoaa, oma kesto, vahinkokerroin ja sen lisä nuolten tasoa kohti
   learned: Memory[];       // manaajan kuolleilta lukemat tiedot ja nähdyt kuninkaan kaatumiset, joita pelaaja ei ole vielä saanut
 
   // Merellä
@@ -562,10 +562,11 @@ export function resultFor(w: World, team: Team): GameView['result'] {
 /** Scriptin yksikkö suunnistaa suoraan totuudella, muilla on oma käsityksensä. */
 export const knowsGround = (w: World, u: Unit): boolean => u.nav === w.ground[u.team];
 export const maxHpOf = (w: World, u: { owner: PlayerId; kind: UnitKind; raised?: Unit['raised'] }): number => u.raised?.hp ?? w.players[u.owner].power[u.kind].hp;
-/** Joukon vahinkokerroin: luurangolla omansa, muilla lajin ja kehitystason mukaan. */
-export const damageOf = (w: World, u: Unit): number => u.raised?.damage ?? w.players[u.owner].power[u.kind].damage;
+/** Joukon vahinkokerroin: luurangolla omansa ja omistajan nuolet, muilla lajin ja kehitystason mukaan. */
+export const damageOf = (w: World, u: Unit): number =>
+  u.raised ? u.raised.damage + u.raised.arrow * w.players[u.owner].upgrades.arrows : w.players[u.owner].power[u.kind].damage;
 
-/** Joukon varsinainen ase kehityksineen: jousimiehen ja kentaurin kantama kasvaa jousien mukana. */
+/** Joukon varsinainen ase kehityksineen: jousimiehen, kentaurin ja luurankojousimiehen kantama kasvaa jousien mukana. */
 export const weaponOf = (w: World, u: Unit): Weapon | null => w.players[u.owner].power[u.kind].weapon;
 /** Aseen kantama ruutuina, 0 = aseeton. */
 export const rangeOf = (w: World, u: Unit): number => weaponOf(w, u)?.range ?? 0;
