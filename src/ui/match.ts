@@ -166,6 +166,8 @@ const STEP_BUDGET_MS = 40; // devmoden suurilla nopeuksilla askeliin käytettäv
 const PREY_MS = 8000; // näin kauan ilmoituksesta klikattua saalista odotetaan velhon luo
 const OPEN_MS = 4000; // näin kauan odotetaan, että palvelin lähettää hallitun kartan tai käskyn
 
+const SAME_CLICK = 8; // ruutua: näin lähellä toisiaan alkavat saman klikkauksen käskyt vievät samaan paikkaan (muodostelman ja rakennuksen koko)
+
 export class Match {
   readonly game: Game;
   readonly el = h('div', { class: 'ottelu' });
@@ -2115,7 +2117,9 @@ export class Match {
     // Kaukaisille käsky lähtee kyyhkyllä aina, kun se on mahdollista: lopullisen valinnan tekee simulaatio (belief.ts).
     const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
-    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true }) }));
+    const going = given.filter((s) => s.kind !== 'none' && s.kind !== 'stop' && !s.append), near = (a: Vec | undefined, b: Vec | undefined): boolean => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) <= SAME_CLICK;
+    const party = (s: CommandSpec): number[] => [...new Set(going.filter((o) => o !== s && near(o.points[0], s.points[0])).flatMap((o) => o.unitIds))];
+    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true, ...(going.includes(s) && party(s).length > 0 ? { party: party(s) } : {}) }) }));
     if (specs.length) this.soundCommand(specs);
     this.lineOrders.sent(specs, this.view.tick);
     for (const spec of specs) {
