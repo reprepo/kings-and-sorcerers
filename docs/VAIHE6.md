@@ -1000,6 +1000,17 @@ Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vas
 
 Ero on sattuman rajoissa: kehitykset eivät mitattavasti vahvista eivätkä heikennä tekoälyä. Ne jätettiin mukaan, koska tekoälyn haluttiin käyttävän samoja kehityksiä kuin ihminen.
 
+### Laivat ja laajentuminen edellä
+
+Yllä oleva mittaus koskee vain mannerta ja tehtiin ennen näitä sääntöjä. Saaristossa kehitykset veivät varoja laivoilta ja uusilta päärakennuksilta, joten ostolle on kaksi ehtoa:
+
+- **Laivat:** Saaristossa kehitystä ei osteta, kun kuljetuslaivoja puuttuu tavoitteesta (`shipsWanted`), ja kassaan jää aina laivaston vara (`FLEET_CUSHION`). Vaikea Brute – Noble, siemenet 0–15, pohja 029537b: ratkenneita ilman ehtoa 12/15, ehdon kanssa 14/16 ja mainissa 15/16.
+- **Laajentuminen** (`expansionKeep`): kun seuraavan laajennuksen aika on enintään minuutin päässä ja vapaa paikka on tiedossa, ostosta pitää jäädä yli päärakennuksen hinta ja uudelle saarelle myös kuljetuslaivan (`settleNear`, `expansionNear`). Testit: `tests/ai-settle.test.ts`.
+
+Päärakennuksia 18. minuutilla, vaikea Brute tavallista Brutea vastaan Saaristossa, siemenet saari0–7, pohja main 73c4331: uusi 5, 6, 5, 3, 5, 8, 7, 5 ja main 6, 6, 5, 4, 5, 8, 7, 3, keskiarvo kummallakin 5,5. Raja (enintään 0,5 alle mainin) päätettiin kesken mittauksen, kun viisi siementä oli nähty.
+
+**Kesken, ei mainissa.** Punaisia testejä pohjalla 73c4331: `ai-air` (mitta6, ei maihinlaskua), `ai-ffa-end` (h4-f1 ratkeaa 52,3 minuutissa, raja 50; h4-f35 ratkeaa, mutta kuningasta etsitään raunioilta vain 7 s) ja `ai-naval` (saari7, tavallinen–tavallinen, ei ratkea 60 minuutissa). Vertailut mainiin ovat kesken.
+
 ## Laajentuminen Saaristossa (23.12.2026)
 
 Käyttäjän pyyntö: botti laajentaa Saaristossa uusille saarille aiemmin, useammin ja järkevämpiin paikkoihin. Koodi on tiedostoissa `naval.ts` (`planSettle`, `settleTarget`, `shipGoal`, `crossing`, `stepAshore`), `training.ts` ja `economy.ts`, testit tiedostossa `tests/ai-settle.test.ts`. Mantereen (Classic) otteluihin muutokset eivät vaikuta.
