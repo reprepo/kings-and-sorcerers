@@ -11,6 +11,7 @@ import { hash } from './pen';
 import { Stamps } from './stamps';
 
 const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, GHOST = 0xff2a1a;
+const CROWD = 14;   // näin monen kehän jälkeen kaikki leimat ovat pieniä, jotta kartta näkyy
 const LATE = 0.45;  // perille menemättömän väärennöksen vahvuus
 const GONE = 0.42;  // kumitetun kuvan vahvuus
 
@@ -97,13 +98,14 @@ export class LieLayer {
       const mine = Math.max(1, 15 / tilePx);
       for (const m of l.mines ?? []) st.put('seamine.ink', m.x, m.y, mine, alpha);
       for (const m of l.goneMines ?? []) { st.put('seamine.ink', m.x, m.y, mine, alpha * GONE); top.put('goal.lie', m.x, m.y, mine, alpha * 0.95); }
-      for (const part of clusters(spotsOf(l, N, unit), Math.max(3, 2.2 * unit))) rings.push({ path: around(part, 0.6 * unit), color, alpha });
+      for (const part of clusters(spotsOf(l, N, unit), Math.max(4.5, 2.2 * unit))) rings.push({ path: around(part, 0.6 * unit), color, alpha });
       if (l.order) {
         const { from, to, was, kind } = l.order, big = Math.max(1, 26 / tilePx);
-        if (was) this.arrow(from, was, INK, 0.4 * alpha, tilePx);
-        if (to) this.arrow(from, to, RED, alpha, tilePx);
+        if (was) this.arrow(from, was, CREAM, INK, 0.62 * alpha, tilePx);
+        if (to) this.arrow(from, to, RED, CREAM, alpha, tilePx);
         top.put(kind === 'stop' ? 'badge.stop' : 'badge.scroll', from.x, from.y, (kind === 'stop' ? 2.4 : 1.7) * big, alpha);
-        if (to) top.put(kind === 'attack' ? 'goal.attack' : 'goal.move', to.x, to.y, 1.35 * Math.max(0.5, 15 / tilePx), alpha);
+        if (to) g.circle(to.x * U, to.y * U, 0.62 * big * U).fill({ color: CREAM, alpha: 0.85 * alpha });
+        if (to) top.put(kind === 'attack' ? 'goal.attack' : 'goal.move', to.x, to.y, 1.35 * Math.max(0.7, 18 / tilePx), alpha);
         rings.push({ path: around([{ ...(to ?? from), r: 0.7 * big }], 0.6 * unit), color, alpha });
       }
     }
@@ -115,18 +117,24 @@ export class LieLayer {
     this.land.end(); st.end(); top.end();
   }
 
-  /** Leima jokaisen kehän viereen sinne, missä se ei peitä toista leimaa. Ahtaassa leima pienenee, ja täydestä paikasta se jää pois. */
+  /** Leima jokaisen kehän viereen, ensisijaisesti sinne, missä se ei peitä muita väärennöksiä. Leimat eivät koskaan peitä toisiaan:
+   *  ahtaassa leima pienenee, ja täydestä paikasta se jää pois (kehä ja kuvat kertovat väärennöksestä silti). */
   private labels(rings: readonly { path: Vec[]; alpha: number }[], N: number, tilePx: number): void {
     const name = getLang() === 'fi' ? 'stamp.lie' : 'stamp.lie.en', used: Bounds[] = [];
-    for (const { path, alpha } of [...rings].sort((a, b) => b.alpha - a.alpha)) {
+    const hits = (list: readonly Bounds[], b: Bounds): boolean => list.some((o) => o.x0 < b.x1 && b.x0 < o.x1 && o.y0 < b.y1 && b.y0 < o.y1);
+    const boxes = [...rings].sort((a, b) => b.alpha - a.alpha).map(({ path, alpha }) => {
       const xs = path.map((p) => p.x), ys = path.map((p) => p.y);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      place: for (const size of [1, 0.6]) {
+      return { alpha, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    const tries = rings.length > CROWD ? [[0.55, true], [0.55, false]] as const : [[1, true], [0.6, true], [0.6, false]] as const;
+    for (const r of boxes) {
+      const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, others = boxes.filter((o) => o !== r);
+      place: for (const [size, clear] of tries) {
         const k = Math.max(0.75, 118 / tilePx / 5) * size, w = 2.5 * k, h = 0.875 * k;
-        for (const [x, y] of [[cx, y0 - h * 1.3], [cx, y1 + h * 1.3], [x1 + w, cy], [x0 - w, cy]] as const) {
-          const at = { x: Math.max(w, Math.min(N - w, x)), y }, box = { x0: at.x - w, x1: at.x + w, y0: y - h, y1: y + h };
-          if (box.y0 < 0 || box.y1 > N || used.some((o) => o.x0 < box.x1 && box.x0 < o.x1 && o.y0 < box.y1 && box.y0 < o.y1)) continue;
-          this.tops.put(name, at.x, at.y, k, alpha);
+        for (const [x, y] of [[cx, r.y0 - h * 1.3], [cx, r.y1 + h * 1.3], [r.x1 + w, cy], [r.x0 - w, cy]] as const) {
+          const at = Math.max(w, Math.min(N - w, x)), box = { x0: at - w, x1: at + w, y0: y - h, y1: y + h };
+          if (box.y0 < 0 || box.y1 > N || hits(used, box) || (clear && hits(others, box))) continue;
+          this.tops.put(name, at, y, k, r.alpha);
           used.push(box);
           break place;
         }
@@ -137,7 +145,7 @@ export class LieLayer {
   private drawGround(l: RevealLie, terrain: Uint8Array, N: number, tilePx: number, alpha: number): void {
     const tiles = tileList(l).sort((a, b) => a[0] - b[0]);
     if (!tiles.length) return;
-    const ghost = this.ground === 'ghost', f = this.fill, st = this.land, tint = ghost ? 0xff6a58 : 0xffffff, a = alpha * (ghost ? 0.72 : 1);
+    const ghost = this.ground === 'ghost', f = this.fill, st = this.land, tint = ghost ? 0xff5a48 : 0xffffff, a = alpha * (ghost ? 0.74 : 1);
     // Vierekkäiset ruudut yhtenä suorakaiteena
     for (let i = 0; i < tiles.length;) {
       const [t, now] = tiles[i]!;
@@ -147,7 +155,7 @@ export class LieLayer {
       f.rect(x, y, n * U, U).fill(ghost ? { color: GHOST, alpha: alpha * (now === T.WATER ? 0.34 : 0.22) } : { color: now === T.WATER ? 0xb9c9bd : 0xead8ad, alpha: alpha * 0.92 });
       i += n;
     }
-    const look = ghost ? 'colour' : 'ink', big = Math.max(1, 9 / tilePx); // kaukaa vain osa kuvista, mutta isompina
+    const big = Math.max(1, 9 / tilePx); // kaukaa vain osa kuvista, mutta isompina
     const every = Math.ceil(big);
     for (const [t, now] of tiles) {
       const x = t % N, y = Math.floor(t / N), cx = x + 0.5, cy = y + 0.5;
@@ -156,21 +164,21 @@ export class LieLayer {
         continue;
       }
       if (x % every || y % every) continue;
-      if (now === T.FOREST) { const { variant, scale } = treeAt(x, y); st.put(`tree.${variant}.${look}`, cx, cy + TREE_FOOT, scale * big, a, 0, tint); }
-      else if (now === T.MOUNTAIN) st.put(`mountain.${Math.floor(hash(x, y, 2) * 2)}.${look}`, cx, cy + 0.35, 0.72 * big, a, 0, tint);
+      if (now === T.FOREST) { const { variant, scale } = treeAt(x, y); st.put(`tree.${variant}.ink`, cx, cy + TREE_FOOT, scale * big, a, 0, tint); }
+      else if (now === T.MOUNTAIN) st.put(`mountain.${Math.floor(hash(x, y, 2) * 2)}.ink`, cx, cy + 0.35, 0.72 * big, a, 0, tint);
       else if (now === T.WATER && (x + y * 2) % 3 === 0) st.put('wave.1.ink', cx, cy, big, alpha * 0.9, 0, ghost ? 0xff3020 : 0xffffff);
       else if (now === T.GRASS && (x + y) % 2 === 0) st.put('tuft.0.ink', cx, cy + 0.15, 1.2 * big, alpha * 0.8, 0, ghost ? 0xff3020 : 0xffffff);
     }
     const deck = this.art.get('bridge.ink');
-    for (const b of spans(terrain, tiles.filter(([, now]) => now === T.BRIDGE).map(([t]) => t), N)) st.put(`bridge.${look}`, b.c.x, b.c.y, b.length / deck.w, a, b.angle, tint);
+    for (const b of spans(terrain, tiles.filter(([, now]) => now === T.BRIDGE).map(([t]) => t), N)) st.put('bridge.ink', b.c.x, b.c.y, b.length / deck.w, a, b.angle, tint);
   }
 
-  private arrow(from: Vec, to: Vec, color: number, alpha: number, tilePx: number): void {
+  private arrow(from: Vec, to: Vec, color: number, edge: number, alpha: number, tilePx: number): void {
     const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy), size = Math.max(0.3, 6 / tilePx), end = len - Math.max(0.8, 16 / tilePx);
     if (end < size * 4) return;
     const ux = dx / len, uy = dy / len, at = (s: number, side: number): [number, number] => [(from.x + ux * s - uy * side) * U, (from.y + uy * s + ux * side) * U];
     const neck = end - size * 3.2, start = Math.min(neck, Math.max(1, 22 / tilePx));
     const pts = [at(start, size * 0.3), at(neck, size * 0.5), at(neck, size * 1.6), at(end, 0), at(neck, -size * 1.6), at(neck, -size * 0.5), at(start, -size * 0.3)].flat();
-    this.lines.poly(pts).fill({ color, alpha }).stroke({ width: Math.max(2, (1.5 * U) / tilePx), color: CREAM, alpha: alpha * 0.85, join: 'round' });
+    this.lines.poly(pts).fill({ color, alpha }).stroke({ width: Math.max(2, (1.5 * U) / tilePx), color: edge, alpha: alpha * 0.85, join: 'round' });
   }
 }
