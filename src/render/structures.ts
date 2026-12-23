@@ -14,7 +14,12 @@ export const TIMBER = '#b98a54', PLANK = '#d0a468', STONE = '#cfc4ab', WALL = '#
 const EARTH = '#b7935f', TEAM = '#3465a8';
 
 /** Kenen rakennus ja millä tyylillä. */
-export interface Style { look: Look; enemy: boolean; faction: Faction }
+export interface Style {
+  look: Look; enemy: boolean; faction: Faction;
+  pose?: number;            // liikkuvien osien asento 0..1 (building-life.ts piirtää asennoista paikat rakennuksen päälle)
+}
+/** Liikkuvan osan oma kynä: osan asento ei saa muuttaa muun rakennuksen viivojen huojuntaa, tai paikka erottuisi ympäristöstään. */
+export const partPen = (c: Ctx, seed: number): Pen => new Pen(c, seed, INK, 0.7);
 /** Joukkueen väri, katon väri ja katon varjostusviivat. Kartalla vihollinen on punertavaa mustetta. */
 export function teamTone({ look, enemy }: Style): { team: string; roof: string; lines: string } {
   const t = look === 'ink' ? (enemy ? { team: '#b0473a', roof: '#dfae93', lines: INK } : { team: '#5a7396', roof: '#c5c5b4', lines: INK })
@@ -486,13 +491,15 @@ export function drawFarm(c: Ctx, st: Style, stage: Stage): void {
   earth(p, look, 128, 168, 108, 76);
   // Viljapelto edessä oikealla
   const field = (full: boolean): void => {
+    const sway = (x: number, j: number): number => (st.pose === undefined ? 0 : 3.4 * Math.sin((st.pose - x / 70) * Math.PI * 2 + j * 0.5));
     p.within([[108, 190], [226, 174], [246, 222], [116, 244]], ink ? PAPER : full ? '#c79a3e' : '#9c7444', 3, () => {
       for (let j = 0; j < 4; j++) {
         const y = 197 + j * 12;
         if (!full) { p.line([[108, y + 6], [238, y - 8]], 4, ink ? INK : '#7a5632'); continue; }
         for (let i = 0; i < 19; i++) {
           const x = 110 + i * 7.6 + (j % 2) * 4, yy = y - i * 0.9 + p.r() * 3;
-          p.line([[x, yy + 9], [x + 1, yy - 3]], 2.4, ink ? INK : '#a8742a'); if (!ink || i % 2) p.oval(x + 1.5, yy - 4, 2.7, 5, tone(look, i % 3 ? '#f3cd57' : '#ffe08a'), 1.1, ink ? INK : '#8a5c1e');
+          const dx = sway(x, j), q = partPen(c, 2000 + j * 40 + i);
+          q.line([[x, yy + 9], [x + 1 + dx, yy - 3]], 2.4, ink ? INK : '#a8742a'); if (!ink || i % 2) q.oval(x + 1.5 + dx * 1.3, yy - 4, 2.7, 5, tone(look, i % 3 ? '#f3cd57' : '#ffe08a'), 1.1, ink ? INK : '#8a5c1e');
         }
       }
     }, 0.05);
