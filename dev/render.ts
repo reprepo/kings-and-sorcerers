@@ -395,7 +395,7 @@ async function main(): Promise<void> {
   renderer.centerOn({ x: num('x', 76), y: num('y', 76) });
   if (scene === 'reveal') { // &ground=ink|ghost, &lie=n (vain yksi) tai &all (koko kartta), &cover=pikseleitä
     if (q.get('ground') === 'ink') renderer.setLieGround('ink');
-    if (q.has('lie') || q.has('all')) renderer.showLie(q.has('lie') ? num('lie', 0) : null, num('cover', 0));
+    if (q.has('lie') || q.has('all')) renderer.showLie(q.has('lie') ? num('lie', 0) : null, { left: num('cover', 0), top: 0, right: 0 });
   }
 
   const overlay: Overlay = { selected, dragBox: null, queued: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [], selectedBuildings: [], placing: null };

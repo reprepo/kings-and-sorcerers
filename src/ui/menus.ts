@@ -1064,17 +1064,17 @@ export class PauseMenu {
   open(on: boolean): void { this.el.hidden = !on; if (on) { this.pages?.show(0); this.first.focus(); } }
 }
 
-/** Lopun väärennöslistan rivi. color = tekijän väri, onMap = väärennös näkyy kartalla, joten rivin voi valita. */
-export interface LieRow { text: string; color: string | null; onMap: boolean }
+/** Lopun väärennöslistan rivi. color = tekijän väri, late = ei mennyt perille, onMap = väärennös näkyy kartalla, joten rivin voi valita. */
+export interface LieRow { text: string; color: string | null; late: boolean; onMap: boolean }
 
-/** pick = listasta valittu väärennös (null = kaikki), kutsutaan myös, kun lista avautuu. cover = kortin peittämä leveys pikseleinä.
+/** pick = listasta valittu väärennös (null = kaikki), kutsutaan myös, kun lista avautuu.
  *  first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
 export class EndScreen {
   readonly el: HTMLElement;
   private truth: HTMLButtonElement;
   private primary: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => LieRow[]) | null; pick?: (i: number | null, cover: number) => void; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null; note?: string | undefined }) {
+  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => LieRow[]) | null; pick?: (i: number | null) => void; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null; note?: string | undefined }) {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
@@ -1082,10 +1082,11 @@ export class EndScreen {
       const pick = (i: number | null): void => {
         picked = i;
         rows.forEach((r, k) => { if (lies[k]!.onMap) setAttr(r, 'aria-pressed', String(k === i)); });
-        o.pick?.(i, Math.max(0, this.el.getBoundingClientRect().right));
+        list?.expand(i);
+        o.pick?.(i);
       };
       const rows = lies.map((l, i) => {
-        const parts = [h('i', { class: 'tekija', 'aria-hidden': 'true', style: `background:${l.color ?? 'transparent'}` }), h('span', {}, l.text)];
+        const parts = [h('i', { class: 'tekija', 'aria-hidden': 'true', style: `background:${l.color ?? 'transparent'}` }), h('span', { class: 'teksti', title: l.text }, l.text), ...(l.late ? [h('small', {}, tr('not delivered', 'ei perillä'))] : [])];
         if (!l.onMap) return h('div', { class: 'valherivi' }, ...parts);
         const row = h('button', { type: 'button', class: 'valherivi', 'aria-pressed': 'false' }, ...parts);
         row.addEventListener('click', () => pick(picked === i ? null : i));
@@ -1100,7 +1101,7 @@ export class EndScreen {
           ? list!.el
           : h('p', {}, tr('No one forged anything.', 'Kukaan ei väärentänyt mitään.')),
         h('p', { class: 'selitys' }, lies.some((l) => l.onMap)
-          ? tr('Click a row to see only that forgery. Click it again to see them all.', 'Rivin klikkaus näyttää vain sen väärennöksen, uusi klikkaus taas kaikki.')
+          ? tr('Click a row to see only that one, again to see all.', 'Klikkaa riviä: vain se näkyy. Uudestaan: kaikki.')
           : tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
       );
       this.lies.hidden = false;
@@ -1109,8 +1110,10 @@ export class EndScreen {
       if (list) {
         const fill = (): void => list.fill(this.el.firstElementChild as HTMLElement, innerHeight - 24); // kortin ylä- ja alapuolelle jää 12 pikseliä
         fill();
-        const watch = new ResizeObserver(() => { if (list.el.isConnected) fill(); else watch.disconnect(); });
+        // Ikkunan koko tai uusintaottelun teksti nappien vieressä voi muuttua. Valinta ja kartan rajaus pysyvät.
+        const watch = new ResizeObserver(() => { if (list.el.isConnected) { fill(); pick(picked); } else watch.disconnect(); });
         watch.observe(document.documentElement);
+        watch.observe(this.truth.parentElement!);
       }
       pick(null);
     }, { cls: o.first ? '' : 'paanappi' });
