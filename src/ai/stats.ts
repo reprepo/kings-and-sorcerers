@@ -70,6 +70,8 @@ export function seaValueOf(kind: UnitKind, faction: Faction): number {
   const f = FACTIONS[faction], own = kind === 'fireShip' || !hasFactionStats(kind);
   return (SEA_VALUE[kind] ?? 0) * (own ? 1 : Math.sqrt(f.hp * f.damage));
 }
+/** Lyö laivaa rannasta tai rantavedestä itsestään (sim/combat.ts). Työläinen ja vakooja vain käskystä. */
+export const wadesToShips = (kind: UnitKind): boolean => isArmed(kind) && !hitsAir(kind) && !hitsSea(kind) && !flies(kind) && !isShip(kind) && kind !== 'worker' && kind !== 'spy';
 /** Osuu laivoihin ja soutuveneisiin (SAARISTO_JA_ILMASOTA.md, luku 6): ampujat (hitsAir), katapultti, pommittaja, lentävä vaunu
  *  ja aseistetut laivat. Lähitaistelijat lyövät vain rannassa olevaa laivaa, joten ne eivät ole vaaraksi matkalla. */
 export const hitsSea = (kind: UnitKind): boolean =>

@@ -602,7 +602,7 @@ export function followOrder(w: World, u: Unit): void {
     return;
   }
   u.active = null;
-  u.post = u.wading && !isWet(w, goal) ? slotsAround(u.nav, u, 1)[0] ?? vec(u) : vec(u); // laivan lyönyt nousee maalle, veteen käsketty jää sinne
+  u.post = u.wading && (a.kind === 'attack' || !isWet(w, goal)) ? slotsAround(u.nav, u, 1)[0] ?? vec(u) : vec(u); // laivan lyönyt nousee maalle, veteen käsketty jää sinne
   halt(u);
   if (!a.home && !u.build && !(u.gather && u.area)) u.stepDone = true; // rakentaminen ja aluekeruu jatkuvat perillä
 }
