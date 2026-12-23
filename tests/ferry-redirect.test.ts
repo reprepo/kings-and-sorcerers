@@ -134,6 +134,19 @@ describe('lautan uusi kohde matkan aikana', () => {
     expect(fetched).toBe(how === 'ei tiedä');
     if (how !== 'ei tiedä') expect(us.map(isleOf)).toEqual(['C', 'C', 'C']);
   });
+  for (const unknown of [false, true]) for (const n of [1, 2]) it(`omistaja tietää ${n}/3 joukosta olevan maissa ja klikkaa laivan ${unknown ? 'tuntemattomaan' : 'tunnettuun'} B:hen: laiva hakee vain muut`, () => {
+    const { a, s, us } = gone(unknown), k = a.me.king, known = us.slice(0, n), rest = us.slice(n);
+    known.forEach((u, i) => { u.x = 88.5 - i; u.y = 88.5; u.post = { x: u.x, y: u.y }; });
+    k.x = 87.5; k.y = 87.5; k.post = { x: k.x, y: k.y }; a.run(5);
+    for (let i = 0; i < 4; i++) a.put(0, 'messenger', 86.5, 86.5 + i);
+    expect(us.map((u) => a.b.ghosts.get(u.id)!.live)).toEqual(us.map((_, i) => i < n));
+    click(a, [s], ON.B);
+    expect(a.b.pending.some((p) => p.unitIds.includes(s.id))).toBe(true);
+    let taken = false;
+    a.run(240 * TPS, () => { taken ||= known.some((u) => u.aboard !== 0); });
+    expect(taken).toBe(false);
+    expect(rest.every((u) => (unknown ? u.aboard === s.id : isleOf(u) === 'B'))).toBe(true); // tuntemattomaan rantaan ei pureta
+  });
   it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
     const { a, us } = gone(false), k = a.me.king;
     k.x = 78.5; k.y = 70.5; k.post = { x: k.x, y: k.y }; a.run(5);
