@@ -1033,6 +1033,15 @@ Peiliotteluiden keskiarvot pelaajaa kohti:
 - **saari11** (tavallinen, raja 60 min) ei ratkennut vanhalla eikä uudella versiolla. Uudessa oli mukana myös koulutustaukojen poisto (alla).
 - **Helppo taso:** neljä kaksintaistelua uusi vastaan vanha (saari42–45, paikka ja kansa puoliksi): uusi voitti 2 (saari43 36,7 ja saari45 36,9 min), hävisi 1 (saari44 21,8 min) ja saari42 ei ratkennut. Uusi keräsi kultaa 645/min ja vanha 508/min. Helppo ei siis rikkoutunut eikä muuttunut selvästi vaikeammaksi, mutta neljä ottelua ei erota pientä muutosta. Peiliotteluita ei pelattu helpolla.
 
+### Korjaukset laajentumisen jälkeen (23.12.2026)
+
+Bugijahdin löydöt, korjattu tiedostossa `naval.ts`:
+
+- **Hylätty saari vapautuu.** Saari, jolla vihollisella oli päärakennus, jäi hylätyksi loppuotteluksi, vaikka päärakennus tuhottiin. Nyt se ohitetaan vain niin kauan kuin päärakennuksen tiedetään olevan pystyssä (`foeMainBy`).
+- **Muisti seuraa saaren paikkaa.** Saaret numeroidaan alusta aina, kun kartta muuttuu. Kun tiedustelu löysi uuden saaren, vanhat numerot siirtyivät: sama retki lähti heti uudestaan, ja epäonnistuminen kirjattiin väärälle saarelle. `renumber` siirtää muistin ja matkojen kohteet uusille numeroille.
+
+Mittaus: kaksintaistelut, molemmat korjaukset yhdessä vastaan main 6c9add4, saari42–44, raja 45 min: 2 voittoa, 3 tappiota ja 1 ratkeamaton (vaikea 1–2–0: 42,2, 27,1 ja 34,5 min, tavallinen 1–1–1: 17,9, – ja 25,9 min). Ehto sovittiin ennen otteluita: enintään 2 tappiota enemmän kuin voittoja. Kuusi ottelua riittää sulkemaan pois vain suuren haitan. Korjaukset tehtiin virheiden vuoksi, eivät voittojen.
+
 ### Kokeiltu mutta jätetty pois: toinen retki vasta kahden päärakennuksen hinnalla
 
 Vaikean toinen valtausretki lähtee, kun kultaa on yhteen päärakennukseen, vaikka ensimmäinen retki on vielä merellä eikä sen päärakennusta ole maksettu (bugijahdin löytö). Kokeilussa vaadittiin 800 kultaa 400:n sijaan. Vaikea, kaksintaistelut kokeilu vastaan main 6c9add4, saari42–49, raja 45 min: 1 voitto (saari42), 2 tappiota (saari45 ja saari48) ja 5 ratkeamatonta. Otteluita on liian vähän todistamaan haittaa, mutta hyötyä ei näkynyt. Mukana oli myös hylätyn saaren vapautuminen (yllä).
