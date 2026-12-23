@@ -94,8 +94,8 @@ export type SfxName =
   | 'iceThaw'
   | 'dawn'
   | 'dusk'
-  | 'underAttack'    // omaa joukkoa lyödään
-  | 'baseAttacked'   // omaa rakennusta lyödään
+  | 'underAttack'    // omaa joukkoa lyödään muualla kuin omien rakennusten lähellä
+  | 'baseAttacked'   // omaa rakennusta tai joukkoa sen lähellä lyödään
   | 'kingAttacked'   // kuningasta lyödään
   | 'enemySpotted'   // vihollisia näkyvissä lähellä
   | 'buildingLost';  // oma rakennus tuhoutui

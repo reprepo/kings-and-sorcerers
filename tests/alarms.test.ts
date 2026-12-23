@@ -67,10 +67,31 @@ describe('ottelussa', () => {
     two.tick();
     barn.hp -= 5;
     expect(two.tick()).toEqual(['baseAttacked']);
-    const three = listen(), man = three.a.put(0, 'swordsman', 18.5, 18.5);
+    const three = listen(), king3 = three.a.me.king;
+    king3.x = king3.post.x = 58; king3.y = king3.post.y = 60; // kaukana omista rakennuksista, kuninkaan yhteydessä
+    const man = three.a.put(0, 'swordsman', 60.5, 60.5);
     three.tick();
     man.hp -= 5;
     expect(three.tick()).toEqual(['underAttack']);
+  });
+
+  it('tukikohdan hätäkello soi jo, kun oman rakennuksen lähellä lyödään työläistä', () => {
+    const near = listen(), farmhand = near.a.put(0, 'worker', 26.5, 17.5);
+    near.a.raise('farm', 24, 15);
+    near.tick();
+    farmhand.hp -= 5;
+    expect(near.tick()).toEqual(['baseAttacked']);
+    // Sama taistelu ei hälytä heti uudestaan, vaikka rakennuskin saa osuman.
+    farmhand.hp -= 5;
+    expect(near.tick()).toEqual([]);
+    // Muuri kaukana kotoa ei ole tukikohta, eikä keskeneräinen rakennus.
+    const far = listen(), lord = far.a.me.king;
+    lord.x = lord.post.x = 64; lord.y = lord.post.y = 61;
+    const guard = far.a.put(0, 'swordsman', 62.5, 60.5);
+    far.a.raise('wall', 60, 60);
+    far.tick();
+    guard.hp -= 5;
+    expect(far.tick()).toEqual(['underAttack']);
   });
 
   it('lähelle tuleva vihollinen kuuluu vartijan kutsuna', () => {
@@ -85,7 +106,7 @@ describe('ottelussa', () => {
     const { a, tick } = listen(), man = a.put(0, 'giant', 12, 12), k = a.me.king;
     k.x = k.post.x = 40; k.y = k.post.y = 40;
     tick(); man.hp -= 5;
-    expect(tick()).toEqual(['underAttack']);
+    expect(tick()).toEqual(['baseAttacked']); // oman päärakennuksen vieressä
     const foe = a.put(1, 'swordsman', 45, 43);
     foe.stance = 'dontAttack'; foe.rooted = true;
     expect([1, 2, 3, 4].flatMap(tick)).toContain('enemySpotted');
