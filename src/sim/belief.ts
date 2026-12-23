@@ -583,7 +583,8 @@ function rideOrder(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
 const JOIN_TICKS = 5; // saman klikkauksen käskyt voivat tulla palvelimelle eri askelilla
 
 /** Sekavalinnasta syntyy monta käskyä (kantavat vievät kuorman, muut kävelevät), ja ensimmäinen varaa lautan. Muut pääsevät samaan
- *  juuri kutsuttuun lauttaan, jos se vie samalle saarelle ja siinä on tilaa. Palauttaa ne, jotka eivät päässeet. */
+ *  juuri kutsuttuun lauttaan, jos se vie samalle saarelle ja siinä on tilaa. Lautan omat matkustajat pääsevät siihen myöhemminkin:
+ *  uusi klikkaus ei vie paikkaa niiltä, joiden käsky tulee toisena. Palauttaa ne, jotka eivät päässeet. */
 function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], target: Vec, stranded: Rider[]): Rider[] {
   const map = planningMap(b);
   let left = stranded;
@@ -591,10 +592,13 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     if (left.length === 0) break;
     const u = isCarrier(g.kind) && g.live && !g.thrall ? w.byId.get(g.id) : undefined;
     const leg = u && !u.dead && !u.ferry?.left ? [u.current, ...u.queue].find((s) => s?.riders?.call) : undefined, riders = leg?.riders, call = riders?.call;
-    if (!u || !leg || !riders || !call || w.tick - call.at > JOIN_TICKS || !sameShore(map, call.goal, target)) continue;
+    if (!u || !leg || !riders || !call || !sameShore(map, call.goal, target)) continue;
     let room = (TRANSPORT_SLOTS[u.kind] ?? 0) - [...new Set([...u.cargo, ...riders.ids])].reduce((n, id) => n + (w.byId.has(id) ? cargoSize(w.byId.get(id)!.kind) : 0), 0);
-    const us: Ghost[] = [];
-    for (const r of left) if (sameShore(map, r, call.board) && cargoSize(r.kind) <= room) { us.push(b.ghosts.get(r.id)!); room -= cargoSize(r.kind); }
+    const us: Ghost[] = [], fresh = w.tick - call.at <= JOIN_TICKS;
+    for (const r of left) {
+      const again = riders.ids.includes(r.id), size = again ? 0 : cargoSize(r.kind); // oma paikka on jo laskettu
+      if (sameShore(map, r, call.board) && (again || fresh) && size <= room) { us.push(b.ghosts.get(r.id)!); room -= size; }
+    }
     if (us.length === 0) continue;
     const ride = rideOrder(w, b, given, steps, us, u.id, call.board), board = ride.steps[0];
     if (board?.kind !== 'board') continue;
@@ -602,7 +606,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     deliver(w, b, ride, us, !!given.pigeon);
     const got = us.filter((r) => r.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(r.id)));
     left = left.filter((r) => !us.some((o) => o.id === r.id)); // viejän puuttuminen on jo kerrottu
-    const more: Step = { ...leg, riders: { ...riders, ids: [...riders.ids, ...got.map((r) => r.id)], joined: [...(riders.joined ?? []), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] } };
+    const more: Step = { ...leg, riders: { ...riders, ids: [...new Set([...riders.ids, ...got.map((r) => r.id)])], joined: [...(riders.joined ?? []).filter((o) => !got.some((r) => r.id === o.id)), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] } };
     if (u.current === leg) u.current = more; else u.queue = u.queue.map((s) => (s === leg ? more : s));
   }
   return left;

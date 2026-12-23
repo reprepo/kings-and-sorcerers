@@ -501,6 +501,20 @@ describe('autolautta', () => {
     a.until(() => a.me.gold > before && empty.x < 31 && empty.aboard === 0, 240 * TPS);
   }, 240_000);
 
+  it.each([1, 10, 40, 100])('sekavalinta: uusi klikkaus %i askeleen päästä ei jätä ketään rantaan', (wait) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, us = [0, 1, 2, 3].map((i) => a.put(0, 'worker', 58.5 + i, 18.5)), before = a.me.gold;
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    us[0].carrying = us[1].carrying = 'gold';
+    const click = (): void => {
+      a.command({ unitIds: [us[0].id, us[1].id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true });
+      a.command({ unitIds: [us[2].id, us[3].id], kind: 'move', points: [centreOf(main)], ferry: true });
+    };
+    a.run(1); click(); a.run(wait); click();
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => a.me.gold >= before + 20 && us.every((u) => u.x < 31 && u.aboard === 0), 240 * TPS);
+  }, 240_000);
+
   it('sekavalinta: täyteen lauttaan ei oteta enempää, ja muille kerrotaan, ettei kuljetusta ole', () => {
     const a = setup(), ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 10), more = a.put(0, 'swordsman', 24.5, 22.5);
     a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
