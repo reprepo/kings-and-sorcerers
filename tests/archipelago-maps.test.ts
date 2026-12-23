@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { generateArchipelago, type ArchipelagoMap } from '../src/sim/archipelago';
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, MINE_SIZE, STRAIT_MIN } from '../src/sim/data';
 import { computeRegions, seaSideOf, seasOf, type Regions } from '../src/sim/regions';
-import { MAP_SIZES, T, idx, type TeamSpawnMode, type Vec } from '../src/sim/types';
+import { MAP_SIZES, T, homeIslesOf, idx, islandAnchors, type TeamSpawnMode, type Vec } from '../src/sim/types';
 
 type Mode = [name: string, teams: boolean, spawn: TeamSpawnMode, count: number | undefined, players: number];
 const MODES: Mode[] = [
@@ -13,7 +13,7 @@ const MODES: Mode[] = [
 const SIZES = ['large', 'huge', 'massive'] as const;
 const OTHERS = { large: [5, 8], huge: [7, 11], massive: [14, 22] } as const; // ennen lisäsaaria
 /** Muita saaria voi olla enintään näin monta: lisäsaaria tulee puolet kaikista muista saarista, aloitussaaret mukaan lukien. */
-const most = (size: typeof SIZES[number], players: number): number => { const base = Math.max(players, OTHERS[size][1]); return base + Math.round((base + players) / 2); };
+const most = (size: typeof SIZES[number], players: number): number => { const base = Math.max(players, OTHERS[size][1]); return base + Math.round((base + homeIslesOf(players)) / 2); };
 const SEEDS = 14; // 3 kokoa × 7 asetelmaa × 14 seediä = 294 karttaa
 
 const centre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
@@ -65,7 +65,13 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
 
   // Saarten määrät.
   const starts = islands.filter((s) => s.kind === 'start'), others = islands.filter((s) => s.kind !== 'start');
-  if (starts.map((s) => s.player).join() !== Array.from({ length: players }, (_, i) => i).join()) fail('aloitussaaret');
+  // Aloitussaaria on aina enemmän kuin pelaajia: ensin pelaajien saaret, sitten vapaat.
+  if (starts.length !== homeIslesOf(players) || starts.some((s, k) => s.player !== (k < players ? k : null))) fail('aloitussaaret');
+  // Kaikki aloitussaaret, myös vapaat, saadaan kiertämällä mitä tahansa aloituspaikkaa (tekoälyn tiedustelu käyttää tätä).
+  for (const b of bases) {
+    const anchors = islandAnchors(b, N, players);
+    if (anchors.length !== starts.length || starts.some((s) => !anchors.some((a) => gap(a, s.at) <= 2.5))) fail('aloituspaikat eivät ole kehällä');
+  }
   if (others.length < Math.max(players, OTHERS[size][0]) || others.length > most(size, players)) fail(`muita saaria ${others.length}`);
   stats.islands += islands.length; stats.maps++;
   if (islands.filter((s) => s.kind === 'centre').length !== (size === 'large' ? 1 : 2)) fail('keskussaaret');
@@ -144,7 +150,8 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
   if (new Set(own).size !== players) fail('kaksi pelaajaa samalla saarella');
 
   // Reiluus: matka lähimmälle vapaalle saarelle eroaa enintään 25 %. Lähin ruutu on aina rantaruutu.
-  const freeIds = new Set(others.map((s) => ids[islands.indexOf(s)]));
+  const vacant = islands.filter((s) => s.player === null); // myös tyhjäksi jääneet aloitussaaret
+  const freeIds = new Set(vacant.map((s) => ids[islands.indexOf(s)]));
   const coast: number[] = [];
   for (let t = 0; t < terrain.length; t++) {
     if (!freeIds.has(r.island[t])) continue;
@@ -157,7 +164,7 @@ function problems(map: ArchipelagoMap, N: number, players: number, size: typeof 
   // Tasaus: vapaita saaria on enintään 45 ruudun päässä kodista kaikilla yhtä monta, ero enintään kaksi (käyttäjän valinta 23.12.2026).
   // Etäisyys lasketaan sekä saaren lähimpään ruutuun että sen keskipisteeseen.
   const shoreNear = bases.map((b) => new Set(coast.filter((t) => gap(centre(t, N), b) <= 45).map((t) => r.island[t])).size);
-  const middleNear = bases.map((b) => others.filter((s) => gap(s.at, b) <= 45).length);
+  const middleNear = bases.map((b) => vacant.filter((s) => gap(s.at, b) <= 45).length);
   for (const [how, near] of [['lähin ruutu', shoreNear], ['keskipiste', middleNear]] as const) {
     const diff = Math.max(...near) - Math.min(...near);
     if (diff > 2) fail(`vapaita saaria kodin lähellä (${how}): ${near.join(', ')}`);
@@ -193,6 +200,29 @@ describe('Saariston kartta', () => {
       expect(stats.islands / stats.maps).toBeGreaterThan({ large: 13, huge: 16, massive: 27 }[size]);
     }, 120_000);
   }
+
+  it('pelaajat arvotaan aloituspaikoille: vastustajan paikkaa ei voi päätellä omasta', () => {
+    for (const [players, seeds] of [[2, 90], [3, 60]] as const) {
+      const homes = homeIslesOf(players), seen = new Array<number>(homes).fill(0);
+      for (let i = 0; i < seeds; i++) {
+        const { bases } = generateArchipelago(`arvonta-${i}`, false, MAP_SIZES.large, 'sides', players);
+        const anchors = islandAnchors(bases[0], MAP_SIZES.large, players);
+        seen[anchors.findIndex((a) => gap(a, bases[1]) <= 2.5)]++;
+      }
+      // Oma paikka on 0. Muut paikat ovat suunnilleen yhtä todennäköisiä.
+      expect(seen[0]).toBe(0);
+      for (const n of seen.slice(1)) expect(n).toBeGreaterThan((0.5 * seeds) / (homes - 1));
+    }
+  }, 120_000);
+
+  it('islandAnchors: pelaajat + 2 paikkaa, oma ensimmäisenä, ja sama joukko mistä tahansa paikasta laskettuna', () => {
+    for (let players = 2; players <= 6; players++) {
+      const start = { x: 120.5, y: 40.5 }, spots = islandAnchors(start, 192, players);
+      expect(spots.length).toBe(players + 2);
+      expect(spots[0]).toEqual(start);
+      for (const s of spots) for (const o of islandAnchors(s, 192, players)) expect(Math.min(...spots.map((p) => gap(p, o)))).toBeLessThan(2.5);
+    }
+  });
 
   it('sama seed tuottaa saman kartan, eri seed eri kartan', () => {
     for (const [size, teams, spawn, count] of [['large', false, 'sides', undefined], ['huge', true, 'random', undefined], ['massive', false, 'sides', 5]] as const) {
