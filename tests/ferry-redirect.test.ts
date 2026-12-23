@@ -59,14 +59,14 @@ describe('lautan uusi kohde matkan aikana', () => {
   });
   /** Saari B on omistajalle sumua: sen rantaa ei tunneta. */
   const fog = (chart: Uint8Array): void => { for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) chart[idx(x, y)] = T.UNKNOWN; };
+  const reveal = (a: Arena): void => { for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) a.b.chart.terrain[idx(x, y)] = a.w.ground[0]![idx(x, y)]!; a.b.chartVersion++; a.run(1); };
   for (const radio of [true, false]) for (const [wait, last] of [...(radio ? [[4, 'C']] as const : []), [90, 'C'], [90, 'B']] as const) it(`tuntematonta rantaa kohti käynyt ${radio ? 'yhteydessä oleva' : 'kaukainen'} lautta purkaa joukot, kun se klikataan tunnetulle rannalle ${last} (${wait} s)`, () => {
     const { a, s, us } = sailing('C', 'swordsman', radio, fog);
     if (!radio) { a.until(() => !a.b.ghosts.get(s.id)!.live, 60 * TPS); couriers(a, 8); }
     click(a, [s], ON.B);
     a.until(() => s.current?.kind === 'move', 90 * TPS); a.run(wait * TPS);
     expect(s.cargo.length).toBe(3); // sumuun ei pureta
-    if (last === 'B') for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) a.b.chart.terrain[idx(x, y)] = a.w.ground[0]![idx(x, y)]; // ranta löytyi
-    if (last === 'B') { a.b.chartVersion++; a.run(1); }
+    if (last === 'B') reveal(a);
     click(a, [s], ON[last]);
     a.run(240 * TPS);
     expect(us.map(isleOf)).toEqual([last, last, last]);
@@ -79,6 +79,30 @@ describe('lautan uusi kohde matkan aikana', () => {
     a.until(() => s.current?.kind === 'move', 90 * TPS); a.run(4 * TPS);
     click(a, [s], ON.C);
     expect(a.b.pending.filter((p) => p.unitIds.includes(s.id)).at(-1)!.order.steps.map((o) => o.kind)).toEqual(['unload']);
+  });
+  for (const radio of [true, false]) for (const between of [{}, { stance: 'dontAttack' as const }]) it(`tilannekysely tai käytöksen vaihto välissä ei jätä joukkoja ruumaan (yhteys ${radio}, ${JSON.stringify(between)})`, () => {
+    const { a, s } = sailing('C', 'swordsman', radio, fog);
+    if (!radio) { a.until(() => !a.b.ghosts.get(s.id)!.live, 60 * TPS); couriers(a, 8); }
+    click(a, [s], ON.B);
+    a.until(() => s.current?.kind === 'move', 90 * TPS); a.run(4 * TPS);
+    a.command({ unitIds: [s.id], kind: 'none', points: [], ...between });
+    click(a, [s], ON.C);
+    const steps = radio ? [s.current!] : a.b.pending.filter((p) => p.unitIds.includes(s.id)).at(-1)!.order.steps;
+    expect(steps.map((o) => o.kind)).toEqual(['unload']);
+  });
+  it('tyhjennetty laiva on taas tavallinen kuljetus: käsin lastattu laiva ei pura itse', () => {
+    const { a, s } = sailing('C', 'swordsman', true, fog);
+    click(a, [s], ON.B); a.run(3 * TPS); reveal(a);
+    a.until(() => !s.current && !s.active, 200 * TPS);
+    expect(a.b.ghosts.get(s.id)!.detour).toBe(true);
+    a.command({ unitIds: [s.id], kind: 'unload', points: [ON.C], append: true }); // jonoon, joten laivan matka ei vaihdu
+    a.until(() => s.cargo.length === 0, 240 * TPS); a.run(5 * TPS);
+    expect(a.b.ghosts.get(s.id)!.detour).toBeUndefined();
+    const more = [0, 1].map((i) => a.put(0, 'swordsman', s.x + i, 62.5)); a.run(2);
+    a.command({ unitIds: ids(more), kind: 'board', targetId: s.id, points: [{ x: s.x, y: s.y }] });
+    a.until(() => s.cargo.length === 2, 60 * TPS); a.run(2 * TPS);
+    click(a, [s], ON.A); a.run(120 * TPS);
+    expect(s.cargo.length).toBe(2);
   });
   it('merelle lähetetty lautta ei ole enää joukkojen lautta: tuntemattomassa käynti ei muuta sitä', () => {
     const { a, s } = sailing('C', 'swordsman', true, fog);

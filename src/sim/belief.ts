@@ -413,7 +413,8 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   // Valittu autolautta, jolla on jo matkustajia kyydissä: käsky maalle koskee heitä, ja lautta purkaa heidät sinne. Pelkkä liikekäsky
   // jättäisi heidät ruumaan. Ne, jotka ovat jo menossa samaan paikkaan töihin, jatkavat käskyään.
   const picked = new Set([...group.map((g) => g.id), ...(given.party ?? [])]);
-  const ships = given.append || (wanted.length === 0 && !rest) ? [] : group.filter((g) => isCarrier(g.kind)); // näiden matka vaihtuu
+  const ships = given.append || (wanted.length === 0 && given.kind !== 'stop') ? [] : group.filter((g) => isCarrier(g.kind)); // näiden matka vaihtuu
+  for (const one of steps) if (one.kind === 'board') { const g = b.ghosts.get(one.targetId ?? 0); if (g?.cargo.length === 0) delete g.detour; } // tyhjä laiva lastataan käsin
   let mates: readonly number[] = given.party ?? [], detour: Ghost[] = [];
   if (target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
     // Jos kohteen rantaan ei pääse tai sitä ei tunneta (sumu), laiva menee itse sinne päin lasteineen.
@@ -546,6 +547,8 @@ const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
   ownCarrier(g) && cargoOf(w, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
 /** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
 const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && movesTo(b, g.id).length === 0;
+/** Hakeeko laiva maihin ehtineet matkustajansa takaisin (transport.ts, refetch): tyhjäkin laiva on silloin yhä heidän lauttansa. */
+const refetches = (steps: readonly (Step | null)[]): boolean => steps.some((s) => !!(s?.mates || s?.riders));
 const SAME_PLACE = 8; // ruutua: näin lähelle vievä liikekäsky ei keskeytä työtä, jota kyydissä oleva on menossa tekemään
 /** Onko kyydissä oleva jo menossa tekemään työtä klikattuun paikkaan (esimerkiksi viemään kuormaa klikattuun päärakennukseen). */
 function bound(w: World, b: Belief, r: Ghost, first: QueueStep, target: Vec): boolean {
@@ -1560,6 +1563,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
     if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
+    if (g.detour && u.cargo.length === 0 && !refetches([u.current, ...u.queue])) delete g.detour;
     g.loads = held ? undefined : holdOf(u);
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
@@ -2147,6 +2151,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
       g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat; g.autocast = r.autocast; g.kind = r.kind; g.burrowed = r.burrowed; g.shieldWall = r.shieldWall; g.landed = r.landed; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
+      if (g.detour && r.cargo.length === 0 && !r.trip?.lift && !refetches([...c.order.steps, ...legsOf(w, b, g)])) delete g.detour;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
