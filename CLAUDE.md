@@ -92,6 +92,8 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
   Muuten kuvasta jatkettu ottelu erkanee alkuperäisestä.
 - **Protokollan versio:** kun näkymään tai viesteihin tulee kenttä, tarkista `src/net/codec.ts`, nosta
   `PROTOCOL_VERSION` (`src/net/protocol.ts`) ja päivitä numero testeihin `naval-war` ja `sea`.
+- **Huoneen ja ottelun paikat:** pelaajan numero on verkko-ottelussa eri kuin huoneessa, kun huoneessa on suljettu tai
+  tyhjä paikka välissä. Chat-viestissä on huoneen paikka, `start`-viestissä ja näkymässä ottelun paikka.
 - **Tekoälytestien siemenet:** tekoälyn muutos voi siirtää yksittäisen siemenen tulosta. Mittaa usealla
   siemenellä ennen ja jälkeen samalta pohjalta. Jos keskiarvo pysyy, vaihda testin siemen ja kirjaa syy
   testin kommenttiin ja `docs/VAIHE6.md`:hen. Tarkista tulos lopuksi siemenillä, joita ei käytetty

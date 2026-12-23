@@ -117,7 +117,7 @@ Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) j
 4. **Hyökkäysvaroitukset** (`src/audio/alarms.ts`): **`kingAttacked`**, kun kuningas ottaa vahinkoa, **`baseAttacked`**, kun rakennukseen hyökätään, ja **`underAttack`**, kun joukkoihin hyökätään.
    * Sama paikka (14 ruudun säde) varoittaa uudestaan aikaisintaan 12 s (kuningas), 20 s (rakennus) tai 30 s (joukot) päästä. Eri paikoissakin varoitusten väli on vähintään 5 s, mutta tärkeämpi kohde ohittaa molemmat rajat.
    * Ääni tulee hyökkäyksen suunnasta. Joukkojen ja rakennusten varoitus on hiljaisempi, jos taistelu näkyy ruudulla. Musiikki ja muut äänet vaimenevat varoituksen ajaksi.
-5. **`enemySpotted`** ja **`buildingLost`:** lähellä näkyvä vihollinen ja tuhoutunut oma rakennus. Vihollisen näkymisestä ei soi ääntä, jos hyökkäysvaroitus soi alle 5 s sitten.
+5. **`enemySpotted`** ja **`buildingLost`:** lähellä näkyvä vihollinen ja tuhoutunut oma rakennus. Vihollisen näkymisestä ei soi ääntä, jos samasta paikasta soi hyökkäysvaroitus alle 5 s sitten.
 
 \---
 
