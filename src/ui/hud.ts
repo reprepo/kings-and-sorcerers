@@ -11,6 +11,7 @@ import type { Lack } from './economy';
 import { GOAL_COUNT, goalIndex, goalText } from './goals';
 import { GLOBAL_KEYS, withKey } from './hotkeys';
 import { icon, unitPicture } from './icons';
+import { KingList } from './king-list';
 import { formatTime } from './logic';
 import { FACTION_HELP, FACTION_NAMES, FACTION_TRAITS } from './names';
 import { SPECTATOR_MODE_NAMES } from './online';
@@ -24,7 +25,7 @@ function setTopLabel(btn: HTMLButtonElement, label: string, key: string): void {
 }
 
 /** Yläpalkin tiivistysasteet: kukin aste lisää edellisten päälle, kunnes palkki mahtuu pikkukartan ja reunan väliin. */
-export const TOP_BAR_LEVELS = 5;
+export const TOP_BAR_LEVELS = 8;
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
 export class SpeedPicker {
@@ -183,6 +184,7 @@ export class Hud {
   private aimSign: HTMLElement;
   private aimCancelBtn: HTMLButtonElement;
   private allyBox: HTMLElement;
+  private kings = new KingList();
   /** Rivi kullekin liittolaiselle: nimi ja lahjoitusnapit. Rivit tehdään uudelleen vain, kun liittolaiset vaihtuvat. */
   private allyRows: AllyRow[] = [];
   private allyKey = '';
@@ -248,7 +250,7 @@ export class Hud {
     this.homeBtn = button('', () => act.home(), { key: GLOBAL_KEYS.home, cls: 'piilotettava koti-nappi' });
     this.menuBtn = button('', () => act.menu(), { key: GLOBAL_KEYS.menu });
     this.top = h('header', { class: 'pergamentti revittu ylapalkki' },
-      this.factionControl.el, this.varatBox, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
+      this.factionControl.el, this.varatBox, this.kings.el, this.allyBox, this.climate.el, this.time, this.speed.el, this.pauseBtn, this.audioControl.el,
       this.homeBtn, this.menuBtn, this.quitBtn,
     );
     this.hideUiBtn = button('', () => this.setUiHidden(!this.uiHidden), { cls: 'pergamentti revittu piilota-ui-nappi' });
@@ -314,6 +316,7 @@ export class Hud {
 
   addTutorialPanel(el: HTMLElement): void {
     this.goalBox.before(el);
+    this.kings.hidden = true;
   }
 
   isUiHidden(): boolean { return this.uiHidden; }
@@ -355,6 +358,7 @@ export class Hud {
     if (specLive) this.updateSpectatorBar(view);
     show(this.allyBox, view.ally !== null && !view.spectating);
     if (view.ally && !view.spectating) this.updateAllies(view.allies?.length ? view.allies : [view.ally], r);
+    this.kings.update(view);
     this.updateGoal(view);
     show(this.factionControl.el, !view.spectating); // katsoja näkee toisen pelaajan varat, joten oma puoli niiden vieressä johtaisi harhaan
     if (view.spectating) show(this.goalBox, false); // katsojalla ei ole omia tavoitteita
@@ -366,7 +370,7 @@ export class Hud {
       this.logEntries.push(e);
       this.list.append(this.entry(e));
       this.lastLog = e.id;
-      if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
+      if (e.msg?.k === 'kingFellPlayOn' || e.msg?.k === 'allyKingFell' || e.msg?.k === 'enemyKingFell') this.sayCenter(formatLogMsg(e.msg), 6000); // pelin jatkuminen pitää huomata
       if (e.msg?.k === 'kingAttacked') this.sayCenter(formatLogMsg(e.msg), 4000); // kuninkaan kuolema ratkaisee ottelun
       if ((e.msg?.k === 'kingAttacked' || e.msg?.k === 'buildingAttacked') && e.at) this.act.alarm?.(e.at);
       if (e.tone === 'bad') this.onlineTabs?.warned();
@@ -514,9 +518,14 @@ export class Hud {
       this.allyKey = key;
       this.allyRows = allies.map((a) => {
         const text = h('span', { class: 'liittolainen-tila' });
-        const gold = button('', () => this.act.donate?.('gold', a.id)), wood = button('', () => this.act.donate?.('wood', a.id));
+        const [gold, wood] = (['gold', 'wood'] as const).map((what) => {
+          const b = button('', () => this.act.donate?.(what, a.id));
+          b.firstElementChild!.append(h('span', { class: 'maara' }, `+${DONATE_AMOUNT}`), icon(what)); // kuvake sanan sijaan: palkki pysyy yhdellä rivillä
+          return b;
+        }) as [HTMLButtonElement, HTMLButtonElement];
         return { id: a.id, name: '', el: h('div', { class: 'liittolainen-rivi' }, text, gold, wood), text, gold, wood };
       });
+      for (const row of this.allyRows) this.labelAllyRow(row);
       this.allyBox.replaceChildren(...this.allyRows.map((row) => row.el));
       this.allyBox.classList.toggle('monta', allies.length > 1);
     }
@@ -539,15 +548,14 @@ export class Hud {
   }
   private labelAllyRow(row: AllyRow): void {
     const fi = getLang() === 'fi', to = row.name;
-    setText(row.gold.firstElementChild!, fi ? `+${DONATE_AMOUNT} kultaa` : `+${DONATE_AMOUNT} gold`);
-    setAttr(row.gold, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
-    setText(row.wood.firstElementChild!, fi ? `+${DONATE_AMOUNT} puuta` : `+${DONATE_AMOUNT} wood`);
-    setAttr(row.wood, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
+    for (const a of ['title', 'aria-label']) setAttr(row.gold, a, fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
+    for (const a of ['title', 'aria-label']) setAttr(row.wood, a, fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
   }
 
   /**
    * Yläpalkki mahtuu pikkukartan ja oikean reunan väliin: tiivistetään askel kerrallaan
-   * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, lopulta kahdelle riville).
+   * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, liittolaisten nimet lyhyemmiksi ja
+   * äänisäätimet vain valikkoon, lahjoitusnapit kuvakkeiksi, nimet väritäpliksi, lopulta kahdelle riville).
    * Mitataan vain, kun leveys, kieli tai palkin sisältö muuttuu.
    */
   fitTopBar(force = false): void {
@@ -556,7 +564,7 @@ export class Hud {
     const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
     let mask = 0;
     for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
-    const key = `${innerWidth}|${getLang()}|${this.top.textContent?.length ?? 0}|${mask}|${thralls ? thralls.offsetWidth : 0}`;
+    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
     // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
@@ -581,7 +589,7 @@ export class Hud {
   private fitKey = '';
   private off = new AbortController();
   setAudio(s: AudioSettings): void { this.lastAudio = { ...s }; this.audioControl.sync(s); }
-  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); this.off.abort(); }
+  destroy(): void { this.factionControl.destroy(); this.audioControl.destroy(); this.kings.destroy(); this.off.abort(); }
   setPaused(on: boolean): void {
     this.isPaused = on;
     setAttr(this.pauseBtn, 'aria-pressed', String(on));
@@ -590,7 +598,7 @@ export class Hud {
     this.fitTopBar();
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
-  setGuide(text: string | null, note = tr('Hold Shift to queue orders.', 'Pidä Shift pohjassa, niin käsky menee jonoon.')): void {
+  setGuide(text: string | null, note = tr('Hold Shift to queue the order, Space to do it first.', 'Shift pohjassa käsky menee jonoon, välilyönti pohjassa jonon edelle.')): void {
     show(this.aimSign, text !== null);
     setText(this.aimNote, note);
     if (text) setText(this.aimText, text);

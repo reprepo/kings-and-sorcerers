@@ -44,6 +44,8 @@ export interface Overlay {
   areaDrag?: AreaDragOverlay | null;             // BAR-tyylisen ympyräalueen veto käynnissä
   preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
+  /** Annetut ja jonoon kerätyt linjakäskyt. goal = linjan pysähdys reitillä, faint = valitsemattomien käsky matkalla. */
+  lines?: readonly { kind: 'move' | 'attack' | 'fight'; curve: readonly Vec[]; slots: readonly Vec[]; goal: Vec; faint: boolean }[];
   flashes: { at: Vec; tone: 'move' | 'attack' | 'fight' | 'patrol' | 'gather' | 'build' | 'cast' | 'follow'; born: number }[]; // born = performance.now()
   selectedBuildings: readonly number[];          // omien valittujen rakennusten id:t, ensimmäisenä valittu ensin
   selectedMine?: number | null;                  // valitun kultakaivoksen id (vasemman yläruudun indeksi)

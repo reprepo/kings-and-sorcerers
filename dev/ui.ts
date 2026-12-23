@@ -1,10 +1,11 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
-// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)
+// Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
+//   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
 import type { AudioEngine } from '../src/audio/engine';
-import { getLang } from '../src/i18n';
+import { getLang, setLang, tr } from '../src/i18n';
 import { Renderer } from '../src/render/renderer';
 import { BUILDINGS, DECOY_MAX, FORGE, MANA, NO_UPGRADES, SPELLS, trainInfo, RESEARCH, UPGRADES } from '../src/sim/data';
 import {
@@ -16,6 +17,7 @@ import { Match } from '../src/ui/match';
 import { ROWS } from './render-map';
 
 const N = MAP_SIZE, q = new URLSearchParams(location.search), faction = (q.get('faction') ?? 'brute') as Faction;
+setLang(q.get('lang') === 'fi' ? 'fi' : 'en');
 const calls: { name: string; args: unknown[] }[] = [];
 
 function fakeGame(): Game & { finish(): void; view(): GameView } {
@@ -95,6 +97,10 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
 
   // ---- Asetelma ----
   house('main', 77, 78); house('barracks', 71, 80, 0.45); house('manaFountain', 73, 74); house('blacksmith', 82, 80); house('workshop', 82, 75, 0.8); house('archerTower', 68, 76, 0.3); house('farm', 78, 83, 1, 0.5); house('lumberMill', 74, 83);
+  if (q.has('all')) {
+    view.mapKind = 'archipelago';
+    house('fortress', 62, 62); house('shipyard', 66, 62); house('airComplex', 70, 62); house('knowledgeTower', 74, 62); house('stable', 78, 62);
+  }
   own('commander', 78.5, 75.5);
   own('sorcerer', 72, 72); own('sorcerer', 80, 72, { mana: 20 });
   for (let i = 0; i < 3; i++) own('worker', 76 + i, 82.5);
@@ -105,7 +111,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   enthrall(own('scout', 73.6, 70, { hp: 60 }), seconds); enthrall(own('messenger', 76.4, 70), seconds); enthrall(own('swordsman', 79, 69), Math.min(seconds, 25));
   if (q.has('many')) for (let i = 0; i < 7; i++) enthrall(own('archer', 70 + i, 67), 40 + i * 3);
   view.chart.marks.set(900, { id: 900, kind: 'archer', x: 86, y: 66, tick: 500 });
-  log('Tukikohta on valmis.', view.base);
+  log(tr('Your base is ready.', 'Tukikohta on valmis.'), view.base);
 
   const step = (s: QueueStep | CommandSpec, u: OwnView): void => {
     if (s.kind === 'cast') spells.set(u.id, { spell: s.spell, targetId: s.targetId! });

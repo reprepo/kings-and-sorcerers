@@ -87,6 +87,7 @@ export class OrderLayer {
   private areaOrders = new Graphics();
   private followLines = new Graphics();
   private patrolLines = new Graphics();
+  private lineOrders = new Graphics(); // annettujen linjakäskyjen viivat ja paikat, joukkojen alla
   private rallyLine = new Graphics();
   private rallyCloth = new Sprite();
   private rallyPole = new Sprite();
@@ -107,7 +108,7 @@ export class OrderLayer {
 
   constructor(private art: Art) {
     this.routes = new RouteLayer(art);
-    this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followLines, this.patrolLines);
+    this.below.addChild(this.areaLayer, this.areaOrders, this.routes.view, this.followLines, this.patrolLines, this.lineOrders);
     const lieImages = new Container();
     this.lies.addChild(lieImages, this.lieLines);
     this.rallyCloth.visible = this.rallyPole.visible = false;
@@ -191,6 +192,8 @@ export class OrderLayer {
     this.drawFollowLines(view, alpha, o, tilePx, now, revealed);
     this.drawPatrols(view, o, tilePx, now, revealed);
     this.drawRally(view, alpha, o, tilePx, now, revealed);
+    this.lineOrders.clear();
+    if (!revealed) for (const l of o.lines ?? []) this.drawFormation(this.lineOrders, l, tilePx, l.faint ? 0.6 : 1);
 
     // Painallusten palaute ja tähtäys
     const g = this.live;
@@ -324,8 +327,8 @@ export class OrderLayer {
     }
   }
 
-  /** Vedetyn muodostelman esikatselu: piirretty viiva ja jokaisen yksikön kohdepiste. */
-  private drawFormation(g: Graphics, f: NonNullable<Overlay['formation']>, tilePx: number): void {
+  /** Vedetty tai jo käsketty muodostelma: piirretty viiva ja jokaisen yksikön kohdepiste käskyn värillä. */
+  private drawFormation(g: Graphics, f: Pick<NonNullable<Overlay['lines']>[number], 'kind' | 'curve' | 'slots'>, tilePx: number, a = 1): void {
     const px = U / tilePx, tone = TONES[f.kind];
     if (f.curve.length >= 2) {
       const haloW = Math.max(0.15 * U, 4.5 * px), lineW = Math.max(0.08 * U, 2.2 * px);
@@ -334,18 +337,18 @@ export class OrderLayer {
         for (let i = 1; i < f.curve.length; i++) g.lineTo(f.curve[i].x * U, f.curve[i].y * U);
       };
       trace();
-      g.stroke({ width: haloW, color: CREAM, alpha: 0.72, join: 'round', cap: 'round' });
+      g.stroke({ width: haloW, color: CREAM, alpha: 0.72 * a, join: 'round', cap: 'round' });
       trace();
-      g.stroke({ width: lineW, color: tone, alpha: 0.9, join: 'round', cap: 'round' });
+      g.stroke({ width: lineW, color: tone, alpha: 0.9 * a, join: 'round', cap: 'round' });
     }
     const r = Math.max(0.24 * U, 5.5 * px);
     const creamW = Math.max(0.09 * U, 2.4 * px);
     const inkW = Math.max(0.05 * U, 1.3 * px);
     for (const s of f.slots) {
       const x = s.x * U, y = s.y * U;
-      g.circle(x, y, r + creamW * 0.5).stroke({ width: inkW, color: INK, alpha: 0.55 });
-      g.circle(x, y, r).fill({ color: tone, alpha: 0.95 }).stroke({ width: creamW, color: CREAM, alpha: 0.92 });
-      g.circle(x, y, r * 0.28).fill({ color: CREAM, alpha: 0.72 });
+      g.circle(x, y, r + creamW * 0.5).stroke({ width: inkW, color: INK, alpha: 0.55 * a });
+      g.circle(x, y, r).fill({ color: tone, alpha: 0.95 * a }).stroke({ width: creamW, color: CREAM, alpha: 0.92 * a });
+      g.circle(x, y, r * 0.28).fill({ color: CREAM, alpha: 0.72 * a });
     }
   }
 
