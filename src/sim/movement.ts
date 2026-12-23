@@ -5,7 +5,7 @@ import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
-import { OPEN, SHORE_ONLY, besideBuilding, cutOff, findPath, lineClear, openTo, searchCost, slotsAround, wadeOpen, type Way } from './path';
+import { OPEN, SHORE_ONLY, cutOff, findPath, lineClear, openTo, searchCost, slotsAround, wadeStep, type Way } from './path';
 import type { Regions } from './regions';
 import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
@@ -707,7 +707,7 @@ function shiftWader(u: Unit, ground: Uint8Array, N: number, dx: number, dy: numb
     if (x === x0 && y === y0) return true;
     if (x < 0 || y < 0 || x >= N || y >= N) return false;
     const t = y * N + x;
-    return (wadeOpen(ground, t, N) || (out && besideBuilding(ground, t, N))) && (!avoidIce || ground[t] !== T.ICE);
+    return wadeStep(ground, t, N, out) && (!avoidIce || ground[t] !== T.ICE);
   };
   const xOk = ok(x1, y0), yOk = ok(x0, y1);
   if ((xOk || yOk) && ok(x1, y1)) { u.x = nx; u.y = ny; return; }

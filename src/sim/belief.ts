@@ -67,6 +67,7 @@ export interface Ghost {
   busy: boolean;      // viestinviejä on käskymatkalla tai noutamassa käskyä
   aboard: number;     // kuljetus, jonka kyydissä joukko viimeksi tiedettiin olevan, 0 = ei kyydissä
   cargo: number[];    // kuljetuksen kyydissä viimeksi tiedetyt joukot
+  detour?: true;      // autolautta, jonka omistaja lähetti lasteineen tuntematonta rantaa kohti: seuraava käsky maalle purkaa lastin (commandUnits)
   raised?: { until: number; by: number; hp: number }; // luuranko: milloin se hajoaa, kuka sen nosti ja sen täysi kesto
   oars: boolean;      // Saariston lähetti tai scout: soutaa vedessä (kulkutapa 'row')
   rowing: boolean;    // souti viimeksi nähtäessä
@@ -412,12 +413,15 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   // Valittu autolautta, jolla on jo matkustajia kyydissä: käsky maalle koskee heitä, ja lautta purkaa heidät sinne. Pelkkä liikekäsky
   // jättäisi heidät ruumaan. Ne, jotka ovat jo menossa samaan paikkaan töihin, jatkavat käskyään.
   const picked = new Set([...group.map((g) => g.id), ...(given.party ?? [])]);
-  let mates: readonly number[] = given.party ?? [];
+  const ships = given.append || (wanted.length === 0 && given.kind !== 'stop') ? [] : group.filter((g) => isCarrier(g.kind)); // näiden matka vaihtuu
+  for (const one of steps) if (one.kind === 'board') { const g = b.ghosts.get(one.targetId ?? 0); if (g?.cargo.length === 0) delete g.detour; } // tyhjä laiva lastataan käsin
+  let mates: readonly number[] = given.party ?? [], detour: Ghost[] = [];
   if (target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
     // Jos kohteen rantaan ei pääse tai sitä ei tunneta (sumu), laiva menee itse sinne päin lasteineen.
-    const full = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g) && ferryDrop(planningMap(b), target, g));
+    const laden = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g)), full = laden.filter((g) => ferryDrop(planningMap(b), target, g));
+    detour = laden.filter((g) => !full.includes(g));
     if (full.length > 0) {
-      const riders = full.map((g) => cargoOf(w, g));
+      const riders = full.map((g) => cargoOf(w, b, g));
       mates = [...mates, ...riders.flat()];
       group = group.flatMap((g) => {
         const i = full.indexOf(g);
@@ -443,20 +447,26 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     group = group.filter((g) => left.some((r) => r.id === g.id) || !plan.stranded.some((r) => r.id === g.id));
     if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
   }
+  // Lautat, joiden oma käsky ei ole purku tunnettuun rantaan: matka tuntematonta rantaa kohti, seuraaminen tai purkunappi.
+  const loaded = given.ferry && !given.append && steps.length > 0 ? group.filter((g) => ferrying(w, b, g)) : [];
+  for (const g of [...ships, ...(plan?.redirects ?? []).map((x) => x.carrier)]) if (detour.includes(g)) g.detour = true; else delete g.detour;
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan. Kaukaisen lautan käsky lähtee ensin: jos viejiä on
   // vain yksi, joukot pääsevät silti klikattuun paikkaan.
   const main = group.length > 0 ? makeOrder(w, b.me, spec, group, planningMap(b)) : null;
-  // Kohteen rantaa ei tunneta: lautta menee sinne päin lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee
-  // matkustajat takaisin ruumaan. Heillä itsellään ei ole käskyä.
-  if (main?.steps[0]?.kind === 'move' && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
-    const full = group.filter((g) => !g.live && ferrying(w, b, g));
-    if (full.length > 0) main.steps[0].mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, g)], order: { ...main, steps: [] } }));
+  // Lautta lähtee lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee matkustajat takaisin ruumaan. Heillä
+  // itsellään ei ole käskyä.
+  const go = main?.steps[0];
+  if (main && go && (go.kind === 'unload' || ((go.kind === 'move' || go.kind === 'follow') && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])))) {
+    if (go.kind === 'unload' && loaded.length > 0 && group.every((g) => loaded.includes(g))) go.ferried = true; // seuraava käsky maalle vie heidät sinne
+    const full = loaded.filter((g) => !g.live);
+    if (full.length > 0) go.mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, b, g)], order: { ...main, steps: [] } }));
   }
   const redirect = (live: boolean): void => {
     for (const { carrier, drop } of plan?.redirects ?? []) {
       if (carrier.live !== live) continue;
       const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
-      const mates = main && !live ? cargoOf(w, carrier).filter((id) => group.some((g) => g.id === id)) : [];
+      // Joukot ovat käskyn saajia: maissa jo tiedetytkin haetaan, jos pelaaja käski juuri heitä. Pelkkä laivan klikkaus ei koske heitä.
+      const mates = main && !live ? carrier.cargo.filter((id) => group.some((g) => g.id === id)) : [];
       for (const s of order.steps) if (s.kind === 'unload') { // lautan purku: keräämään menevien lautta jää sukkulaksi
         s.ferried = true; escorts(s, steps[0], plan!.target);
         if (main && mates.length > 0) s.mates = [{ ship: carrier.id, ids: mates, order: main }];
@@ -535,13 +545,16 @@ const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', '
 const ownCarrier = (g: Ghost): boolean => isCarrier(g.kind) && !g.thrall && !g.missing && !g.lost;
 /** Joukon liikekäskyt, jotka ovat vielä viejällä, vanhin ensin. */
 const movesTo = (b: Belief, id: number): Belief['pending'] => b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order));
-/** Kuljetuksen kyydissä olevat pelaajan tiedon mukaan. */
-const cargoOf = (w: World, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo ?? g.cargo;
+/** Kuljetuksen kyydissä olevat pelaajan tiedon mukaan. Kaukaisen laivan lista vanhenee: maissa sen jälkeen nähty joukko ei ole enää kyydissä. */
+const cargoOf = (w: World, b: Belief, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo
+  ?? g.cargo.filter((id) => { const r = b.ghosts.get(id); return !r || r.aboard === g.id || r.seenAt <= g.seenAt; });
 /** Autolautta, jolla on matkustajia kyydissä. Käsin lastattu kuljetus ei ole sellainen: sen lastin purkaa pelaaja. */
 const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
-  ownCarrier(g) && cargoOf(w, g).length > 0 && (legsOf(w, b, g).some(lifts) || lifting(b, g));
+  ownCarrier(g) && cargoOf(w, b, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
 /** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
 const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && movesTo(b, g.id).length === 0;
+/** Hakeeko laiva maihin ehtineet matkustajansa takaisin (transport.ts, refetch): tyhjäkin laiva on silloin yhä heidän lauttansa. */
+const refetches = (steps: readonly (Step | null)[]): boolean => steps.some((s) => !!(s?.mates || s?.riders));
 const SAME_PLACE = 8; // ruutua: näin lähelle vievä liikekäsky ei keskeytä työtä, jota kyydissä oleva on menossa tekemään
 /** Onko kyydissä oleva jo menossa tekemään työtä klikattuun paikkaan (esimerkiksi viemään kuormaa klikattuun päärakennukseen). */
 function bound(w: World, b: Belief, r: Ghost, first: QueueStep, target: Vec): boolean {
@@ -558,7 +571,7 @@ function escorts(unload: Step, first: QueueStep | undefined, at: Vec): void {
  *  picked = kuljetus on itse valittuna: klikkaus korvaa sen oman käskyn joka tapauksessa, joten tyhjä laiva kelpaa liikkeeltäkin. */
 function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
   if (!ownCarrier(g) || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
-  if (picked) return cargoOf(w, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
+  if (picked) return cargoOf(w, b, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
   if (movesTo(b, g.id).length > 0) return false;
   if (!g.live) return g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0;
   const u = w.byId.get(g.id);
@@ -606,14 +619,19 @@ function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, par
     const ids = legsOf(w, b, g).some((s) => justCalled(w, b, s, target)) ? group : wide;
     const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
     // Lastissa oleva lautta, jonka koko lasti on ryhmässä: se saa uuden purkupaikan samoin kuin yhteydessä oleva.
-    if (g.cargo.length > 0) return lifting(b, g) && g.cargo.every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null;
+    // Myös silloin, kun sen edellinen uusi kohde on vasta viejällä: muuten vain matkustajat saisivat tämän käskyn ja jäisivät noudosta.
+    if (g.cargo.length > 0) return (g.detour || lifting(b, g) || orders.at(-1)?.order.steps.some(lifts)) && g.cargo.some((id) => wide.has(id)) && cargoOf(w, b, g).every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null; // maissa tiedetyt eivät estä
     // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
     return (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
   const u = w.byId.get(g.id), leg = legsOf(w, b, g).find((s) => s.riders), ids = leg && justCalled(w, b, leg, target) ? group : wide;
   if (!u || u.cargo.some((id) => !ids.has(id))) return null;
   const load = u.cargo.reduce((s, id) => s + cargoSize(w.byId.get(id)!.kind), 0);
-  if (!leg) return load > 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0 ? { load, left: false } : null;
+  if (!leg) {
+    if (load === 0) return null;
+    if (g.detour || [u.current, ...u.queue].some(lifts)) return { load, left: true }; // jo kerran uuteen kohteeseen käännetty (ferried)
+    return !u.active && !u.current && u.queue.length === 0 && u.followId === 0 ? { load, left: false } : null;
+  }
   // joku muukin odottaa sitä, tai hänen käskynsä nousta siihen on vielä viejällä
   if (!(picked.has(g.id) && ids === wide) && leg.riders!.ids.some((id) => { const p = w.byId.get(id); return !!p && !p.dead && !ids.has(id) && (p.aboard === u.id || p.current?.ferry === leg.seq || boards(b, id, leg.seq)); })) return null;
   return { load, left: u.ferry?.seq === leg.seq && u.ferry.left };
@@ -1551,6 +1569,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
     if (!sameIds(g.cargo, u.cargo)) g.cargo = u.cargo.slice();
+    if (g.detour && u.cargo.length === 0 && !refetches([u.current, ...u.queue])) delete g.detour;
     g.loads = held ? undefined : holdOf(u);
     if (held && b.chart.marks.delete(g.id)) b.chartVersion++; // hallittu näkyy omien joukossa, ei vanhana vihollismerkintänä
     g.live = true; g.seenAt = w.tick; g.missing = false; g.missingAt = 0; g.returnDueAt = 0; g.lost = false; g.primary = primary;
@@ -2138,6 +2157,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       if (g.live || r.tick < g.seenAt) continue;
       g.x = g.px = r.x; g.y = g.py = r.y;
       g.hp = r.hp; g.state = r.state; g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat; g.autocast = r.autocast; g.kind = r.kind; g.burrowed = r.burrowed; g.shieldWall = r.shieldWall; g.landed = r.landed; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree; g.aboard = r.aboard; g.cargo = r.cargo; g.job = r.job; g.carrying = r.carrying; g.rowing = false;
+      if (g.detour && r.cargo.length === 0 && !r.trip?.lift && !refetches([...c.order.steps, ...legsOf(w, b, g)])) delete g.detour;
       g.followId = r.followId;
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
