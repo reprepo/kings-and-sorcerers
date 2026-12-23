@@ -990,7 +990,7 @@ Otteluiden minuuttijäljistä löytyi, mikä laajentumista jarrutti, ja jokaisee
 
 | Syy | Sääntö |
 |---|---|
-| Molemmat valitsivat ensin saman rikkaan keskussaaren, ja myöhempi seisoi siellä 3–4 min ilman päärakennusta | Ensimmäiselle saarelle 40 pisteen vähennys, jos vihollinen on lähempänä kuin 1,3 × oma matka. Vihollisen jo valtaama saari hylätään heti, ja väki haetaan pois. Epäonnistuneen saaren vähennys 12 → 45 pistettä |
+| Molemmat valitsivat ensin saman rikkaan keskussaaren, ja myöhempi seisoi siellä 3–4 min ilman päärakennusta | Ensimmäiselle saarelle 40 pisteen vähennys, jos vihollinen on lähempänä kuin 1,3 × oma matka. Vihollisen jo valtaama saari hylätään heti, ja väki haetaan pois. Saari vapautuu, kun vihollisen päärakennuksen tiedetään tuhoutuneen. Epäonnistuneen saaren vähennys 12 → 45 pistettä |
 | Linnoitus aloitettiin vasta 4,5 minuutin jälkeen, vaikka Saaristossa kukaan ei pääse hyökkäämään ennen laivoja | Saaristossa jo 3 minuutin jälkeen ja pienemmällä armeijalla |
 | Valmis telakka odotti ensimmäistä laivaa jopa 0,9 min, koska kulta oli varattu tallille, viisaiden tornille ja lisäparakille | Ensimmäinen kuljetus tilataan varausten ohi, ja nuo rakennukset odottavat ensimmäistä saarta (enintään `expandAt` + 4 min) |
 | Hyökkäykset veivät kaikki laivat, eikä valtaus lähtenyt hyökkäyksen lastauksen aikana | Hyökkäys jättää yhden laivan valtaukselle, laivatavoite nousee yhdellä, ja valtaus saa lähteä lastauksen aikana |
@@ -1032,6 +1032,19 @@ Peiliotteluiden keskiarvot pelaajaa kohti:
 - **Kulta kasautuu enemmän kuin ennen.** Laajentaminen tuo tuloja, joita botti ei ehdi käyttää. Rikas botti ei silti aina voita: vaikean saari43:n kaksintaistelun se hävisi, vaikka sillä oli 18 866 kultaa.
 - **saari11** (tavallinen, raja 60 min) ei ratkennut vanhalla eikä uudella versiolla. Uudessa oli mukana myös koulutustaukojen poisto (alla).
 - **Helppo taso:** neljä kaksintaistelua uusi vastaan vanha (saari42–45, paikka ja kansa puoliksi): uusi voitti 2 (saari43 36,7 ja saari45 36,9 min), hävisi 1 (saari44 21,8 min) ja saari42 ei ratkennut. Uusi keräsi kultaa 645/min ja vanha 508/min. Helppo ei siis rikkoutunut eikä muuttunut selvästi vaikeammaksi, mutta neljä ottelua ei erota pientä muutosta. Peiliotteluita ei pelattu helpolla.
+
+### Korjaukset laajentumisen jälkeen (23.12.2026)
+
+Bugijahdin löydöt, korjattu tiedostossa `naval.ts`:
+
+- **Hylätty saari vapautuu.** Saari, jolla vihollisella oli päärakennus, jäi hylätyksi loppuotteluksi, vaikka päärakennus tuhottiin. Nyt se ohitetaan vain niin kauan kuin päärakennuksen tiedetään olevan pystyssä (`foeMainBy`).
+- **Muisti seuraa saaren paikkaa.** Saaret numeroidaan alusta aina, kun kartta muuttuu. Kun tiedustelu löysi uuden saaren, vanhat numerot siirtyivät: sama retki lähti heti uudestaan, ja epäonnistuminen kirjattiin väärälle saarelle. `renumber` siirtää muistin ja matkojen kohteet uusille numeroille.
+
+Mittaus: kaksintaistelut, molemmat korjaukset yhdessä vastaan main 6c9add4, saari42–44, raja 45 min: 2 voittoa, 3 tappiota ja 1 ratkeamaton (vaikea 1–2–0: 42,2, 27,1 ja 34,5 min, tavallinen 1–1–1: 17,9, – ja 25,9 min). Ehto sovittiin ennen otteluita: enintään 2 tappiota enemmän kuin voittoja. Kuusi ottelua riittää sulkemaan pois vain suuren haitan. Korjaukset tehtiin virheiden vuoksi, eivät voittojen.
+
+### Kokeiltu mutta jätetty pois: toinen retki vasta kahden päärakennuksen hinnalla
+
+Vaikean toinen valtausretki lähtee, kun kultaa on yhteen päärakennukseen, vaikka ensimmäinen retki on vielä merellä eikä sen päärakennusta ole maksettu (bugijahdin löytö). Kokeilussa vaadittiin 800 kultaa 400:n sijaan. Vaikea, kaksintaistelut kokeilu vastaan main 6c9add4, saari42–49, raja 45 min: 1 voitto (saari42), 2 tappiota (saari45 ja saari48) ja 5 ratkeamatonta. Otteluita on liian vähän todistamaan haittaa, mutta hyötyä ei näkynyt. Mukana oli myös hylätyn saaren vapautuminen (yllä).
 
 ### Kokeiltu mutta jätetty pois: koulutus ilman taukoja
 
