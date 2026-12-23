@@ -2,8 +2,10 @@
 // Säännöt seuraavat simulaatiota (sim/transport.ts): laivaan noustaan ja siitä lasketaan maihin SHIP_REACH-etäisyydeltä.
 import { tr } from '../i18n';
 import { isShip } from '../sim/data';
+import { strikeSpot } from '../sim/path';
 import { SHIP_REACH, SHORE_INSET } from '../sim/transport';
 import { T, type UnitKind, type Vec } from '../sim/types';
+import { SPOT_SLACK, STATS, strikeRange, strikesFromShore } from '../sim/units';
 import { canHit, canAttack, canHitBuildings, targetLayer } from './logic';
 import { helpOnArchipelago } from './names';
 
@@ -76,11 +78,18 @@ export function nearestSea(known: KnownAt, p: Vec, reach = 6): Vec | null {
 // ---- Miksi laiva ei ammu ----
 
 /** Kohde hiiren alla: vihollisjoukko (rowing = soutaa veneessä) tai rakennus. */
-export interface HitTarget { unit?: UnitKind; rowing?: boolean; landed?: boolean; building?: boolean }
+export interface HitTarget { unit?: UnitKind; rowing?: boolean; landed?: boolean; building?: boolean; offshore?: boolean } // offshore = ulapalla, johon ei yletä rannasta
+
+/** Onko merellä oleva kohde niin kaukana rannasta, ettei kukaan lyövistä joukoista yllä siihen kahlaamallakaan. */
+export function beyondWading(terrain: Uint8Array, kinds: readonly UnitKind[], target: { unit?: UnitKind; rowing?: boolean; at: Vec }): boolean {
+  if (!target.unit || targetLayer(target.unit, target.rowing) !== 'sea') return false;
+  const kind = target.unit;
+  return !kinds.some((k) => strikesFromShore(k) && strikeSpot(terrain, target.at, target.at, strikeRange(STATS[k].weapon!, { kind }) - SPOT_SLACK) !== null);
+}
 
 /**
  * Kursorin selitys, kun yksikään valituista aseistetuista ei osu kohteeseen. null = joku osuu, tai valituissa ei ole aseistettuja.
- * Säännöt ovat samat kuin simulaatiossa: laivoihin eivät osu lähitaistelijat eivätkä hävittäjät, maalle ampuvat kaikki
+ * Säännöt ovat samat kuin simulaatiossa: laivoihin eivät osu hävittäjät (lähitaistelijat osuvat rannassa olevaan), maalle ampuvat kaikki
  * aseistetut laivat (kuljetuslaiva vain sinne), ja lentäviin osuvat vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaiva.
  */
 export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): string | null {
@@ -92,6 +101,7 @@ export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): 
     if (fighters) return tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin');
     return tr('These units cannot hit buildings', 'Nämä joukot eivät osu rakennuksiin');
   }
+  if (target.offshore && armed.every(strikesFromShore)) return tr('Too far from the shore: melee units wade only one tile into the water', 'Liian kaukana rannasta: lähitaistelijat kahlaavat vain yhden ruudun');
   if (!target.unit || armed.some((k) => canHit(k, target.unit!, target.rowing, target.landed))) return null;
   const layer = targetLayer(target.unit, target.rowing, target.landed);
   if (layer === 'air') {
@@ -105,7 +115,7 @@ export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): 
     return fighters
       ? tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin')
       : ships ? tr('Transport ships fire only at land', 'Kuljetuslaiva ampuu vain maalle')
-      : tr('Melee units and fighters cannot hit ships: use archers, catapults, sorcerers, bombers or warships', 'Lähitaistelijat ja hävittäjät eivät osu laivoihin: käytä jousimiehiä, katapultteja, velhoja, pommittajia tai sotalaivoja');
+      : tr('These units cannot hit ships', 'Nämä joukot eivät osu laivoihin');
   }
   if (fighters) return tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin');
   return tr('These units cannot hit this target', 'Nämä joukot eivät osu tähän kohteeseen');

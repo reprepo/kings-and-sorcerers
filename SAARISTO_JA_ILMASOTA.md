@@ -167,7 +167,16 @@ Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen nelj
 ### Laivoihin osuminen
 
 * Laivoihin osuvat jousimiehet, katapultit, sorcererit, archer tower, cannon tower, castle, bomber, flying wagon ja aseistetut laivat.
-* Lähitaistelijat, fighter ja rocket tower eivät osu laivoihin.
+* Fighter ja rocket tower eivät osu laivoihin.
+* **Lyövät maajoukot osuvat laivaan rannassa** täydellä vahingolla, josta laivan panssari vähentää osansa *(käyttäjän päätös 23.12.2026)*. Lyövät joukot ovat miekka-, keihäs- ja ratsumies, jättiläinen, kilvenkantaja, komentajat, luurangot, M.O.L.E pinnalla ja griippiratsastaja (lentää laivan luo). Työläinen ja vakooja lyövät vain hyökkäyskäskystä.
+  * **Kahlaaminen:** joukko saa astua rantaveteen eli vesiruutuun, jonka jokin sivu koskettaa avointa maata. Muuri, metsä, vuori, silta ja jää eivät ole avointa maata, joten rantaan asti ulottuvaa muuria ei voi kiertää vedestä. Mantereen joet ovat vähintään 3 ruutua leveitä, joten niiden yli ei pääse kahlaamalla.
+  * Vedessä nopeus on puolet, ja kaikki vahinko on 25 % suurempi.
+  * Käskystä rantaveteen menevät kaikki maajoukot paitsi katapultti ja ruutikärry *(käyttäjän päätös 23.12.2026)*. Sekaryhmästä ne jäävät rannalle.
+  * Ampujat ampuvat laivaa maalta: hyökkäyskäsky ei vie niitä veteen. Myös työ, kyytiin nousu ja seuraaminen hoituvat maalta. *(tarkennus)*
+  * Joukko menee veteen vain lyömään laivaa tai kun sen käskee rantaveteen. Tavallinen reitti ja muodostelma pysyvät maalla. *(tarkennus)*
+  * Itsestään joukko käy enintään 3 ruudun päässä olevan laivan kimppuun. Maalla olevat viholliset menevät edelle, eikä laivan perään lähdetä rantaa pitkin. Hyökkäyskäskystä lähdetään.
+  * Laiva ja kahlaaja eivät työnnä toisiaan, joten joukko ei voi sulkea laivaa rantaan. *(tarkennus)*
+  * Jos jää sulaa tai särkyy rantaruudussa, siinä seisova jää kahlaamaan. Ruutua kauempana oleva hukkuu kuten ennenkin.
 * Laivat lasketaan koneiksi: ne eivät parane itsestään, vaan työläiset korjaavat ne rannasta käsin.
 
 ## 7. Air complex ja ilmajoukot

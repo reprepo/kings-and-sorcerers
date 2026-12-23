@@ -15,7 +15,7 @@ import { BUILDING_ACTION_KEYS, PRODUCT_KEYS } from '../src/ui/hotkeys';
 import { canAttackGround, canHit, canHitBuildings, isArmed, isLeader, recipients, routeMisses, shoreReach } from '../src/ui/logic';
 import { LEAD_RGB, seaTerrainColor } from '../src/ui/minimap';
 import { homeKind } from '../src/ui/panel';
-import { cannotHitReason } from '../src/ui/sea';
+import { beyondWading, cannotHitReason } from '../src/ui/sea';
 
 afterEach(() => setLang(DEFAULT_LANG));
 
@@ -75,7 +75,8 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(canHit('antiAirShip', 'fighter')).toBe(true);
     expect(canHit('battleship', 'swordsman')).toBe(true);
     expect(canHit('battleship', 'fighter')).toBe(false);
-    expect(canHit('swordsman', 'battleship')).toBe(false);
+    expect(canHit('swordsman', 'battleship')).toBe(true); // rannassa (tests/wading.test.ts)
+    expect(canHit('fighter', 'battleship')).toBe(false);
     expect(canHit('archer', 'battleship')).toBe(true);
     expect(canHitBuildings('battleship')).toBe(true);
     expect(canHitBuildings('flagship')).toBe(true);
@@ -97,7 +98,10 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(cannotHitReason(['flagship'], { building: true })).toBeNull();
     expect(cannotHitReason(['flagship'], { unit: 'swordsman' })).toBeNull();
     expect(cannotHitReason(['fighterShip'], { unit: 'fighter' })).toMatch(/anti-air/i);
-    expect(cannotHitReason(['swordsman'], { unit: 'transportShip' })).toBeTruthy();
+    expect(cannotHitReason(['swordsman'], { unit: 'transportShip' })).toBeNull();
+    expect(cannotHitReason(['swordsman', 'cavalry'], { unit: 'transportShip', offshore: true })).toMatch(/too far from the shore/i);
+    expect(cannotHitReason(['swordsman', 'archer'], { unit: 'transportShip', offshore: true })).toBeNull();
+    expect(cannotHitReason(['fighter'], { unit: 'transportShip' })).toBeTruthy();
     // Joku valituista osuu: ei selitystä.
     expect(cannotHitReason(['fighterShip', 'battleship'], { unit: 'swordsman' })).toBeNull();
     expect(cannotHitReason(['battleship'], { building: true })).toBeNull();
@@ -106,6 +110,15 @@ describe('aseet ja kohteet käyttöliittymässä', () => {
     expect(cannotHitReason(['submarine'], { unit: 'swordsman' })).toBeNull();
     setLang('fi');
     expect(cannotHitReason(['transportShip'], { unit: 'fighterShip' })).toMatch(/vain maalle/);
+  });
+
+  it('kursori tietää, yltävätkö lyövät joukot laivaan rannasta', () => {
+    const N = 96, map = new Uint8Array(N * N).fill(T.WATER);
+    for (let y = 0; y < N; y++) for (let x = 0; x < 20; x++) map[y * N + x] = T.GRASS;
+    const far = (kinds: UnitKind[], x: number, unit: UnitKind = 'transportShip'): boolean => beyondWading(map, kinds, { unit, at: { x, y: 40.5 } });
+    expect(far(['swordsman'], 21.5)).toBe(false);
+    expect(far(['swordsman'], 27.5)).toBe(true);
+    expect(far(['swordsman'], 10.5, 'archer')).toBe(false); // maalla oleva kohde
   });
 
   it('lippulaivan hyökkäysreitti kelpaa, kun maatykki yltää merestä kohteeseen', () => {

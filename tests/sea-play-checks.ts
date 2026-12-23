@@ -6,9 +6,12 @@ import type { SeaStepId } from '../src/sim/tutorial-sea-kit';
 import type { Faction } from '../src/sim/types';
 import { playSea, SeaPlayer } from './sea-player';
 
-export function testWholeGame(faction: Faction): void {
+/** delay = askeleita ennen pelaajan ensimmäistä käskyä: lopputaistelun kulku riippuu hetkestä, jona se alkaa. */
+export function testWholeGame(faction: Faction, delay = 0): void {
   it(`${faction}: vaiheet 1–16 pelataan peräkkäin ilman ohituksia, ja vihollisen kuningas kaatuu`, () => {
-    const p = new SeaPlayer(createTutorial(faction, 'sea'), faction);
+    const g = createTutorial(faction, 'sea');
+    for (let i = 0; i < delay; i++) g.step();
+    const p = new SeaPlayer(g, faction);
     const atHome = (): number => p.on('home', 'swordsman', 'spearman', 'archer').length;
     const at: Partial<Record<SeaStepId, () => void>> = {
       convoy: () => expect(p.on('drill', 'swordsman', 'spearman', 'archer')).toHaveLength(4),
