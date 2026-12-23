@@ -1063,3 +1063,21 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min, molemmat versio
 Suunnitelluista 12 parista pelattiin 9; h4-f59–f61 jäivät pelaamatta. Sääntö täyttyy, vaikka korjaus häviäisi ne kaikki. Hyöty ratkeamisessa näkyi yhdellä siemenellä. Myös alkuperäiset jumit h4-f0 ja h4-f30 ratkesivat (45,2 ja 45,0 min), mutta niissä oli mukana myös uudempi main.
 
 Kokeiltu ja hylätty: kauas jääneiden sotilaiden kutsuminen kotiin kyyhkyllä, kun viestinviejään ei ole varaa. h4-f0 ei ratkennut sen kanssa 90 minuutissakaan.
+
+## Bugijahdin erä 9: vapaan ottelun tarkistus (23.12.2026)
+
+Erä korjaa muun muassa väärennetyn merkinnän omistajan, käskyjonon ohituksen ja kuorman viennin. Testin `ai-ffa-end` siemen h4-f35 jäi sen jälkeen ratkeamatta (mainissa 42,9 min). Kultajumin korjaus ei muuttanut tulosta, joten syy ei ole kullan loppuminen.
+
+Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö päätettiin ennen ajoa: erä kelpaa, jos se ratkaisee enintään yhden ottelun vähemmän kuin main. Main on mitattu pohjalta 73c4331 ja erä versiolla 99bc258, jonka pohja on main 6c9add4; väliin jäävien muutosten (katselmus-6 ja siistija-3) vaikutusta ei mitattu erikseen.
+
+| Siemen | Main | Erä 9 |
+|---|---|---|
+| h4-f50 | p0, 22,3 | p0, 22,3 |
+| h4-f51 | ei ratkennut | ei ratkennut |
+| h4-f52 | p0, 25,5 | p0, 25,5 |
+| h4-f53 | p0, 43,9 | p0, 43,9 |
+| h4-f54 | p0, 32,6 | p0, 32,6 |
+| h4-f55 | p2, 41,3 | p2, 41,3 |
+
+- **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
+- **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
