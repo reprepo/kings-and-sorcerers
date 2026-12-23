@@ -23,11 +23,13 @@ function ffa(unseen: Vec[] = []): { s: Stage; m: Mind; spots: Vec[] } {
 const main = (id: number, at: Vec): never => ({ ...building(id, 'main', at.x - 1.5, at.y - 1.5), owner: 1 }) as never;
 /** Tekoäly näkee nämä vihollisen rakennukset; hetkeä myöhemmin. */
 const see = (s: Stage, m: Mind, seen: never[], seconds = 5): void => { s.view.tick += seconds * TPS; s.view.enemyBuildings = seen; look(m); };
-/** Paikka nähdään tyhjänä: siinä ollut rakennus on tuhottu. */
+/** Paikka nähdään omin silmin tyhjänä: siinä ollut rakennus on tuhottu. Pelkkä kartan tyhjä paikka voi olla pyyhitty (tests/ai-forget-base.test.ts). */
 const gone = (s: Stage, m: Mind, at: Vec, still: never[] = []): void => {
   s.view.tick += 5 * TPS; s.view.enemyBuildings = still;
   s.view.chart.seenAt[Math.floor(at.y) * N + Math.floor(at.x)] = s.view.tick;
+  s.view.lights = [...s.view.lights, { x: at.x, y: at.y, px: at.x, py: at.y, r: 3 }];
   look(m);
+  s.view.lights = s.view.lights.slice(0, -1);
 };
 const CENTRE = { x: 48.5, y: 48.5 };
 

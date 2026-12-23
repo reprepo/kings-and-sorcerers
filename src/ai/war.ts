@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -54,6 +54,8 @@ export function runWar(m: Mind, w: War, threatened: number): void {
   if (near.length === 0) { lostTouch(m, w, force); return; }
   const at = crowd(near), minis = m.minis.filter((u) => u.live && (!w.sea || !w.sea.parted(m, u, at))); // Saaristossa vain saman saaren
   leadMinis(m, minis, at, w);
+  // Kohde on pyyhkiytynyt kartalta matkan aikana: ei jatketa vanhan tiedon varassa.
+  if (w.phase !== 'back' && m.forgotAt > w.phaseAt && foeForgotten(m) && foesNear(m, at, 13, 4 * SECOND).length === 0) finish(m, w, 'back');
   if (w.phase === 'back') { comeBack(m, w, force, at); return; }
   if (threatened > 0 && recall(m, w, force, at, threatened)) return;
   if (losing(m, w, near, at)) { finish(m, w, 'back'); return; }
@@ -177,6 +179,7 @@ export function pickWave(troops: readonly OwnView[], cap: number, heavyFirst = f
   return out;
 }
 
+const SEEK_FIRST = 5 * MINUTE; // pyyhittyä tukikohtaa etsitään näin kauan tiedustelemalla ennen kuin armeija lähtee arvauksen varaan
 function consider(m: Mind, w: War): void {
   const { skill } = m;
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
@@ -196,6 +199,7 @@ function consider(m: Mind, w: War): void {
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }
+  if (!stalled && foeForgotten(m) && m.tick - m.forgotAt < SEEK_FIRST && unitCount(m, 'scout') > 0) return;
   const squad = pickWave(troops, budget, skill.heavy && minute(m) >= 18 && budget >= 28);
   const readyBatch = (food >= cap && (w.launches === 0 || waited >= (skill.attackRest + 30) * SECOND)) || impatient;
   const full = armyFull || readyBatch;

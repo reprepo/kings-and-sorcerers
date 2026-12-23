@@ -29,7 +29,7 @@ import {
 import { protectedFromOwn } from './raze';
 import { hides } from './powder';
 import { poseOf } from './shield';
-import { createRouteCache, believedSteps, moves, previewRoute, replaces, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
+import { createRouteCache, believedSteps, lifts, moves, previewRoute, replaces, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
@@ -119,6 +119,7 @@ export interface Belief {
   allyBuildings: AllyBuildingView[];
   enemies: EnemyView[];
   enemyBuildings: EnemyBuildingView[];
+  sighted: Map<number, { x: number; y: number; tick: number }>; // omin silmin nähdyt vihollisen rakennukset (keskikohta), joita ei ole pyyhitty kartalta (Game.remembered)
   fakeTrees: FakeTreeView[]; // valossa olevat valepuut: vihollisen naamioituneet ruutikärryt
   trails: Trail[];        // pelaajan näkemät kohoumat
   corpses: CorpseView[];  // pelaajan valossa näkemät kaatuneet
@@ -148,7 +149,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     liveTerrain: new Uint8Array(chart.terrain.length).fill(T.UNKNOWN), liveTerrainVersion: 1,
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), ownMines: new Map(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
-    enemies: [], enemyBuildings: [], fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
+    enemies: [], enemyBuildings: [], sighted: new Map(), fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
     alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(), kingSeen: new Map(), kingsDown: new Set(),
   };
 }
@@ -413,7 +414,8 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   const picked = new Set([...group.map((g) => g.id), ...(given.party ?? [])]);
   let mates: readonly number[] = given.party ?? [];
   if (target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
-    const full = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g));
+    // Jos kohteen rantaan ei pääse tai sitä ei tunneta (sumu), laiva menee itse sinne päin lasteineen.
+    const full = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g) && ferryDrop(planningMap(b), target, g));
     if (full.length > 0) {
       const riders = full.map((g) => cargoOf(w, g));
       mates = [...mates, ...riders.flat()];
@@ -440,13 +442,19 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     group = group.filter((g) => left.some((r) => r.id === g.id) || !plan.stranded.some((r) => r.id === g.id));
     if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
   }
+  // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan. Kaukaisen lautan käsky lähtee ensin: jos viejiä on
+  // vain yksi, joukot pääsevät silti klikattuun paikkaan.
+  const redirect = (live: boolean): void => {
+    for (const { carrier, drop } of plan?.redirects ?? []) {
+      if (carrier.live !== live) continue;
+      const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
+      for (const s of order.steps) if (s.kind === 'unload') { s.ferried = true; escorts(s, steps[0], plan!.target); } // lautan purku: keräämään menevien lautta jää sukkulaksi
+      deliver(w, b, order, [carrier], !!given.pigeon);
+    }
+  };
+  redirect(false);
   if (group.length > 0) deliver(w, b, makeOrder(w, b.me, spec, group, planningMap(b)), group, !!given.pigeon);
-  // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan.
-  if (plan) for (const { carrier, drop } of plan.redirects) {
-    const order = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'unload', points: [drop] }, [carrier], planningMap(b));
-    for (const s of order.steps) if (s.kind === 'unload') { s.ferried = true; escorts(s, steps[0], plan.target); } // lautan purku: keräämään menevien lautta jää sukkulaksi
-    deliver(w, b, order, [carrier], !!given.pigeon);
-  }
+  redirect(true);
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat jatkavat käskyä ilman sitä. Yhteydessä olevat
   // saavat käskyn sellaisenaan heti, kaukaiset luopuvat lautasta saatuaan käskyn (lautta ei saanut omaansa).
   let told = false;
@@ -515,7 +523,9 @@ const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', '
 const cargoOf = (w: World, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo ?? g.cargo;
 /** Autolautta, jolla on matkustajia kyydissä. Käsin lastattu kuljetus ei ole sellainen: sen lastin purkaa pelaaja. */
 const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
-  isCarrier(g.kind) && !g.thrall && !g.missing && !g.lost && cargoOf(w, g).length > 0 && legsOf(w, b, g).some((s) => s.riders || s.ferried);
+  isCarrier(g.kind) && !g.thrall && !g.missing && !g.lost && cargoOf(w, g).length > 0 && (legsOf(w, b, g).some(lifts) || lifting(b, g));
+/** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
+const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && !b.pending.some((p) => p.unitIds.includes(g.id) && moves(p.order));
 const SAME_PLACE = 8; // ruutua: näin lähelle vievä liikekäsky ei keskeytä työtä, jota kyydissä oleva on menossa tekemään
 /** Onko kyydissä oleva jo menossa tekemään työtä klikattuun paikkaan (esimerkiksi viemään kuormaa klikattuun päärakennukseen). */
 function bound(w: World, b: Belief, r: Ghost, first: QueueStep, target: Vec): boolean {
@@ -581,8 +591,10 @@ function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, par
     const orders = b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order));
     const ids = legsOf(w, b, g).some((s) => justCalled(w, b, s, target)) ? group : wide;
     const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
+    // Lastissa oleva lautta, jonka koko lasti on ryhmässä: se saa uuden purkupaikan samoin kuin yhteydessä oleva.
+    if (g.cargo.length > 0) return lifting(b, g) && g.cargo.every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null;
     // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
-    return g.cargo.length === 0 && (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
+    return (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
   const u = w.byId.get(g.id), leg = u && !u.dead ? [u.current, ...u.queue].find((s) => s?.riders) : undefined, ids = leg && justCalled(w, b, leg, target) ? group : wide;
   if (!u || u.cargo.some((id) => !ids.has(id))) return null;
@@ -1558,15 +1570,16 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.lengt
 /**
  * Piirroksesta pyyhitty joukko tai rakennus katoaa vastaanottajan kartalta kokonaan, myös vanha merkintä muualla. Samoin käy sille, mitä
  * kartalla on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä tiedustelija näki vielä vapauduttuaan, jää voimaan, samoin se, minkä joku
- * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa.
+ * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa. Omin silmin nähdyt (sighted) eivät ole kartalla, joten ne eivät muuta sitä.
  */
-function forgetErased(chart: Chart, sketch: Chart, f: Forgery): boolean {
+function forgetErased({ chart, sighted }: Belief, sketch: Chart, f: Forgery): boolean {
   const N = mapSizeOf(chart.terrain), blank = (x: number, y: number): boolean => {
     const t = idx(Math.floor(x), Math.floor(y), N);
     return f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN;
   };
   const until = f.changed ?? f.tick;
   let changed = false;
+  for (const [id, o] of sighted) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x, o.y))) sighted.delete(id);
   for (const [id, m] of chart.marks) if (m.tick <= until && !sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
   for (const [id, o] of chart.buildings) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
     chart.buildings.delete(id); changed = true;
@@ -1594,7 +1607,7 @@ function collectSketches(w: World, b: Belief): void {
       const ground = groundOf(w, b);
       for (const p of w.players) if (p.team === team) for (const t of p.ours) b.chart.terrain[t] = ground[t];
       // Liittolaisten kartat ovat yhteiset: liittolaiselle jäänyt merkintä palaisi heti takaisin.
-      for (const p of w.players) if (p.team === team && p.belief && forgetErased(p.belief.chart, u.sketch, fake)) {
+      for (const p of w.players) if (p.team === team && p.belief && forgetErased(p.belief, u.sketch, fake)) {
         if (p.belief === b) got.changed = true; else p.belief.chartVersion++;
       }
     }
@@ -1709,7 +1722,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   b.enemyBuildings = [];
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
-    const owner = w.players[o.owner];
+    const owner = w.players[o.owner], seen = b.sighted.get(o.id);
+    if (seen) seen.tick = w.tick; else b.sighted.set(o.id, { x: o.x + o.size / 2, y: o.y + o.size / 2, tick: w.tick });
     b.enemyBuildings.push({ ...outsideOf(w, o), ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}) });
   }
   seeTrails(w, b, lit);

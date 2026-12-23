@@ -467,6 +467,7 @@ export class Renderer {
       this.mines.frame(view, overlay, a, zoom, now, inView);
     }
     this.buildings.place(truth ? null : overlay, view.buildings, this.known, zoom, now);
+    this.units.settle();
     const sp = !truth && overlay.spotlight ? overlay.spotlight : null;
     const spotScreen = sp
       ? { ...this.tileToScreen(sp.at), r: Math.max(46, sp.radius * zoom), w: this.size.w, h: this.size.h, intensity: sp.intensity }
