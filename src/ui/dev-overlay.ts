@@ -46,13 +46,14 @@ export class DevOverlay {
     ctx.strokeStyle = color; ctx.lineWidth = width;
     ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.stroke();
   }
-  private label(p: Vec, text: string, color: string, dy = -14): void {
+  private label(p: Vec, text: string, color: string, dy = -14): boolean {
     const s = this.at(p), { ctx } = this;
-    if (!this.visible(s) || this.labels.some((l) => Math.abs(l.x - s.x) < 70 && Math.abs(l.y - s.y - dy) < 13)) return;
+    if (!this.visible(s) || this.labels.some((l) => Math.abs(l.x - s.x) < 70 && Math.abs(l.y - s.y - dy) < 13)) return false;
     this.labels.push({ x: s.x, y: s.y + dy });
     ctx.lineWidth = 3; ctx.strokeStyle = '#fff8e4';
     ctx.strokeText(text, s.x, s.y + dy);
     ctx.fillStyle = color; ctx.fillText(text, s.x, s.y + dy);
+    return true;
   }
   private line(a: Vec, b: Vec, color: string): void {
     const p = this.at(a), q = this.at(b), { ctx } = this;
@@ -82,7 +83,13 @@ export class DevOverlay {
     for (const d of t.doubts) { this.ring(d.at, 16, OLD); this.label(d.at, '?', OLD, 4); }
     for (const p of t.building) { this.ring(p.at, 12, '#1c6b3a'); this.label(p.at, BUILDING_NAMES[p.kind], '#1c6b3a', 26); }
     if (t.expansion) { this.ring(t.expansion, 20, '#1c6b3a', 3); this.label(t.expansion, tr('expansion', 'laajennus'), '#1c6b3a', -24); }
-    this.ring(t.foeBase, 24, BOT, 3); this.label(t.foeBase, tr('enemy base (belief)', 'vihollisen tukikohta (uskomus)'), BOT, -28);
+    if (t.foeBase) {
+      // Lähellä päärakennuksen nimi on samassa kohdassa: lappu nousee sen yläpuolelle eikä jää pois.
+      const at = t.foeBase, text = tr('enemy base (belief)', 'vihollisen tukikohta (uskomus)');
+      this.ring(at, 24, BOT, 3);
+      [-28, -42, -56, -70].some((dy) => this.label(at, text, BOT, dy));
+    }
+    for (const p of t.guesses) { this.ring(p, 14, OLD, 1.5); this.label(p, tr('unexplored start position', 'tutkimaton aloituspaikka'), OLD, -18); }
     if (t.target) { this.line(t.home, t.target, FORGED); this.ring(t.target, 18, FORGED, 3); this.label(t.target, tr('attack target', 'hyökkäyksen kohde'), FORGED, 34); }
   }
 }

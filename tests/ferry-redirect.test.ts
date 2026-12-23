@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { T, TPS, idx, type UnitKind, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
+import { settleIn } from '../src/sim/pigeons';
 
 const trees = { x0: 66, x1: 70, y0: 72, y1: 76 };
 /** Koti A lännessä, B idässä ja C etelässä. */
@@ -146,6 +147,72 @@ describe('lautan uusi kohde matkan aikana', () => {
     a.run(240 * TPS, () => { taken ||= known.some((u) => u.aboard !== 0); });
     expect(taken).toBe(false);
     expect(rest.every((u) => (unknown ? u.aboard === s.id : isleOf(u) === 'B'))).toBe(true); // tuntemattomaan rantaan ei pureta
+  });
+  // Laivan klikkauksesta lähtee viejä myös matkustajille. Se ei löydä heitä maista, mutta vasta laiva kertoo, ovatko he sen mukana.
+  const notices = (a: Arena): number[] => a.b.log.flatMap((l) => (l.msg?.k === 'courierLostUnits' ? [l.msg.count] : []));
+  const died = (a: Arena): number => a.b.log.filter((l) => l.msg?.k === 'unitPresumedDead').length;
+  for (const fate of ['elossa', 'kaatuneet', 'laiva upposi'] as const) it(`matkustajien viejä ei löydä heitä, ja he ovat ${fate}: ilmoitus vastaa totuutta`, () => {
+    const { a, s, us } = gone(false);
+    if (fate !== 'elossa') for (const u of us) { u.hp = 0; u.dead = true; }
+    if (fate === 'laiva upposi') { s.hp = 0; s.dead = true; }
+    couriers(a, 4); click(a, [s], ON.B);
+    let early = 0;
+    a.run(100 * TPS, () => { if (us.some((u) => a.b.ghosts.get(u.id)?.missing)) early++; });
+    a.run(140 * TPS);
+    if (fate === 'kaatuneet') {
+      // Laiva jäi purkurantaan etsimään heitä. Kun sen olisi pitänyt jo ehtiä perille, etsinnän tulos kerrotaan, mutta kuolemasta ei vielä tiedetä.
+      expect([notices(a), died(a)]).toEqual([[3], 0]);
+      expect(us.every((u) => { const g = a.b.ghosts.get(u.id)!; return g.lost && !g.missing; })).toBe(true);
+      couriers(a, 4); click(a, [s], ON.A); // tyhjän laivan seuraava kertomus ratkaisee
+    }
+    a.run(300 * TPS);
+    if (fate === 'elossa') {
+      expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
+      expect([early, notices(a), died(a)]).toEqual([0, [], 0]);
+    } else {
+      expect(notices(a).reduce((n, k) => n + k, 0)).toBeGreaterThanOrEqual(3);
+      expect(died(a)).toBe(fate === 'kaatuneet' ? 3 : 4);
+      expect(us.some((u) => a.b.ghosts.has(u.id))).toBe(false);
+    }
+  });
+  /** Laiva haki joukot jo takaisin ruumaan omistajan tietämättä. */
+  const reboard = (s: Unit, us: Unit[]): void => { for (const u of us) { u.aboard = s.id; u.x = s.x; u.y = s.y; s.cargo.push(u.id); } };
+  const kill = (us: Unit[]): void => { for (const u of us) { u.hp = 0; u.dead = true; } };
+  const ghosts = (a: Arena, us: Unit[]) => us.map((u) => a.b.ghosts.get(u.id));
+  it('laivan kertomus lastista löytää matkustajat, joita heidän oma viejänsä ei tavannut', () => {
+    const { a, s, us } = gone(false); reboard(s, us); couriers(a, 6);
+    a.command({ unitIds: ids(us), kind: 'none', points: [], stance: 'dontAttack' }); a.run(2);
+    a.command({ unitIds: [s.id], kind: 'none', points: [] });
+    a.until(() => ghosts(a, us).every((g) => g!.missing), 200 * TPS);
+    a.run(300 * TPS);
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost, g.aboard])).toEqual(us.map(() => [false, false, s.id]));
+    expect(died(a)).toBe(0);
+  });
+  for (const alive of [true, false]) it(`laivan viejä kaatuu matkalla: matkustajia ei julisteta kuolleiksi ennen kuin laivasta kuullaan (elossa ${alive})`, () => {
+    const { a, s, us } = gone(false); couriers(a, 4);
+    if (alive) reboard(s, us); else kill(us);
+    click(a, [s], ON.B); a.run(8 * TPS);
+    const e = a.b.expected.find((x) => x.unitIds.includes(s.id))!;
+    kill(a.w.units.filter((u) => u.id === e.courierId));
+    a.until(() => a.b.log.some((l) => l.msg?.k === 'courierLate'), 400 * TPS); a.run(150 * TPS);
+    expect(died(a)).toBe(0);
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost])).toEqual(us.map(() => [false, true]));
+    couriers(a, 4); a.command({ unitIds: [s.id], kind: 'none', points: [] }); a.run(500 * TPS);
+    expect(died(a)).toBe(alive ? 0 : 3);
+    expect(ghosts(a, us).every((g) => (alive ? g && !g.missing && !g.lost : !g))).toBe(true);
+  });
+  // Kyyhky kertoo vain, että laiva sai käskyn. Joukkojen oma viejä palaa myöhemmin tyhjin käsin.
+  for (const alive of [true, false]) it(`kyyhky laivalle ja viejä matkustajille: heitä ei julisteta kuolleiksi ennen kuin laivasta kuullaan (elossa ${alive})`, () => {
+    const { a, s, us } = gone(false);
+    if (alive) reboard(s, us); else kill(us);
+    const loft = a.raise('fortress', 10, 10); settleIn(a.put(0, 'pigeon', 11.5, 13.5), loft); couriers(a, 4); a.run(2);
+    a.command({ unitIds: [s.id], points: [ON.B], ferry: true, pigeon: true });
+    expect(a.b.expected.filter((e) => e.pigeon).map((e) => e.unitIds)).toEqual([[s.id]]);
+    expect(a.b.expected.some((e) => !e.pigeon && us.every((u) => e.unitIds.includes(u.id)))).toBe(true);
+    a.run(400 * TPS);
+    expect([notices(a), died(a)]).toEqual([[3], 0]); // sama tieto kummassakin: viejä ei löytänyt heitä
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost])).toEqual(us.map(() => [false, true]));
+    if (alive) expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
   });
   it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
     const { a, us } = gone(false), k = a.me.king;

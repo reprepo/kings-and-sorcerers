@@ -94,6 +94,29 @@ export function spawnAnchors(size: number = MAP_SIZE): Vec[] {
   return dirs.map(([ox, oy]) => ({ x: Math.floor(mid + ox * off) + 0.5, y: Math.floor(mid + oy * off) + 0.5 }));
 }
 
+/** Montako aloitussaarta Saariston kartalla on: aina kaksi enemmän kuin pelaajia, jotta oma paikka ei kerro vastustajan paikkaa. */
+export const homeIslesOf = (players: number): number => players + 2;
+// cos ja sin kulmasta 360° / n ilman trigonometriaa: tulos on sama kaikilla alustoilla.
+const TURN: Readonly<Record<number, readonly [number, number]>> = {
+  4: [0, 1], 5: [0.30901699437494745, 0.9510565162951535], 6: [0.5, 0.8660254037844386], 7: [0.6234898018587336, 0.7818314824680298],
+  8: [0.7071067811865476, 0.7071067811865476],
+};
+/**
+ * Saariston kaikki mahdolliset aloituspaikat, myös tyhjiksi jäävät. Aloitussaaret ovat kartan keskipisteen ympärillä samalla kehällä
+ * tasavälein, ja kehän kulma arvotaan: siksi muut paikat saadaan kiertämällä mitä tahansa yhtä aloituspaikkaa (start). Järjestys on
+ * kehän järjestys startista alkaen, eikä se kerro, mitkä paikat ovat käytössä. Kartan luonti (archipelago.ts) ja tekoäly käyttävät tätä.
+ */
+export function islandAnchors(start: Vec, mapSize: number, players: number): Vec[] {
+  const n = homeIslesOf(players), mid = mapSize / 2, [c, s] = TURN[n]!, out: Vec[] = [{ x: start.x, y: start.y }];
+  let dx = start.x - mid, dy = start.y - mid;
+  for (let k = 1; k < n; k++) {
+    const nx = dx * c - dy * s, ny = dx * s + dy * c;
+    dx = nx; dy = ny;
+    out.push({ x: Math.floor(mid + dx) + 0.5, y: Math.floor(mid + dy) + 0.5 });
+  }
+  return out;
+}
+
 // ---- Yksiköt ----
 export type Team = 0 | 1 | 2 | 3 | 4 | 5;     // puoli: samalla puolella olevat ovat liittolaisia
 export type PlayerId = 0 | 1 | 2 | 3 | 4 | 5; // katso docs/PELAAJAT.md
@@ -538,10 +561,23 @@ export interface RevealView {
   seaMines?: { id: number; team: Team; x: number; y: number }[]; // kaikkien merimiinat
   corpses?: CorpseView[];
   spellAreas?: SpellAreaView[];
-  fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
-  fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle
   lieEntries?: LieMsg[];     // jäsennellyt väärennökset kielen vaihtoa varten
+  fakes?: RevealLie[];       // samat väärennökset kartalla, samassa järjestyksessä kuin lies
+}
+/** Väärennetty tai kumitettu joukko ja rakennus sellaisena kuin se oli piirroksessa. */
+export interface LieUnit { kind: UnitKind; x: number; y: number; faction: Faction; color?: number }
+export interface LieHouse { kind: BuildingKind; x: number; y: number; size: number; faction: Faction; color?: number }
+/** Yhden väärennöksen paikat kartalla. Tyhjät kentät puuttuvat. */
+export interface RevealLie {
+  by?: Team;                 // tekijän puoli katsojan kannalta. Puuttuu alun tiedustelijalta, jonka piirrosta kukaan pelaaja ei väärentänyt
+  color?: number;            // tekijän tunnusväri, kun pelaajia on yli kaksi
+  delivered: boolean;
+  tiles?: number[];          // ruutu ja sen väärä maasto vuorotellen
+  units?: LieUnit[]; goneUnits?: LieUnit[];
+  houses?: LieHouse[]; goneHouses?: LieHouse[];
+  mines?: Vec[]; goneMines?: Vec[]; // merimiinat
+  order?: { kind: LetterView['kind']; from: Vec; to: Vec | null; was: Vec | null }; // to = väärennetty kohde, was = alkuperäinen
 }
 
 // ---- Väärentäminen (docs/VAIHE3.md) ----

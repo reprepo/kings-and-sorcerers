@@ -235,7 +235,7 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
       if (x < 0 || y < 0 || x >= N || y >= N) continue;
       const next = y * N + x;
       const kind = nav[next];
-      if (wade ? !wadeStep(nav, next, N, out) : open[kind] === 0) continue;
+      if (open[kind] === 0 || (wade && kind === WATER && !wadeStep(nav, next, N, out))) continue; // taulukko ensin: tämä käydään läpi joka naapurista
       const diagonal = dx !== 0 && dy !== 0;
       if (diagonal && (open[nav[cy * N + x]] === 0 || open[nav[y * N + cx]] === 0)) continue;
       if (diagonal && wade && !(wadeOpen(nav, cy * N + x, N) && wadeOpen(nav, y * N + cx, N))) continue;

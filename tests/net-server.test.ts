@@ -419,7 +419,7 @@ describe('ottelu verkon yli', () => {
 
   it('kun simi osaa luovutuksen, totuus paljastuu', async () => {
     const h = await host({
-      createMatch: (s) => { const m = createMatch(s); let over = false; const seat = (id: PlayerId) => ({ ...m.seat(id), reveal: () => ({ terrain: new Uint8Array(1), units: [], buildings: [], mines: [], fakeBridgeTiles: [], fakeMarks: [], lies: ['valhe'] }) });
+      createMatch: (s) => { const m = createMatch(s); let over = false; const seat = (id: PlayerId) => ({ ...m.seat(id), reveal: () => ({ terrain: new Uint8Array(1), units: [], buildings: [], mines: [], lies: ['valhe'] }) });
         return { step: () => m.step(), seat, get tick() { return m.tick; }, get over() { return over; }, resign: () => { over = true; } }; },
     });
     const [a, b] = await pair(h);
