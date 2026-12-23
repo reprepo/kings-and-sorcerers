@@ -149,10 +149,14 @@ export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind) && !u.thrall).map((u) => u.id);
 
 /** Yhteydessä olevat, joilla ei ole tehtävää. scout = kaikki tiedustelijat, myös lentävä ja purjehtiva. Lauttaa odottavalla on
- *  jonossa vaihe, ja kyydissä oleva on vapaa vasta, kun kuljetuskin seisoo jouten. */
+ *  jonossa vaihe. Kyydissä olevan käsky odottaa purkua, joten hän on vapaa, kun kuljetus seisoo jouten ilman tehtävää. */
 export function idleUnits(own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] {
-  const riding = (u: OwnView): boolean => { const c = u.aboard ? own.find((o) => o.id === u.aboard) : undefined; return !!u.aboard && (!c || c.state !== 'idle' || c.queue.length > 0); };
-  return own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId && u.queue.length === 0 && !riding(u)).sort((a, b) => a.id - b.id);
+  const waits = (u: OwnView): boolean => {
+    if (!u.aboard) return u.queue.length === 0;
+    const c = own.find((o) => o.id === u.aboard);
+    return !!c && c.state === 'idle' && c.queue.length === 0 && !c.duty;
+  };
+  return own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId && waits(u)).sort((a, b) => a.id - b.id);
 }
 
 /** Seuraava joutilas nykyisen valinnan jälkeen. */
