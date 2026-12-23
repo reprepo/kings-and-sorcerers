@@ -1127,3 +1127,15 @@ Kaksi tekoälyä, kartta 166, raja 70 min, sama koodi, vain kartta vaihtui. Yhde
 | **Keskiarvo** | **36,3** | **31,9** |
 
 Kaikki ottelut ratkesivat. Neljä ottelua ei riitä osoittamaan, että ottelut lyhenivät, mutta merkkejä pitenemisestä tai jumeista ei ole.
+
+## Laivasto odottaa lippulaivaa (23.12.2026)
+
+Käyttäjän päätös: samalla käskyllä lähtevät laivat kulkevat lippulaivan vauhtia, ja se on keskellä myös matkalla. Mittaus avomerellä, 60 ruudun matka, neljä muuta laivaa ja lippulaiva:
+
+| Muut laivat | Muut perillä ennen | Jälkeen | Bonuksen piirissä matkalla ennen | Jälkeen |
+|---|---|---|---|---|
+| 4 hävittäjää | 25 s | 87 s | 0,5/4 | 3,8/4 |
+| 2 taistelulaivaa, hävittäjä, ilmatorjunta | 55 s | 89 s | 0,7/4 | 3,8/4 |
+| 4 taistelulaivaa | 56 s | 89 s | 0,8/4 | 3,5/4 |
+
+Lippulaivan oma matka kesti noin 90 sekuntia kummallakin säännöllä, ja bonuksen luvut ovat keskiarvoja koko sen matkalta. Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.
