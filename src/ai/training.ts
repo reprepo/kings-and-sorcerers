@@ -8,7 +8,7 @@ import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
-import { X, glutted, shipProduct, shipsWanted } from './naval';
+import { X, glutted, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -133,6 +133,14 @@ export function runTraining(m: Mind, t: Training): void {
       // Ei säästetä sota-aluksiin: kokeiltu vaikealle (ydinlaivasto varauksella), ja vaikean ja tavallisen ottelut jäivät
       // useammin ratkaisematta, kun maihinnousujen joukot ohenivat (docs/VAIHE6.md, Merisota).
       if (v.resources.gold - cost.gold >= m.reserve.gold + FLEET_CUSHION.gold && v.resources.wood - cost.wood >= m.reserve.wood + FLEET_CUSHION.wood && !buy(b, war)) fleetKeep = Math.max(fleetKeep, foodOf(war));
+      continue;
+    }
+    // Ensimmäinen kuljetus menee muiden varausten edelle: ilman sitä ei vallata yhtään saarta, ja valmis telakka odotti laivaa
+    // jopa 0,9 minuuttia, kun kulta oli varattu tallille ja viisaiden tornille.
+    if (X(m, 'h') && !danger && unitCount(m, 'transportShip') === 0 && settledIsles(m) === 0) {
+      const { cost } = trainInfo('transportShip', v.faction);
+      if (game.train(b.id, 'transportShip') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; }
+      else m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
       continue;
     }
     if (!buy(b, 'transportShip') && unitCount(m, 'transportShip') === 0 && canSave(game.canTrain(b.id, 'transportShip'))) {
