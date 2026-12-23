@@ -68,6 +68,7 @@ export interface Ghost {
   cargo: number[];    // kuljetuksen kyydissä viimeksi tiedetyt joukot
   sought?: number;    // joukon oma viejä ei löytänyt sitä, mutta sen kuljetus on yhä matkalla (withCarrier): milloin viejä lähti. Ratkeaa, kun kuljetuksesta kuullaan (checkMissing)
   fetchBy?: { heard: number; by: number }; // kuljetus, jonka matkustajia etsitään: mihin mennessä sen pitäisi olla perillä, kun siitä kuultiin viimeksi hetkellä heard (overdue)
+  told?: number;      // kuljetus: milloin viestikyyhky kertoi sen saaneen käskyn. Kyyhky ei kerro muuta, joten seenAt ei muutu
   detour?: true;      // autolautta, jonka omistaja lähetti lasteineen tuntematonta rantaa kohti: seuraava käsky maalle purkaa lastin (commandUnits)
   raised?: { until: number; by: number; hp: number }; // luuranko: milloin se hajoaa, kuka sen nosti ja sen täysi kesto
   oars: boolean;      // Saariston lähetti tai scout: soutaa vedessä (kulkutapa 'row')
@@ -557,6 +558,8 @@ const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
   ownCarrier(g) && cargoOf(w, b, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
 /** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
 const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && movesTo(b, g.id).length === 0;
+/** Milloin kuljetuksesta on viimeksi kuultu mitä tahansa, myös pelkkä kyyhkyn tieto käskyn perilletulosta. */
+const heardOf = (c: Ghost): number => Math.max(c.seenAt, c.told ?? 0);
 /** Joukon oma kuljetus omistajan tiedon mukaan. Myös sellainen, jonka viejä ei palannut (lost): sen kohtaloa ei tiedetä. Kadonnut (missing) ei kelpaa. */
 function carrierOf(b: Belief, g: Ghost): Ghost | undefined {
   const c = g.aboard !== 0 ? b.ghosts.get(g.aboard) : undefined;
@@ -572,7 +575,7 @@ function withCarrier(w: World, b: Belief, g: Ghost, since: number): boolean {
   if (!c) return false;
   const coming = comingTo(b, c), legs = c.live ? legsOf(w, b, c) : [...coming.flatMap((p) => p.order.steps), ...c.queue];
   if (legs.some((s) => s.riders?.ids.includes(g.id) || s.mates?.some((m) => m.ship === c.id && m.ids.includes(g.id)))) return true;
-  return (c.live || c.seenAt > since || coming.length > 0) && (cargoOf(w, b, c).includes(g.id) || (!c.live && !!c.trip?.lift));
+  return (c.live || heardOf(c) > since || coming.length > 0) && (cargoOf(w, b, c).includes(g.id) || (!c.live && !!c.trip?.lift));
 }
 /** Hakeeko laiva maihin ehtineet matkustajansa takaisin (transport.ts, refetch): tyhjäkin laiva on silloin yhä heidän lauttansa. */
 const refetches = (steps: readonly (Step | null)[]): boolean => steps.some((s) => !!(s?.mates || s?.riders));
@@ -2125,7 +2128,8 @@ function loseGhost(w: World, g: Ghost): void {
  */
 function overdue(w: World, b: Belief, c: Ghost): boolean {
   if (c.live || comingTo(b, c).some((p) => p.late === undefined)) return false;
-  if (c.fetchBy?.heard !== c.seenAt) c.fetchBy = { heard: c.seenAt, by: c.seenAt + Math.max(LATE_EXTRA, estimateReturnTicks(w, b, c)) };
+  const heard = heardOf(c);
+  if (c.fetchBy?.heard !== heard) c.fetchBy = { heard, by: heard + Math.max(LATE_EXTRA, estimateReturnTicks(w, b, c)) };
   return w.tick >= c.fetchBy.by;
 }
 
@@ -2280,6 +2284,7 @@ function hearPigeon(w: World, b: Belief, pigeon: Unit, c: Courier): void {
   for (const id of told) {
     const g = b.ghosts.get(id);
     if (!g || g.live || g.seenAt > c.sentAt) continue;
+    if (isCarrier(g.kind)) g.told = w.tick;
     const r = claimOf(w, b, pigeon, c, g);
     if (!r) continue;
     g.stance = r.stance; g.hold = r.hold; g.returnHome = r.returnHome; g.repeat = r.repeat;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { T, TPS, idx, type UnitKind, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
+import { settleIn } from '../src/sim/pigeons';
 
 const trees = { x0: 66, x1: 70, y0: 72, y1: 76 };
 /** Koti A lännessä, B idässä ja C etelässä. */
@@ -199,6 +200,19 @@ describe('lautan uusi kohde matkan aikana', () => {
     couriers(a, 4); a.command({ unitIds: [s.id], kind: 'none', points: [] }); a.run(500 * TPS);
     expect(died(a)).toBe(alive ? 0 : 3);
     expect(ghosts(a, us).every((g) => (alive ? g && !g.missing && !g.lost : !g))).toBe(true);
+  });
+  // Kyyhky kertoo vain, että laiva sai käskyn. Joukkojen oma viejä palaa myöhemmin tyhjin käsin.
+  for (const alive of [true, false]) it(`kyyhky laivalle ja viejä matkustajille: heitä ei julisteta kuolleiksi ennen kuin laivasta kuullaan (elossa ${alive})`, () => {
+    const { a, s, us } = gone(false);
+    if (alive) reboard(s, us); else kill(us);
+    const loft = a.raise('fortress', 10, 10); settleIn(a.put(0, 'pigeon', 11.5, 13.5), loft); couriers(a, 4); a.run(2);
+    a.command({ unitIds: [s.id], points: [ON.B], ferry: true, pigeon: true });
+    expect(a.b.expected.filter((e) => e.pigeon).map((e) => e.unitIds)).toEqual([[s.id]]);
+    expect(a.b.expected.some((e) => !e.pigeon && us.every((u) => e.unitIds.includes(u.id)))).toBe(true);
+    a.run(400 * TPS);
+    expect([notices(a), died(a)]).toEqual([[3], 0]); // sama tieto kummassakin: viejä ei löytänyt heitä
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost])).toEqual(us.map(() => [false, true]));
+    if (alive) expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
   });
   it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
     const { a, us } = gone(false), k = a.me.king;
