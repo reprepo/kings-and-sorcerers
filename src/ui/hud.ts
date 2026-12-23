@@ -564,7 +564,7 @@ export class Hud {
     const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
     let mask = 0;
     for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
-    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
+    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.climate.shape}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
     // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
