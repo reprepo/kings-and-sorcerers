@@ -2,6 +2,7 @@
 // Harjoitusottelussa scoutin piirros on väärennetty.
 import { formatLieMsg, type LieMsg } from '../i18n';
 import { drawDisc, emptyChart } from './chart';
+import { lieUnits } from './deceit';
 import { forge, type Edit } from './forge';
 import type { BridgeSite } from './mapgen';
 import { makeOrder, receiveOrder } from './orders';
@@ -9,7 +10,7 @@ import { findPath, slotsAround } from './path';
 import { sameIsland } from './regions';
 import { disembark, embark } from './transport';
 import { atMain, centreOf, centreOfTile, nearestMain } from './places';
-import { MAP_SIZES, T, idx, passable, type Chart, type PlayerId, type UnitKind, type Vec } from './types';
+import { MAP_SIZES, T, idx, passable, type Chart, type Mark, type PlayerId, type RevealLie, type UnitKind, type Vec } from './types';
 import { drawBuildings } from './scouts';
 import { STATS, isSoldier } from './units';
 import { noticeable } from './weapons';
@@ -24,7 +25,7 @@ const DARK_MARGIN = 2.5;
 const ENEMY_GAP = 12;
 
 /** Mitä piirroksessa valehdeltiin. Kerrotaan vasta lopuksi. Tyhjä, kunnes scout on lähtenyt, ja aina, jos piirros on tosi. */
-export interface Deception { fakeBridgeTiles: number[]; fakeMarks: Vec[]; removedMarks: number }
+export interface Deception { fakeBridgeTiles: number[]; fakeMarks: Pick<Mark, 'kind' | 'x' | 'y'>[]; removedMarks: number; gone?: Mark[] } // gone = pyyhityt merkinnät
 
 export interface Envoy {
   owner: PlayerId; unit: Unit | null;
@@ -233,13 +234,13 @@ function falsify(w: World, e: Envoy, ids: number[], sketch: Chart, reachedFake: 
   const N = w.mapSize, { fake, real } = e;
   const edits: Edit[] = [];
   const fakeBridgeTiles: number[] = [];
-  let removedMarks = 0;
+  const gone: Mark[] = [];
   if (reachedFake) {
     for (const tile of fake.tiles) edits.push({ type: 'terrain', tile, value: T.BRIDGE });
     fakeBridgeTiles.push(...fake.tiles);
     const middle = centreOfTile(fake.tiles[Math.floor(fake.tiles.length / 2)], N);
     for (const m of sketch.marks.values()) {
-      if (isSoldier(m.kind) && dist(m, middle) < 12 && dist(m, middle) < dist(m, real.far)) { edits.push({ type: 'removeMark', id: m.id }); removedMarks++; }
+      if (isSoldier(m.kind) && dist(m, middle) < 12 && dist(m, middle) < dist(m, real.far)) { edits.push({ type: 'removeMark', id: m.id }); gone.push({ ...m }); }
     }
   }
   let fakeMarks: Vec[] = [];
@@ -254,19 +255,36 @@ function falsify(w: World, e: Envoy, ids: number[], sketch: Chart, reachedFake: 
     fakeMarks.forEach((p, i) => edits.push({ type: 'addMark', mark: { id: ids[i], kind: FAKE_ARMY[i], x: p.x, y: p.y, tick: w.tick } }));
   }
   if (edits.length > 0) forge(sketch, edits);
-  e.deception = { fakeBridgeTiles, fakeMarks: fakeMarks.map(vec), removedMarks };
+  e.deception = { fakeBridgeTiles, fakeMarks: fakeMarks.map((p, i) => ({ kind: FAKE_ARMY[i], ...vec(p) })), removedMarks: gone.length, gone };
 }
+
+/** Tiedustelijan turva päättyy vasta, kun piirros on perillä (belief.ts, collectSketches). */
+const isDelivered = (e: Envoy): boolean => !!e.unit && !e.unit.safe;
 
 /** Väärennökset jäsenneltyinä viesteinä ottelun loppuun. */
 export function lieEntriesOf(e: Envoy): LieMsg[] {
   if (!e.fakeIds) return [];
   if (!e.unit) return [{ k: 'envoyUndelivered' }];
   const { fakeBridgeTiles, fakeMarks, removedMarks } = e.deception;
-  const lies: LieMsg[] = [];
-  if (fakeBridgeTiles.length > 0) lies.push({ k: 'envoyFakeBridge' });
-  if (fakeMarks.length > 0) lies.push({ k: 'envoyFakeArmy', count: fakeMarks.length });
-  if (removedMarks > 0) lies.push({ k: 'envoyRemovedMarks', count: removedMarks });
+  const lies: LieMsg[] = [], late = isDelivered(e) ? {} : { undelivered: true as const };
+  if (fakeBridgeTiles.length > 0) lies.push({ k: 'envoyFakeBridge', ...late });
+  if (fakeMarks.length > 0) lies.push({ k: 'envoyFakeArmy', count: fakeMarks.length, ...late });
+  if (removedMarks > 0) lies.push({ k: 'envoyRemovedMarks', count: removedMarks, ...late });
   return lies;
+}
+
+/** Samat väärennökset kartalla, samassa järjestyksessä kuin lieEntriesOf. faction = kenen joukkoja merkinnät esittävät. */
+export function placesOf(w: World, e: Envoy): RevealLie[] {
+  const { fakeBridgeTiles, fakeMarks, gone } = e.deception, me = w.players[e.owner];
+  const faction = (w.players.find((p) => p.team !== me.team) ?? me).faction, delivered = isDelivered(e);
+  return lieEntriesOf(e).map((m): RevealLie => {
+    switch (m.k) {
+      case 'envoyFakeBridge': return { delivered, tiles: fakeBridgeTiles.flatMap((t) => [t, T.BRIDGE]) };
+      case 'envoyFakeArmy': return { delivered, units: lieUnits(fakeMarks, faction) };
+      case 'envoyRemovedMarks': return { delivered, goneUnits: lieUnits(gone ?? [], faction) };
+      default: return { delivered: false };
+    }
+  });
 }
 
 /** Väärennökset lauseina ottelun loppuun. */

@@ -11,7 +11,7 @@ import { MAP_SIZE, T, type BuildingKind, type Faction, type GameView, type OwnVi
 import { BUILD_GROUPS, buildOptions, dockHint, shipyardFail } from '../src/ui/economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, BUILDING_ACTION_KEYS, CARRIER_KEYS, COMBAT_KEYS, PRODUCT_KEYS, UNIT_KEYS, WORKER_KEYS } from '../src/ui/hotkeys';
 import { BUILDING_NAMES, KIND_NAMES } from '../src/ui/names';
-import { allShips, boardWarning, nearestSea, shipAtShore, unloadSpot, unloadWarning, type KnownAt } from '../src/ui/sea';
+import { allShips, boardWarning, cannotDig, nearestSea, ordersIntoWater, shipAtShore, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from '../src/ui/sea';
 
 afterEach(() => setLang(DEFAULT_LANG));
 
@@ -187,5 +187,45 @@ describe('ranta laivan kyytiin noustessa ja purettaessa', () => {
     expect(nearestSea(known, { x: 17.5, y: 4.5 })).toEqual({ x: 20.5, y: 4.5 });
     expect(nearestSea(known, { x: 25.2, y: 4.3 })).toEqual({ x: 25.2, y: 4.3 });
     expect(nearestSea(known, { x: 2.5, y: 4.5 }, 6)).toBeNull();
+  });
+});
+
+describe('kahlaaminen näkyy pelaajalle', () => {
+  const at = (kind: UnitKind, x: number, extra: Partial<OwnView> = {}): OwnView => ({ id: 1, kind, x, y: 10.5, live: true, burrowed: false, ...extra } as OwnView);
+  const t = terrain(), wet = { x: 20.5, y: 10.5 };
+
+  it('kursori varoittaa vain, kun käsky vie jonkun rantaveteen', () => {
+    const into = (kinds: UnitKind[], p = wet, attack = false, boats = false): boolean => ordersIntoWater(t, kinds.map((kind) => ({ kind })), p, attack, boats);
+    expect(into(['swordsman'])).toBe(true);
+    expect(into(['catapult', 'archer'])).toBe(true);           // jousimies kahlaa, katapultti jää rannalle
+    expect(into(['catapult', 'powderCart'])).toBe(false);
+    expect(into(['fighterShip', 'griffinRider'])).toBe(false);
+    expect(into(['archer'], wet, true)).toBe(false);           // hyökkäyskäsky ei vie ampujia veteen
+    expect(into(['swordsman'], wet, true)).toBe(true);
+    expect(into(['swordsman'], { x: 19.5, y: 10.5 })).toBe(false); // ranta
+    expect(into(['swordsman'], { x: 22.5, y: 10.5 })).toBe(false); // ulappa
+    expect(into(['swordsman'], { x: -1, y: 10.5 })).toBe(false);
+    expect(into(['scout'], wet, false, true)).toBe(false);     // Saaristossa scout soutaa
+    expect(into(['scout'])).toBe(true);
+  });
+
+  it('tilarivi laskee vain vedessä seisovat, joihin on yhteys', () => {
+    const known = knownOf(t);
+    expect(wadingCount(known, [at('swordsman', 20.5), at('archer', 19.5)])).toBe(1);
+    expect(wadingCount(known, [at('swordsman', 20.5, { live: false }), at('swordsman', 20.5, { aboard: 5 }), at('scout', 20.5, { rowing: true }), at('fighterShip', 20.5)])).toBe(0);
+  });
+
+  it('kaivautuminen estyy vain, kun jokainen pinnalla oleva M.O.L.E on vedessä tai jäällä', () => {
+    const known = knownOf(terrain((m) => { m[10 * N + 21] = T.ICE; }));
+    expect(cannotDig(known, [at('mole', 20.5), at('mole', 21.5), at('swordsman', 5.5)])).toBe(true);
+    expect(cannotDig(known, [at('mole', 20.5), at('mole', 19.5)])).toBe(false);
+    expect(cannotDig(known, [at('mole', 20.5, { live: false })])).toBe(false); // vanha tieto: käsky lähtee
+    expect(cannotDig(known, [at('mole', 19.5, { burrowed: true })])).toBe(false);
+    expect(cannotDig(known, [at('swordsman', 20.5)])).toBe(false);
+  });
+
+  it('haitat luetaan säännöistä', () => {
+    setLang('fi');
+    expect(wadingCost()).toBe('Rantavedessä 50 % hitaampi ja kärsii 25 % enemmän vahinkoa');
   });
 });

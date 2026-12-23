@@ -35,7 +35,7 @@ export interface Trip {
 interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop; mined: Uint8Array | null }
 
 interface Turn { p: Vec; i: number } // i = solmun järjestysnumero polulla
-interface LivePlan { path: number[] | null; length: number; key: string; leg: number; turns: Turn[]; tail: Vec[]; at: number }
+interface LivePlan { path: number[] | null; length: number; key: string; leg: number; turns: Turn[]; tail: Vec[]; at: number; foe: boolean }
 interface Cluster { key: string; kind: 'move' | 'attack'; confirmed: boolean; rep: number; ids: number[]; stops: Stop[] }
 
 export interface RouteCache {
@@ -410,24 +410,28 @@ function stillPath(w: World, c: RouteCache, x: Cluster, line: Line): Vec[] {
 /** Yhteydessä olevan joukon jäljellä oleva reitti. Taitekohdat lasketaan uudestaan vain, kun polku tai jono vaihtuu. */
 function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Vec[] {
   const a = u.active!;
-  const onWay = u.goal === a.points[a.leg]; // taistelun aikana polku vie muualle
+  const foe = strikesAt(w, u);
+  // Taistelun aikana polku vie muualle kuin käskyn pisteeseen. Klikatun kohteen luo kävelevän polku on silti sen oikea reitti.
+  const onWay = u.goal !== null && (u.goal === a.points[a.leg] || foe !== null);
   let plan = c.live.get(u.id);
-  const fresh = plan !== undefined && plan.key === key && plan.leg === a.leg &&
+  const fresh = plan !== undefined && plan.key === key && plan.leg === a.leg && plan.foe === (foe !== null) &&
     (!onWay || (plan.path === u.path && plan.length === u.path.length));
   if (!plan || !fresh) {
     const map = believedMap(w, u), points = line.parts[0].points, dest = a.dest;
     const way = wayOf(u), mud = roughFor(w, u, way), mined = line.parts[0].mined;
     const mudMask = w.climate.mudActive ? w.climate.mudMask : null;
-    const tiles = onWay ? u.path : findPath(map, u, points[0], way, mud, c.iceCost);
-    const end = pathEnd(tiles, u, points[0], w.mapSize);
+    const to = foe && u.goal ? u.goal : points[0];
+    // Perillä taisteleva ei kulje enää minnekään: haku kiertäisi sillan kautta tai tuntemattomien ruutujen yli kohteeseen, jota jo lyödään.
+    const tiles = onWay ? u.path : foe ? [] : findPath(map, u, to, way, mud, c.iceCost);
+    const end = pathEnd(tiles, u, to, w.mapSize);
     const turns = pull(map, way, u, tiles, onWay ? Math.min(u.pathI, tiles.length) : 0, end, mud);
     // Kun määränpää näkyy suoraan, pathI on jo polun lopussa: jäljellä on yksi suora.
     if (turns.length === 0 && tiles.length > 0) turns.push({ p: end, i: tiles.length - 1 });
     let tail: Vec[] = [];
-    if (u.cut && onWay) tail = [];
-    else {
-      if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost, mined);
-      else if (turns.length > 0) {
+    if (!u.cut || !onWay) {
+      // Kohdetta lyövän seuraava vaihe alkaa siitä, missä joukko seisoo: laivan tai joen takaisen kohteen luota ei pääsisi kävellen.
+      if (!foe && points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost, mined);
+      else if (!foe && turns.length > 0) {
         const out = turns.map((t) => t.p);
         finish(map, way, u, out, points[0], dest);
         turns[turns.length - 1].p = out[turns.length - 1];
@@ -436,11 +440,20 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
       const rest = line.parts.slice(1).map((p) => (p.map === u.claimed ? { ...p, map } : p));
       tail = tail.concat(chain(tail.at(-1) ?? turns.at(-1)?.p ?? u, rest, mudMask, c.iceCost));
     }
-    plan = { path: onWay ? u.path : null, length: tiles.length, leg: a.leg, key, turns, tail, at: 0 };
+    plan = { path: onWay ? u.path : null, length: tiles.length, leg: a.leg, key, turns, tail, at: 0, foe: foe !== null };
     c.live.set(u.id, plan);
   }
   if (onWay) plan.at = u.pathI; // taistelun aikana muistetaan, mihin asti oli kuljettu
   const out = [vec(u)];
-  plan.turns.forEach((t, k) => { if (t.i >= plan.at || k === plan.turns.length - 1) out.push(t.p); });
+  if (!foe || u.goal) plan.turns.forEach((t, k) => { if (t.i >= plan.at || k === plan.turns.length - 1) out.push(t.p); });
+  if (foe) out.push(vec(foe));
   return out.concat(plan.tail);
+}
+
+/** Kohta, johon perille ehtineen hyökkääjän viiva vedetään: klikattu kohde, jonka kimpussa se on, tai kahlaajalla hyökkäysalue. null = tavallinen reitti. */
+function strikesAt(w: World, u: Unit): Vec | null {
+  const a = u.active!;
+  if (a.kind !== 'attack' || !a.onsite || u.target === 0) return null;
+  if (a.targetId !== 0) return u.target === a.targetId ? w.byId.get(u.target) ?? null : null;
+  return u.wading ? a.points[a.leg] ?? null : null;
 }

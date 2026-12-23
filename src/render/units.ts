@@ -7,6 +7,7 @@ import { flapArt, teamArt, unitArt, type Art, type ArtName } from './art';
 import { BODY, Effects } from './effects';
 import { U } from './ground';
 import type { LightField } from './light';
+import type { Disc } from './light-cover';
 import { hash, TEXT_FONT } from './pen';
 import { CREW_LEVELS, WAKES } from './ships';
 import { SWINGS } from './troops';
@@ -91,7 +92,6 @@ function sprite(art: Art, name: ArtName, scale = 1): Sprite {
 }
 
 type InView = (x: number, y: number) => boolean;
-interface Disc { x: number; y: number; r: number }
 interface Box { x0: number; y0: number; x1: number; y1: number }
 
 const SAG = 0.02; // ympyrä piirretään monikulmiona, joten reuna on aavistuksen kaarta sisempänä

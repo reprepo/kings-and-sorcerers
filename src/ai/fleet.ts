@@ -166,7 +166,7 @@ const SIDES: Record<string, Vec> = { n: { x: 0, y: -1 }, e: { x: 1, y: 0 }, s: {
 const ports = new WeakMap<Mind, { id: number; version: number; at: Vec | null }>();
 export const forgetFleet = (m: Mind): void => { ports.delete(m); };
 /** Laivaston paikka kotitelakan edustalla: vettä noin 5,5 ruudun päässä telakan keskeltä merisivulla, telakan valossa
- *  (siellä laivat tottelevat heti). Talvella mieluiten avovettä kuin jäätä. null = valmista telakkaa ei ole. */
+ *  (siellä laivat tottelevat heti), mieluiten niin ulkona, etteivät rannasta kahlaavat yllä laivaan. Talvella mieluiten avovettä kuin jäätä. null = valmista telakkaa ei ole. */
 export function anchorage(m: Mind): Vec | null {
   const yard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
   if (!yard) return null;
@@ -180,7 +180,7 @@ export function anchorage(m: Mind): Vec | null {
       if (k !== T.WATER && k !== T.ICE) continue;
       const p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, c);
       if (d > 6.6) continue;
-      const s = Math.abs(d - 5.5) + (k === T.ICE ? 2 : 0) - ((p.x - c.x) * side.x + (p.y - c.y) * side.y) * 0.3;
+      const s = Math.abs(d - 5.5) + (k === T.ICE ? 2 : 0) + (deep(m, p) ? 0 : 6) - ((p.x - c.x) * side.x + (p.y - c.y) * side.y) * 0.3;
       if (s < score) { best = p; score = s; }
     }
   }
@@ -193,13 +193,17 @@ export function anchorage(m: Mind): Vec | null {
 export function runFleet(m: Mind, nav: Naval): void {
   const f = nav.fleet;
   noteShips(m, f);
+  const port = anchorage(m);
+  if (port) for (const b of ready(m, 'shipyard')) { // uudet laivat menevät suoraan odotuspaikkaan, myös pimeässä
+    if (b.id === ports.get(m)!.id && (!b.rally || gap(b.rally.at, port) > 1)) m.game.setRally(b.id, { kind: 'move', at: port });
+  }
+  offShore(m, nav, f, port); // joka ajatuksella: miekkamies kävelee näköpiiristä laivan viereen parissa sekunnissa
   if (m.tick - f.thinkAt < 2 * SECOND) return;
   f.thinkAt = m.tick;
   const all = warships(m), alive = new Set(all.map((u) => u.id));
   for (const u of all) if (!f.known.has(u.id)) { f.known.add(u.id); f.stats.built[u.kind] = (f.stats.built[u.kind] ?? 0) + 1; }
   for (const id of [...f.duty.keys()]) if (!alive.has(id)) f.duty.delete(id);
   for (const id of [...f.told.keys()]) if (!alive.has(id) && !m.v.own.some((u) => u.id === id)) f.told.delete(id);
-  const port = anchorage(m);
   // Lippulaiva taistelee (pelaajan lippulaiva odottaa oletuksena, kunnes sitä ammutaan); tulilaiva ei räjähdä telakan edustalla.
   for (const u of all) {
     if (!u.live || f.stanced.has(u.id)) continue;
@@ -208,7 +212,6 @@ export function runFleet(m: Mind, nav: Naval): void {
     f.stanced.add(u.id);
   }
   retreat(m, f, all, port);
-  offShore(m, nav, f);
   if (m.tick - f.sweepAt > 30 * SECOND) endSweep(m, nav); // maihinnousu ei enää kysy
   stepConvoys(m, nav, f, all, port);
   stepClearing(m, nav, f, all, port);
@@ -233,27 +236,50 @@ function retreat(m: Mind, f: Fleet, all: readonly OwnView[], port: Vec | null): 
     if (gap(u, port) > 6) tell(m, f, [u], 'port', 0, (us) => order(m, us, 'move', [port]));
   }
 }
-const STRIKER_NEAR = 3.5, STRIKER_CLEAR = 5; // lyövä joukko käy laivan kimppuun 3 ruudun päästä (sim/combat.ts)
+/** Rannan lyövät joukot huomataan tämän matkan päästä: ne ehtivät laivan viereen noin kolmessa sekunnissa. */
+const STRIKER_NEAR = 8;
+/** Näin kaukana kuljettavasta maasta laivaan ei ylletä: kahlaaja pääsee vain rannan viereiseen ruutuun, ja lyönti yltää siitä vajaat kaksi ruutua. */
+const DEEP = 3.6, BERTH_SEARCH = 9;
 /**
- * Joutilas laiva ei jää rantaan vihollisen lyövien joukkojen viereen: ne kahlaavat sen kimppuun. Se siirtyy lähimpään veteen, joka
- * on niistä tarpeeksi kaukana. Matkalla olevaan, lastaavaan, purkavaan tai ampuvaan laivaan ei kosketa: ne hoitaa niiden tehtävä.
+ * Joutilas laiva ei jää rantaan, josta lyövät joukot kahlaavat sen kimppuun: se siirtyy lähimpään veteen, johon ne eivät yllä. Laiva
+ * on joutilas myös, kun se ampuu itsestään (tila fighting): käskyn saaneet laivat ovat matkoilla, saattueissa tai rannan tyhjennyksessä,
+ * eikä niihin kosketa. Tyhjä kuljetuslaiva odottaa ulompana jo valmiiksi, koska pimeässä olevaa laivaa ei ehdi varoittaa. Vaurioitunut
+ * jää rantaan, jossa työläinen korjaa sen (repairShips).
  */
-function offShore(m: Mind, nav: Naval, f: Fleet): void {
-  const near = [...m.foes.values()].filter((o) => o.seen && m.tick - o.tick <= 3 * SECOND && wadesToShips(o.kind));
-  if (near.length === 0) return;
-  const busy = busyIds(nav), N = m.mapSize;
+function offShore(m: Mind, nav: Naval, f: Fleet, port: Vec | null): void {
+  const near = [...m.foes.values()].filter((o) => o.seen && m.tick - o.tick <= 3 * SECOND && wadesToShips(o.kind)), busy = busyIds(nav);
   for (const u of m.v.own) {
-    if (!isShip(u.kind) || u.thrall || !u.live || u.state !== 'idle' || busy.has(u.id) || (u.cargo?.length ?? 0) > 0) continue;
-    const foes = near.filter((o) => gap(o, u) < STRIKER_NEAR + STRIKER_CLEAR);
-    if (!foes.some((o) => gap(o, u) < STRIKER_NEAR)) continue;
-    let best: Vec | null = null, far = Infinity;
-    for (let y = Math.max(0, Math.floor(u.y) - 7); y <= Math.min(N - 1, Math.floor(u.y) + 7); y++) for (let x = Math.max(0, Math.floor(u.x) - 7); x <= Math.min(N - 1, Math.floor(u.x) + 7); x++) {
-      if (m.land[y * N + x] !== T.WATER) continue;
-      const p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, u);
-      if (d < far && foes.every((o) => gap(o, p) >= STRIKER_CLEAR)) { best = p; far = d; }
-    }
-    if (best) { const to = best; tell(m, f, [u], 'offshore', 4, (us) => order(m, us, 'move', [to])); }
+    if (!isShip(u.kind) || u.thrall || !u.live || (u.state !== 'idle' && u.state !== 'fighting') || busy.has(u.id) || (u.cargo?.length ?? 0) > 0) continue;
+    const duty = f.duty.get(u.id);
+    if (duty && duty !== 'guard' && duty !== 'repair') continue;
+    const danger = near.some((o) => gap(o, u) < STRIKER_NEAR), waits = u.kind === 'transportShip' && u.state === 'idle' && u.hp >= u.maxHp * 0.6;
+    if ((!danger && !waits) || deep(m, u)) continue;
+    const to = port && !danger && gap(u, port) < BERTH_SEARCH + 4 ? port : berth(m, u, near);
+    if (to) tell(m, f, [u], 'offshore', danger ? 2 : 20, (us) => order(m, us, 'move', [to]));
   }
+}
+/** Onko paikka niin kaukana maasta (tai jäästä), ettei rannasta yllä siihen. */
+function deep(m: Mind, p: Vec): boolean {
+  const N = m.mapSize, r = Math.ceil(DEEP);
+  for (let y = Math.max(0, Math.floor(p.y) - r); y <= Math.min(N - 1, Math.floor(p.y) + r); y++) for (let x = Math.max(0, Math.floor(p.x) - r); x <= Math.min(N - 1, Math.floor(p.x) + r); x++) {
+    const k = m.land[y * N + x];
+    if (k !== T.WATER && k !== T.UNKNOWN && gap({ x: x + 0.5, y: y + 0.5 }, p) < DEEP) return false;
+  }
+  return true;
+}
+/** Lähin tunnettu vesi, johon rannasta ei yllä. Jos sellaista ei ole lähellä, vesi mahdollisimman kaukana lyövistä joukoista. */
+function berth(m: Mind, u: OwnView, foes: readonly Vec[]): Vec | null {
+  const N = m.mapSize, close = foes.filter((o) => gap(o, u) < STRIKER_NEAR + BERTH_SEARCH), spots: { p: Vec; d: number }[] = [];
+  for (let y = Math.max(0, Math.floor(u.y) - BERTH_SEARCH); y <= Math.min(N - 1, Math.floor(u.y) + BERTH_SEARCH); y++) {
+    for (let x = Math.max(0, Math.floor(u.x) - BERTH_SEARCH); x <= Math.min(N - 1, Math.floor(u.x) + BERTH_SEARCH); x++) {
+      const p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, u);
+      if (m.land[y * N + x] === T.WATER && d <= BERTH_SEARCH) spots.push({ p, d });
+    }
+  }
+  spots.sort((a, b) => a.d - b.d);
+  const safe = spots.find((s) => deep(m, s.p));
+  if (safe || close.length === 0) return safe?.p ?? null;
+  return least(spots, (s) => -Math.min(...close.map((o) => gap(o, s.p))) + s.d * 0.2)?.p ?? null;
 }
 /** Laiva pois saattueesta ja rannan tyhjennyksestä. */
 function leave(f: Fleet, id: number): void {

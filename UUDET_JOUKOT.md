@@ -153,7 +153,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 | **Salama** | Kallis isku yhteen kohteeseen, osuu myös lentäviin ja laivoihin: 70–90 vahinkoa | 60 | heti |
 
 * **Jääsilta ja saaret:** silta riittää jokien yli. Saarten välissä on aina vähintään 10 ruutua vettä, joten kuljetuksia tarvitaan yhä. Peräkkäisiä siltoja ei voi ketjuttaa jään päältä. *(ehdotus)*
-* **Sulaminen hukuttaa** sillalla olevat kuten keväällä, joten silta voi olla myös ansa. Viimeiset 5 sekuntia jää halkeilee näkyvästi. *(ehdotus)*
+* **Sulaminen hukuttaa** sillalla olevat kuten keväällä, joten silta voi olla myös ansa. Rantaruudussa oleva jää kahlaamaan. Viimeiset 5 sekuntia jää halkeilee näkyvästi. *(ehdotus)*
 * **Laiva jumiin jäähän:** laivan päälle loitsittu jää pysäyttää sen **5 sekunniksi**. Sen jälkeen laiva rikkoo jään kuten nytkin.
 * **Sade kastelee ruudin:** sumun sisällä ruutikärry ei räjähdä, ja tulipallo tekee vain **puolet** vahingosta.
 * Loitsut vaikuttavat myös omiin joukkoihin. *(ehdotus)*

@@ -49,7 +49,7 @@ export interface Step {
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
-  mates?: { ship: number; ids: number[]; order: Order }[]; // kaukaisten lauttojen matkustajat ja heidän käskynsä. Jos he ehtivät jo maihin, lautta hakee heidät (transport.ts, refetch)
+  mates?: { ship: number; ids: number[]; order: Order; back?: true }[]; // kaukaisten lauttojen matkustajat ja heidän käskynsä. Jos he ehtivät jo maihin, lautta hakee heidät (transport.ts, refetch). back = se on jo palannut purkupaikkaan
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
 }
@@ -374,6 +374,7 @@ export interface Unit {
   promotion: Promotion | null; // oppilaan ylennys on käynnissä sanctumin (aboard) sisällä
   cargo: number[];         // kuljetuksen kyydissä olevat nousujärjestyksessä
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
+  landing?: { ids: number[]; at: Vec; shore: Vec }; // kuljetuksen viimeisin purku: ketkä, missä kuljetus oli ja mihin he nousivat (transport.ts, refetch)
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
   loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   unqueued?: (Unqueue & { seq: number })[]; // jonosta poistetut rakennukset, joiden rakennuskäsky on vielä matkalla (orders.ts)

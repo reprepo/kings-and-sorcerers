@@ -26,7 +26,7 @@ const LEVELS: readonly Level[] = ['easy', 'normal', 'hard'];
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
 interface Set_ { s: Stage; m: Mind; w: War; home: Vec }
 
-/** Mannerkartta, oma tukikohta kaikkine rakennuksineen ja armeija. Vihollisen päärakennus on tiedossa 60 ruudun päässä. */
+/** Mannerkartta, oma tukikohta kaikkine rakennuksineen ja armeija. Vihollisen aloituspaikka-arvaus on 60 ruudun päässä. */
 function camp(level: Level, who: 0 | 1, change: (v: GameView, home: Vec) => void = () => {}, minutes = 20): Set_ {
   const s = stage((v) => {
     v.tick = minutes * MIN;
@@ -44,6 +44,8 @@ function camp(level: Level, who: 0 | 1, change: (v: GameView, home: Vec) => void
   look(m);
   return { s, m, w: createWar(m), home: m.home };
 }
+/** Vihollisen päärakennus on kartalla. */
+const foeAt = (v: GameView, x: number, y: number): void => { v.chart.buildings.set(900, { id: 900, kind: 'main', x: Math.floor(x) - 1, y: Math.floor(y) - 1, size: 3, tick: 1 }); };
 const later = (o: Set_, seconds: number): void => { o.s.view.tick += seconds * TPS; look(o.m); };
 const to = (s: Stage, id: number): CommandSpec[] => s.orders.filter((o) => o.unitIds.includes(id));
 /** Armeija matkalla: koko joukko ja minikomentaja paikassa at, valossa. */
@@ -159,18 +161,20 @@ describe('ruutikärry (Brute)', () => {
 
   it('vain vaikea jättää kärryn ansaksi vihollisen reitille', () => {
     for (const level of LEVELS) {
-      const o = camp(level, 0, (v, h) => { v.own.push(unit(v, 300, 'powderCart', { x: h.x, y: h.y - 4 })); });
-      runCarts(o.m, createCarts(), o.w);
-      const trap = to(o.s, 300).find((c) => c.trap);
-      expect(trap !== undefined, level).toBe(level === 'hard');
-      if (trap) expect(gap(trap.points[0], o.home)).toBeGreaterThan(10);
+      for (const known of [true, false]) { // reitti tiedetään vain, kun tukikohta on löydetty
+        const o = camp(level, 0, (v, h) => { v.own.push(unit(v, 300, 'powderCart', { x: h.x, y: h.y - 4 })); if (known) foeAt(v, N - h.x, N - h.y); });
+        runCarts(o.m, createCarts(), o.w);
+        const trap = to(o.s, 300).find((c) => c.trap);
+        expect(trap !== undefined, `${level}, ${known}`).toBe(level === 'hard' && known);
+        if (trap) expect(gap(trap.points[0], o.home)).toBeGreaterThan(10);
+      }
     }
   });
 });
 
 describe('miinalaiva (Saaristo)', () => {
   const sea = (level: Level, change: (v: GameView) => void = () => {}) => {
-    const s = stage((v) => { harbour(v, 20, { soldiers: 16 }); v.own.push(unit(v, 310, 'fighterShip', { x: 53, y: 78 })); change(v); });
+    const s = stage((v) => { harbour(v, 20, { soldiers: 16 }); v.own.push(unit(v, 310, 'fighterShip', { x: 53, y: 78 })); foeAt(v, 19.5, 25.5); change(v); });
     const m = createMind(s.game, SKILLS[level], new Dice(`miina/${level}`));
     m.foeHomes.splice(0, m.foeHomes.length, { x: 19.5, y: 25.5 });
     look(m);
@@ -201,6 +205,12 @@ describe('miinalaiva (Saaristo)', () => {
     expect(hard.length).toBeGreaterThan(normal.length);
     expect(hard.length).toBeLessThanOrEqual(12);
     expect(hard.some((p) => gap(p, dock) > 14)).toBe(true);
+  });
+
+  it('kun vihollisen tukikohtaa ei tiedetä, meritietä ei miinoiteta arvauksen varaan', () => {
+    const { s, m } = sea('hard', (v) => { layer(v); v.chart.buildings.clear(); });
+    runMinelayer(m, createMinelayer());
+    expect(s.orders.filter((o) => o.kind === 'mine')).toEqual([]);
   });
 
   it('vain vaikea raivaa kartalle merkityt vihollisen miinat, eikä sotalaivan vierestä', () => {

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { findThreat } from '../src/ai/defence';
 import { createAi, type Level } from '../src/ai/index';
-import { isleAt, ringHomes } from '../src/ai/isles';
+import { isleAt } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
 import { createMind, look, type Mind } from '../src/ai/mind';
 import { createNaval, fleeBySea, isleNear, navalWants, parted, runNaval, sameIsle, shipyardSpot, type Naval } from '../src/ai/naval';
@@ -12,7 +12,7 @@ import { createTraining, runTraining } from '../src/ai/training';
 import { createWar, homeTroops } from '../src/ai/war';
 import { BUILDINGS } from '../src/sim/data';
 import { computeRegions, shoreAt } from '../src/sim/regions';
-import { MAP_SIZES, T, TPS, type CommandSpec, type GameView, type PlayerId, type UnitKind } from '../src/sim/types';
+import { MAP_SIZES, T, TPS, islandAnchors, type CommandSpec, type GameView, type PlayerId, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
 import { N, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
 
@@ -38,8 +38,9 @@ describe('saaret omasta kartasta', () => {
     expect(sameIsle(m, m.home, { x: 60.5, y: 10.5 })).toBe(true);
     // Vedessä oleva piste kuuluu lähimpään saareen, jos ranta on lähellä.
     expect(isleNear(m, { x: 54.5, y: 78.5 })).toBe(home);
-    // Kehän vastapäätä arvataan vihollisen koti (2 pelaajaa = 180 astetta).
-    expect(ringHomes({ x: 78.5, y: 79.5 }, N, 2)[0]).toEqual({ x: 17.5, y: 16.5 });
+    // Vihollinen voi olla millä tahansa muulla aloitussaarella: arvauksia on enemmän kuin vastustajia.
+    expect(m.homeSpots).toEqual(islandAnchors(m.start, N, 2).slice(1));
+    expect(m.guesses.length).toBeGreaterThan(1);
   });
 
   it('Mantereella saaria ei ole: kävelykartta on maakartta, eikä mikään ole eri saarella', () => {

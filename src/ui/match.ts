@@ -5,10 +5,11 @@ import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
 import { createGame } from '../sim/game';
 import { AIRCRAFT, BUILDINGS, CATAPULT_TREE_HITS, FOOD_MAX, TRAINING, autoUnlocked, buildingAllowed, canAimTower, canPromoteIn, canRally, isCarrier, isCaster, isMachine, isMain, isShip, satisfiesBuilding } from '../sim/data';
-import { MAP_SIZE, mapSizeOf, type AutoKind, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TrainableKind, type TutorialState, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, PLAYER_COLOR_HEX, mapSizeOf, type AutoKind, type BuildingKind, type BuildingView, type CommandSpec, type Faction, type Game, type GameView, type MineView, type OwnView, type PlaceResult, type ProductKind, type RallyPoint, type RevealView, type RouteView, type SpectatorMode, type SpellKind, type TutorialGame, type TutorialPermissions, type TrainableKind, type TutorialState, type UnitKind, type Vec } from '../sim/types';
 import { TOWERS, flies } from '../sim/units';
 import type { Overlay, Renderer } from '../render/renderer';
 import { buildingIcon, magicIcon, unitIcon } from '../render/icons';
+import { lieBounds, lieColor } from '../render/lie-places';
 import { MAGIC_ICONS } from '../render/magic-art';
 import { button, h } from './dom';
 import {
@@ -37,7 +38,7 @@ import {
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
 import { canForge, castGuide, spellsFor, type SpellTarget, thrallHelp } from './magic';
-import { allShips, beyondWading, boardWarning, cannotHitReason, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
+import { allShips, beyondWading, boardWarning, cannotDig, cannotHitReason, nearestSea, ordersIntoWater, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -609,7 +610,7 @@ export class Match {
       carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
-      tutorial: tutPerms, mapKind: this.view.mapKind,
+      tutorial: tutPerms, mapKind: this.view.mapKind, wading: wadingCount(this.knownAt, units),
     });
     if (this.tutorialState && this.tutorialPanel) {
       const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
@@ -678,9 +679,12 @@ export class Match {
         const r = this.game.reveal();
         this.revealView = r;
         this.renderer.showReveal(r);
-        this.renderer.zoomAt(innerWidth / 2, innerHeight / 2, 0.01); // koko kartta näkyviin
-        return r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies;
+        return (r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies).map((text, i) => {
+          const lie = r.fakes?.[i], color = lie ? lieColor(lie) : null;
+          return { text, color: color === null ? null : PLAYER_COLOR_HEX[color] ?? null, onMap: !!lie && lieBounds(lie, mapSizeOf(r.terrain)) !== null };
+        });
       },
+      pick: (i, cover) => this.renderer.showLie(i, cover),
       first: retryButton(this.tutorialState, text.tone, (step) => this.act.retryStep?.(step)),
       actions: this.net?.rematch?.parts ?? (this.tutorial
         ? [
@@ -1727,7 +1731,13 @@ export class Match {
   toggleBurrow(): void {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.burrow) { this.denyLocked(); return; }
-    this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) });
+    const on = nextBurrow(this.units(), this.requested);
+    if (on && cannotDig(this.knownAt, this.units())) {
+      this.audio.play('uiError');
+      this.hud.say(tr('M.O.L.E cannot burrow in water or on ice', 'M.O.L.E ei voi kaivautua vedessä eikä jäällä'));
+      return;
+    }
+    this.order({ type: 'burrow', on });
   }
   /** Kilpimuuri (X): kilpimiehet suojaavat takanaan olevia nuolilta ja kulkevat hitaammin. */
   toggleShieldWall(): void {
@@ -3067,6 +3077,9 @@ export class Match {
       const hitters = target && armed ? units.filter((u) => u.id !== target.id).map((u) => u.kind) : [];
       const why = target && armed ? cannotHitReason(hitters, { offshore: beyondWading(this.view.chart.terrain, hitters, target), unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
       if (why) lines.push({ text: why, cls: 'attack' });
+      // Vain siirtymiskäsky: metsään, kaivokselle, kyytiin ja kohteen luo mennään maata pitkin.
+      const walk = !foe && !raze && !this.placing && !this.picking && (aim === 'move' || aim === 'attack' || aim === 'fight' || aim === 'patrol' || (!aim && !this.friendlyAt(this.input.x, this.input.y)));
+      if (walk && ordersIntoWater(this.view.chart.terrain, units, this.renderer.screenToTile(this.input.x, this.input.y), aim === 'attack', this.view.mapKind === 'archipelago')) lines.push({ text: wadingCost(), cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
       if (n) {
