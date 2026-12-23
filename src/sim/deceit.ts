@@ -2,7 +2,7 @@
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
 import { formatLieMsg, type LieMsg } from '../i18n';
 import { BUILDINGS, FORGE, PUPIL_FORGE, SEA_MINE, TRAINING, forgeReaches, isForger } from './data';
-import { forge, newest, type Edit } from './forge';
+import { bared, forge, newest, wetIn, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
 import { isSea } from './regions';
@@ -26,6 +26,8 @@ export interface Forgery {
   // Kunkin väärentäjän omat muutokset: ne hän näkee oppilaan hallinnassa myös PUPIL_FORGE.see-rajan takana. ids = lisätyt merkinnät,
   // rakennukset ja miinat, tiles = oppilaan hallinnassa muutetut ruudut. Samaa piirrosta voi väärentää usea pelaaja.
   drawn?: Map<PlayerId, { tiles: Set<number>; ids: Set<number> }>;
+  // Kuka muutti ruutua viimeksi ja kuka poisti oikean merkinnän, ja milloin kukin aloitti: lopussa jokaiselle kerrotaan omat muutoksensa.
+  authors?: { tiles: Map<number, PlayerId>; gone: Map<number, PlayerId>; since: Map<PlayerId, number> };
   mines: Map<number, SeaMineMark>; goneMines: SeaMineMark[]; // olemattomat miinat ja poistetut oikeat
 }
 
@@ -169,7 +171,8 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number,
       const { size } = BUILDINGS[e.kind], box = { x: e.x, y: e.y, size };
       if (!inMap(e.x, e.y, N) || !inMap(e.x + size - 1, e.y + size - 1, N)) return null;
       if (tilesOf(box, N).some(covered)) return 'covered';
-      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: ageAt(sketch, tilesOf(box, N), latest), ...livery() } };
+      const wet = wetIn(sketch.terrain, e.kind, e.x, e.y, size);
+      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: ageAt(sketch, tilesOf(box, N), latest), ...(wet ? { wet } : {}), ...livery() } };
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
     case 'removeBuilding': return sketch.buildings.has(e.id) ? { type: 'removeBuilding', id: e.id } : 'none';
@@ -192,7 +195,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   // Oppilaan muutokset tarkistetaan siitä, mitä hän näkee: vastaus ei saa kertoa mitään näkymättömästä.
   const seen = limit ? nearSketch(w, me, sketch, limit) : draft, touched: number[] = [];
   let next = ids.next;
-  const steps: { edit: Edit; mark?: Mark; house?: BuildingMark; mine?: SeaMineMark }[] = [], was = new Map<number, number>();
+  const steps: { edit: Edit; mark?: Mark; house?: BuildingMark; mine?: SeaMineMark }[] = [], was = new Map<number, number>(), before = forgeryOf(w, sketch);
   for (const e of edits) {
     const edit = edited(seen, e, latest, () => next++, (faction) => liveryOf(w, me, faction));
     // Vapautunut scout on voinut jo nähdä rakennuksen, joka hallinnan aikana oli piilossa: totuus jää silloin voimaan.
@@ -204,6 +207,13 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       for (const t of tiles) if (!was.has(t)) was.set(t, draft.terrain[t]);
       steps.push({ edit: one, house, ...(one.type === 'removeMark' ? { mark: draft.marks.get(one.id)! } : one.type === 'removeMine' ? { mine: draft.seaMines.get(one.id)! } : {}) });
       forge(draft, [one], latest);
+      // Oman väärennetyn rakennuksen alta palaa entinen maasto. Oppilas ei näe sitä kaikkialta, joten hänen jäljiltään jää ruohoa.
+      if (one.type === 'removeBuilding' && !limit && before?.houses.has(one.id)) {
+        forge(draft, tiles.flatMap((t): Edit[] => {
+          const value = before.tiles.get(t)?.was; // BUILDING = paikalta oli ensin pyyhitty oikea rakennus
+          return value === undefined || value === T.BUILDING ? [] : [{ type: 'terrain', tile: t, value }];
+        }), latest);
+      }
       return tiles;
     };
     if (limit) {
@@ -227,16 +237,24 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   Object.assign(sketch, draft);
   const f = record(w, u, me, sketch);
   f.changed = w.tick;
+  const authors = (f.authors ??= { tiles: new Map(), gone: new Map(), since: new Map() });
+  if (!authors.since.has(me)) authors.since.set(me, w.tick);
+  /** Tiedustelija on voinut nähdä poistetun uudestaan: toinen poisto korvaa ensimmäisen. */
+  const drop = <M extends { id: number }>(list: M[], m: M): void => {
+    const i = list.findIndex((o) => o.id === m.id);
+    if (i < 0) list.push(m); else list[i] = m;
+    authors.gone.set(m.id, me);
+  };
   for (const { edit, mark, house, mine } of steps) {
     // Oman väärennöksen poistaminen vain kumoaa sen.
     if (edit.type === 'addMark') f.marks.set(edit.mark.id, edit.mark);
-    else if (edit.type === 'removeMark') { if (!f.marks.delete(edit.id)) { f.goneMarks.push(mark!); (f.goneIds ??= new Set()).add(edit.id); } }
+    else if (edit.type === 'removeMark') { if (!f.marks.delete(edit.id)) { drop(f.goneMarks, mark!); (f.goneIds ??= new Set()).add(edit.id); } }
     else if (edit.type === 'addBuilding') f.houses.set(edit.mark.id, edit.mark);
-    else if (edit.type === 'removeBuilding') { if (!f.houses.delete(edit.id)) { f.goneHouses.push(house!); (f.goneIds ??= new Set()).add(edit.id); } }
+    else if (edit.type === 'removeBuilding') { if (!f.houses.delete(edit.id)) { drop(f.goneHouses, house!); (f.goneIds ??= new Set()).add(edit.id); } }
     else if (edit.type === 'addMine') {
       f.mines.set(edit.mark.id, edit.mark);
       w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi
-    } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) f.goneMines.push(mine!);
+    } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) drop(f.goneMines, mine!);
   }
   f.drawn ??= new Map();
   const own = f.drawn.get(me) ?? { tiles: new Set(), ids: new Set() };
@@ -246,6 +264,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   for (const [t, value] of was) {
     const first = f.tiles.get(t)?.was ?? value, now = sketch.terrain[t];
     if (first === now) f.tiles.delete(t); else f.tiles.set(t, { was: first, now });
+    authors.tiles.set(t, me);
   }
   return 'ok';
 }
@@ -329,12 +348,12 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   c.forged = makeOrder(w, u.owner, {
     unitIds: [], kind, points: go ? [clampToMap(at!, w.mapSize)] : [],
     ...(stance ? { stance } : {}), ...(fight ? { fight } : {}),
-    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}), ...(old.autocast ? { autocast: old.autocast } : {}), ...(old.shieldWall !== undefined ? { shieldWall: old.shieldWall } : {}), ...(old.land !== undefined ? { land: old.land } : {}),
+    ...(old.returnHome !== undefined ? { returnHome: old.returnHome } : {}), ...(old.repeat !== undefined ? { repeat: old.repeat } : {}), ...(old.hold !== undefined ? { hold: old.hold } : {}), ...(old.burrow !== undefined ? { burrow: old.burrow } : {}), ...(old.autocast ? { autocast: old.autocast } : {}), ...(old.shieldWall !== undefined ? { shieldWall: old.shieldWall } : {}), ...(old.land !== undefined ? { land: old.land } : {}),
     ...(old.trap !== undefined ? { trap: old.trap } : {}), ...(old.trapAll !== undefined ? { trapAll: old.trapAll } : {}),
   }, c.todo.map((t) => ({ id: t.id, kind: t.kind, x: t.at.x, y: t.at.y })), old.chart, old.seq);
   c.forged.from = old.from;
   for (const s of c.forged.steps) s.from = old.from;
-  record(w, u, me, c);
+  record(w, u, me, c).by = me; // edellisen väärentäjän sisältö korvautui
   return 'ok';
 }
 
@@ -370,6 +389,26 @@ function placesOf(w: World, me: PlayerId, f: Forgery, under: ReadonlySet<number>
   });
 }
 
+/** Ruudut, joiden muutos johtuu vain rakennuksesta: lisätyn rakennuksen pohja ja se, mitä poistetun paikalle jää. Muuten maalattu ei kuulu näihin. */
+function underHouses(f: Forgery, N: number): Set<number> {
+  const out = new Set([...f.houses.values()].flatMap((b) => tilesOf(b, N)));
+  for (const b of f.goneHouses) for (const [t, value] of bared(b, N)) if (f.tiles.get(t)?.now === value) out.add(t);
+  return out;
+}
+/** Usean pelaajan väärentämä piirros jaettuna tekijöittäin. */
+function byAuthor(f: Forgery): Forgery[] {
+  const { authors, drawn } = f;
+  if (!authors || authors.since.size < 2) return [f];
+  return [...authors.since].map(([by, tick]) => {
+    const added = <M>(all: Map<number, M>): Map<number, M> => new Map([...all].filter(([id]) => drawn?.get(by)?.ids.has(id)));
+    const gone = <M extends { id: number }>(all: M[]): M[] => all.filter((m) => authors.gone.get(m.id) === by);
+    return {
+      ...f, by, tick, tiles: new Map([...f.tiles].filter(([t]) => authors.tiles.get(t) === by)), marks: added(f.marks), houses: added(f.houses), mines: added(f.mines),
+      goneMarks: gone(f.goneMarks), goneHouses: gone(f.goneHouses), goneMines: gone(f.goneMines),
+    };
+  });
+}
+
 /** Kaikkien pelaajien väärennökset jäsenneltyinä katsojan kannalta. */
 export const forgeryLieEntries = (w: World, me: PlayerId): LieMsg[] => forgeryReports(w, me).map((r) => r.entry);
 
@@ -378,7 +417,7 @@ export function forgeryReports(w: World, me: PlayerId): { entry: LieMsg; at: Rev
   const side = w.players[me].team;
   const role = (id: PlayerId): 'me' | 'ally' | 'foe' => (id === me ? 'me' : w.players[id].team === side ? 'ally' : 'foe');
   const N = w.mapSize;
-  return w.forgeries.flatMap((f): { entry: LieMsg; at: RevealLie }[] => {
+  return w.forgeries.flatMap((f) => ('order' in f.thing ? [f] : byAuthor(f))).flatMap((f): { entry: LieMsg; at: RevealLie }[] => {
     const s = Math.floor(f.tick / TPS);
     const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     if ('order' in f.thing) {
@@ -394,7 +433,7 @@ export function forgeryReports(w: World, me: PlayerId): { entry: LieMsg; at: Rev
     const addedHouses = countKinds([...f.houses.values()].map((m) => m.kind));
     const goneUnits = countKinds(f.goneMarks.map((m) => m.kind));
     const goneHouses = countKinds(f.goneHouses.map((b) => b.kind));
-    const under = new Set([...f.houses.values(), ...f.goneHouses].flatMap((b) => tilesOf(b, N)));
+    const under = underHouses(f, N);
     const paintedMap = new Map<number, number>();
     for (const [t, { now }] of f.tiles) if (!under.has(t)) paintedMap.set(now, (paintedMap.get(now) ?? 0) + 1);
     const painted = [...paintedMap];

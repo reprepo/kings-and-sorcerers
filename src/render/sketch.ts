@@ -82,7 +82,7 @@ export class SketchLayer {
       if (!f) { f = new Figure(this.art, m.id); this.figures.set(m.id, f); this.marks.addChild(f.root); }
       if (!(f.root.visible = inView(m.x, m.y))) continue;
       const age = Math.min(1, Math.max(0, tick - m.tick) / MARK_FADE_TICKS);
-      f.set({ kind: m.kind, faction, look: 'mark', now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: 1 - 0.55 * age });
+      f.set({ kind: m.kind, faction: m.faction ?? faction, look: 'mark', now, tilePx, x: m.x, y: m.y, dx: hash(m.id, 8) < 0.5 ? -1 : 1, dy: 0, alpha: 1 - 0.55 * age });
       f.root.rotation = (hash(m.id, 9) - 0.5) * 0.16;
     }
     for (const [id, f] of this.figures) if (!chart.marks.has(id)) { f.root.destroy({ children: true }); this.figures.delete(id); }
@@ -90,7 +90,7 @@ export class SketchLayer {
 
     const links: Links = addLinks(new Set(), chart.buildings.values(), this.mapSize);
     for (const b of chart.buildings.values()) {
-      const e: Entry = { key: '', mode: 'chart', enemy: true, faction, mask: b.size === 1 ? maskAt(links, b.x, b.y, this.mapSize) : sides(links, b, this.mapSize), b: { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] } };
+      const e: Entry = { key: '', mode: 'chart', enemy: true, faction: b.faction ?? faction, mask: b.size === 1 ? maskAt(links, b.x, b.y, this.mapSize) : sides(links, b, this.mapSize), b: { ...b, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [] } };
       let h = this.houses.get(b.id);
       if (!h) { h = new House(this.art, e); this.houses.set(b.id, h); this.buildings.addChild(h.root); }
       h.root.visible = inView(h.c.x, h.c.y);

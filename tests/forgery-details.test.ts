@@ -1,0 +1,134 @@
+// Väärennösten yksityiskohdat: asetukset säilyvät, kumitetun ja lisätyn telakan vesi, ja lopussa jokainen maalattu ruutu ja jokainen tekijä kerrotaan.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_LANG, setLang } from '../src/i18n';
+import { refresh } from '../src/sim/belief';
+import { forgeLetter, forgeSketch, forgeryLies, forgeryReports, openSketch } from '../src/sim/deceit';
+import { release } from '../src/sim/magic';
+import { makeOrder, receiveOrder } from '../src/sim/orders';
+import { T, idx, type Chart, type MapEdit, type PlayerId, type Vec } from '../src/sim/types';
+import type { Unit } from '../src/sim/world';
+import { applyDraft } from '../src/ui/draft';
+import { DUEL, arena, type Arena, type Seats } from './arena';
+
+beforeAll(() => setLang('fi'));
+afterAll(() => setLang(DEFAULT_LANG));
+
+const FFA: Seats = [{ team: 0, base: { x: 15.5, y: 15.5 } }, { team: 1, base: { x: 80.5, y: 80.5 } }, { team: 2 as never, base: { x: 15.5, y: 80.5 } }];
+const box = (x: number, y: number, n: number): number[] => Array.from({ length: n * n }, (_, i) => idx(x + (i % n), y + Math.floor(i / n)));
+const paint = (tiles: number[], value: number): MapEdit[] => tiles.map((tile) => ({ type: 'terrain', tile, value }));
+const letGo = (a: Arena, u: Unit): void => { const by = u.master; release(a.w, u); refresh(a.w, a.w.players[by].belief!); };
+function control(a: Arena, u: Unit, at: Vec, by: PlayerId = 1): Unit {
+  const m = a.put(by, 'sorcerer', at.x, at.y); m.mana = 100; m.stance = 'dontAttack';
+  a.run(1);
+  receiveOrder(a.w, m, makeOrder(a.w, by, { unitIds: [m.id], kind: 'cast', spell: 'mindControl', targetId: u.id, points: [{ x: u.x, y: u.y }] }, [m], a.w.ground[m.team].slice()));
+  a.run(1);
+  expect(u.thrall).not.toBeNull();
+  return m;
+}
+const sketchOf = (a: Arena, s: Unit): Chart => openSketch(a.w, s.master, s.id)!;
+const ground = (c: Chart, tiles: number[]): number[] => tiles.map((t) => c.terrain[t]!);
+
+describe('väärennetty käsky', () => {
+  for (const [before, wanted] of [[false, true], [true, false]] as const) it(`paikan pitäminen (${wanted}) menee perille väärennetyssäkin käskyssä`, () => {
+    const a = arena('blank', undefined, undefined, { seats: DUEL }), u = a.put(0, 'archer', 55.5, 16.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y); a.b.ghosts.get(u.id)!.stance = u.stance = 'dontAttack'; a.b.ghosts.get(u.id)!.hold = u.hold = before;
+    a.command({ unitIds: [u.id], points: [{ x: 55.5, y: 26.5 }], hold: wanted }, 0);
+    const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier)!;
+    a.until(() => c.x > 30, 400); control(a, c, { x: c.x + 4, y: c.y + 2 });
+    expect(forgeLetter(a.w, 1, c.id, { kind: 'move', at: { x: 40.5, y: 30.5 } })).toBe('ok');
+    letGo(a, c); a.until(() => a.w.forgeries[0]!.delivered, 1500);
+    expect(u.hold).toBe(wanted);
+  });
+});
+
+describe('väärennetty telakka', () => {
+  const shore = (): { a: Arena; s: Unit; yard: { id: number; wet?: number } } => {
+    const a = arena('blank', (t) => { for (let y = 0; y < 96; y++) for (let x = 45; x <= 56; x++) t[idx(x, y)] = T.WATER; }, undefined, { mapKind: 'archipelago', seats: DUEL, seasons: false, dayNight: false });
+    const s = a.put(0, 'scout', 42.5, 41.5); s.stance = 'dontAttack';
+    const yard = a.raise('shipyard', 44, 36, 1);
+    a.run(12); control(a, s, { x: 40.5, y: 46.5 });
+    return { a, s, yard };
+  };
+  const mixed = [T.GRASS, T.WATER, T.WATER, T.GRASS, T.WATER, T.WATER, T.GRASS, T.WATER, T.WATER];
+  it('kumitetun telakan paikalle jää vettä sinne, missä se oli vedessä: piirros, luonnos ja uhrin kartta', () => {
+    const { a, s, yard } = shore(), tiles = box(44, 36, 3), base = sketchOf(a, s);
+    expect(base.buildings.has(yard.id)).toBe(true);
+    expect(ground(applyDraft(base, [{ type: 'removeBuilding', id: yard.id }], 0), tiles)).toEqual(mixed);
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeBuilding', id: yard.id }])).toBe('ok');
+    expect(ground(sketchOf(a, s), tiles)).toEqual(mixed);
+    letGo(a, s); s.x = a.me.king.x + 2; s.y = a.me.king.y + 2;
+    a.until(() => a.w.forgeries[0]!.delivered, 200);
+    expect(ground(a.b.chart, tiles)).toEqual(mixed);
+  });
+  it('lisätyllä telakalla on samat vesiruudut kuin aidolla, myös luonnoksessa', () => {
+    const { a, s, yard } = shore(), base = sketchOf(a, s);
+    expect(yard.wet).toBeGreaterThan(0);
+    expect([...applyDraft(base, [{ type: 'addBuilding', id: -1, kind: 'shipyard', x: 44, y: 41 }], 0).buildings.values()].at(-1)!.wet).toBe(yard.wet);
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'addBuilding', kind: 'shipyard', x: 44, y: 41 }])).toBe('ok');
+    expect([...sketchOf(a, s).buildings.values()].find((b) => b.y === 41)!.wet).toBe(yard.wet);
+  });
+});
+
+describe('lopun kertomus', () => {
+  it('kumitetun rakennuksen paikalle maalattu metsä kerrotaan, pelkkää ruohoa ei', () => {
+    for (const forest of [true, false]) {
+      const a = arena('blank', undefined, undefined, { seats: DUEL }), s = a.put(0, 'scout', 50.5, 50.5), yard = a.raise('barracks', 52, 45, 1), tiles = box(52, 45, yard.size);
+      a.run(12); control(a, s, { x: 46.5, y: 50.5 });
+      expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeBuilding', id: yard.id }, ...(forest ? paint(tiles, T.FOREST) : [])])).toBe('ok');
+      const { at } = forgeryReports(a.w, 0)[0]!;
+      expect(at.goneHouses).toHaveLength(1);
+      expect(at.tiles ?? []).toEqual(forest ? tiles.flatMap((t) => [t, T.FOREST]) : []);
+      expect(forgeryLies(a.w, 0)[0]!.includes('metsää')).toBe(forest);
+    }
+  });
+  it('kaksi pelaajaa samassa piirroksessa: kumpikin saa omat muutoksensa', () => {
+    const a = arena('blank', undefined, undefined, { seats: FFA, faction: 'brute' }), s = a.put(0, 'scout', 50.5, 50.5), lake = box(50, 60, 2);
+    a.run(6); control(a, s, { x: 46.5, y: 50.5 }, 1);
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'addMark', kind: 'archer', x: 60.5, y: 60.5 }])).toBe('ok');
+    letGo(a, s); a.run(2); control(a, s, { x: s.x + 4, y: s.y }, 2);
+    expect(forgeSketch(a.w, 2, s.id, [{ type: 'addMark', kind: 'swordsman', x: 30.5, y: 60.5 }, ...paint(lake, T.WATER)])).toBe('ok');
+    const seen = (id: PlayerId): unknown[] => forgeryReports(a.w, id).map(({ at, entry }) => [at.by, at.color, at.units!.map((u) => u.kind), (at.tiles ?? []).length / 2, 'by' in entry && entry.by]);
+    const [one, two] = [a.w.players[1]!.color, a.w.players[2]!.color];
+    expect(seen(1)).toEqual([[0, one, ['archer'], 0, 'me'], [1, two, ['swordsman'], 4, 'foe']]);
+    expect(seen(2)).toEqual([[1, one, ['archer'], 0, 'foe'], [0, two, ['swordsman'], 4, 'me']]);
+  });
+  it('kaksi pelaajaa samassa käskyssä: tekijä on se, jonka sisältö jäi voimaan', () => {
+    const a = arena('blank', undefined, undefined, { seats: FFA, faction: 'brute' }), u = a.put(0, 'swordsman', 60.5, 16.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y); u.stance = 'dontAttack';
+    a.command({ unitIds: [u.id], points: [{ x: 60.5, y: 26.5 }] }, 0);
+    const c = a.w.units.find((x) => x.kind === 'messenger' && x.courier)!;
+    a.until(() => c.x > 25, 400); control(a, c, { x: c.x + 4, y: c.y + 2 }, 1);
+    expect(forgeLetter(a.w, 1, c.id, { kind: 'move', at: { x: 40.5, y: 60.5 } })).toBe('ok');
+    letGo(a, c); a.run(20); control(a, c, { x: c.x + 4, y: c.y - 2 }, 2);
+    expect(forgeLetter(a.w, 2, c.id, { kind: 'attack', at: { x: 80.5, y: 40.5 } })).toBe('ok');
+    expect(forgeryReports(a.w, 2).map(({ at }) => at.by)).toEqual([0]);
+    expect(forgeryReports(a.w, 1).map(({ at }) => at.by)).toEqual([1]);
+  });
+  it('uudestaan nähty ja uudestaan kumitettu joukko lasketaan kerran', () => {
+    const a = arena('blank', undefined, undefined, { seats: DUEL }), s = a.put(0, 'scout', 50.5, 50.5), e = a.put(1, 'archer', 54.5, 46.5);
+    e.stance = 'dontAttack'; a.run(12); control(a, s, { x: 46.5, y: 50.5 });
+    const seen = { ...sketchOf(a, s).marks.get(e.id)! };
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: e.id }])).toBe('ok');
+    s.sketch!.marks.set(e.id, { ...seen, x: 55.5 }); // tiedustelija näki sen uudestaan
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: e.id }])).toBe('ok');
+    expect(forgeryReports(a.w, 1)[0]!.at.goneUnits!.map((m) => m.x)).toEqual([55.5]);
+  });
+});
+
+it('oman väärennetyn rakennuksen poisto myöhemmin palauttaa maaston sen alta', () => {
+  const a = arena('blank', (t) => { for (const i of box(33, 36, 3)) t[i] = T.FOREST; for (const i of box(41, 44, 3)) t[i] = T.WATER; }, undefined, { seats: DUEL }), s = a.put(0, 'scout', 36.5, 43.5);
+  a.run(6); control(a, s, { x: 32.5, y: 43.5 });
+  const sites = [[33, 36], [60, 60], [41, 44]] as const, before = sites.map(([x, y]) => ground(sketchOf(a, s), box(x, y, 3)));
+  expect(before.map((g) => g[0])).toEqual([T.FOREST, T.UNKNOWN, T.WATER]);
+  expect(forgeSketch(a.w, 1, s.id, sites.map(([x, y]) => ({ type: 'addBuilding', kind: 'barracks', x, y })))).toBe('ok');
+  expect(forgeSketch(a.w, 1, s.id, [...sketchOf(a, s).buildings.keys()].map((id) => ({ type: 'removeBuilding', id })))).toBe('ok');
+  expect(sites.map(([x, y]) => ground(sketchOf(a, s), box(x, y, 3)))).toEqual(before);
+  expect(forgeryLies(a.w, 1)).toEqual([]);
+});
+it('oikean rakennuksen paikalle väärennetty ja taas poistettu rakennus ei jätä pohjaa näkyviin', () => {
+  const a = arena('blank', undefined, undefined, { seats: DUEL }), s = a.put(0, 'scout', 50.5, 50.5), yard = a.raise('barracks', 52, 45, 1), tiles = box(52, 45, 3);
+  a.run(12); control(a, s, { x: 46.5, y: 50.5 });
+  expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeBuilding', id: yard.id }, { type: 'addBuilding', kind: 'barracks', x: 52, y: 45 }])).toBe('ok');
+  expect(forgeSketch(a.w, 1, s.id, [...sketchOf(a, s).buildings.keys()].map((id) => ({ type: 'removeBuilding', id })))).toBe('ok');
+  expect(ground(sketchOf(a, s), tiles)).toEqual(tiles.map(() => T.GRASS));
+});

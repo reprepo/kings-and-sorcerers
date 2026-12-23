@@ -1,6 +1,7 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
+import { bared, wetIn } from '../sim/forge';
 import { isTrainable } from '../sim/units';
 import { idx, inMap, MAP_SIZE, mapSizeOf, overlaps, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
@@ -57,7 +58,7 @@ export function paintable(chart: Chart, tiles: readonly number[], value: number)
 export function applyDraft(base: Chart, actions: readonly Action[], tick: number): Chart {
   const size = mapSizeOf(base.terrain) || MAP_SIZE;
   const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })), seaMines: new Map(base.seaMines) };
-  const ground = (b: { x: number; y: number; size: number }): void => { for (const i of footprint(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = T.GRASS; };
+  const ground = (b: { x: number; y: number; size: number; wet?: number }): void => { for (const [i, value] of bared(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = value; };
   // Miina katoaa, kun sen ruutu maalataan muuksi kuin vedeksi tai sen päälle tulee rakennus: uuden takia palvelin hylkäisi kaiken, ja maalle jäänyt vanha paljastaisi väärennöksen.
   const sink = (tiles: readonly number[]): void => { for (const m of [...out.seaMines.values()]) if (tiles.includes(idx(Math.floor(m.x), Math.floor(m.y), size))) out.seaMines.delete(m.id); };
   for (const a of actions) switch (a.type) {
@@ -68,7 +69,8 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
     case 'addMark': out.marks.set(a.id, { id: a.id, kind: a.kind, x: a.x, y: a.y, tick }); break;
     case 'removeMark': out.marks.delete(a.id); break;
     case 'addBuilding': {
-      const b = { id: a.id, kind: a.kind, x: a.x, y: a.y, size: BUILDINGS[a.kind].size, tick };
+      const { size: wide } = BUILDINGS[a.kind], wet = wetIn(out.terrain, a.kind, a.x, a.y, wide);
+      const b = { id: a.id, kind: a.kind, x: a.x, y: a.y, size: wide, tick, ...(wet ? { wet } : {}) };
       out.buildings.set(a.id, b);
       sink(footprint(b, size));
       break;
