@@ -4,9 +4,9 @@ import { unitOf, type Belief, type Ghost } from './belief';
 import { iceCostOf } from './climate';
 import { ICE_PATH_COST } from './data';
 import { believedMap, roughFor } from './movement';
-import { canDo, orderTargets } from './orders';
+import { canDo, orderTargets, withoutBuild } from './orders';
 import { findPath, lineClear, type Way } from './path';
-import { mapSizeOf, type BuildingKind, type RouteView, type Vec } from './types';
+import { mapSizeOf, type BuildingKind, type RouteView, type Unqueue, type Vec } from './types';
 import { wayOf } from './units';
 import { dist, tileOf, vec, type Order, type Player, type Step, type Unit, type World } from './world';
 
@@ -193,6 +193,27 @@ export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
 
 /** Onko käsky muutakin kuin asetuksia tai tilannekysely. */
 export const moves = (o: Order): boolean => o.kind === 'stop' || o.steps.length > 0;
+/** Korvaako käsky joukon aiemmat vaiheet. */
+export const replaces = (o: Order): boolean => moves(o) && !o.append && !o.first;
+
+/** Viimeksi tiedetty vaihe takaisin jonon vaiheeksi, kun uusi käsky menee sen edelle. Kotimatkaan ei palata, ja keruu jatkuu itsestään. */
+export function resumedTrip(g: Ghost): Step[] {
+  const t = g.trip;
+  if (!t || t.id.startsWith('h') || (t.stop.kind === 'gather' && !t.stop.areaRadius)) return [];
+  const { stop, build } = t, points = t.points.length > 0 ? t.points : [vec(t.dest)], first = build?.tiles[0];
+  return [{
+    id: t.id, seq: Number(t.id.split('.')[0]), kind: stop.kind, points, dest: vec(t.dest), slots: new Map(), targetId: 0, chart: t.map, from: vec(t.from),
+    ...(stop.fight ? { fight: true } : {}), ...(stop.patrol ? { patrol: true } : {}), ...(stop.ground ? { ground: true } : {}),
+    ...(stop.areaRadius ? { area: { center: vec(stop.at), radius: stop.areaRadius, ...(stop.resource ? { resource: stop.resource } : {}) } } : {}),
+    ...(build && first ? { site: { id: 0, kind: build.kind, x: first.x, y: first.y }, tiles: build.tiles } : {}),
+  }];
+}
+/** Viimeksi tiedetty vaihe ilman jonosta poistettua rakennusta. null = vaiheessa ei ollut muuta. */
+export function tripWithout(t: Trip | null, q: Unqueue): Trip | null {
+  if (t?.build?.kind !== q.building) return t;
+  const tiles = t.build.tiles.filter((s) => s.x !== q.x || s.y !== q.y);
+  return tiles.length === t.build.tiles.length ? t : tiles.length > 0 ? { ...t, build: { ...t.build, tiles } } : null;
+}
 
 /**
  * Mitä pelaaja uskoo kaukaisen joukon tekevän: viimeksi tiedetyt vaiheet ja niiden päälle käskyt, jotka ovat vielä matkalla.
@@ -201,9 +222,19 @@ export const moves = (o: Order): boolean => o.kind === 'stop' || o.steps.length 
 function believed(b: Belief, g: Ghost): { trip: Trip | null; steps: Step[]; confirmed: boolean } {
   let trip = g.trip, steps = g.queue, confirmed = true;
   for (const p of b.pending) {
-    if (!p.unitIds.includes(g.id) || !moves(p.order)) continue;
+    if (!p.unitIds.includes(g.id)) continue;
+    if (p.order.unqueue) {
+      const t = tripWithout(trip, p.order.unqueue), left = withoutBuild(steps, p.order.unqueue);
+      if (t === trip && left.length === steps.length && left.every((s, i) => s === steps[i])) continue;
+      trip = t; steps = left; confirmed = false;
+    }
+    if (!moves(p.order)) continue;
     const mine = p.order.steps.filter((s) => canDo(g.kind, s));
-    if (p.order.append) {
+    if (p.order.first) {
+      if (mine.length === 0) continue;
+      steps = [...mine, ...(trip === g.trip ? resumedTrip(g) : []), ...steps];
+      trip = null;
+    } else if (p.order.append) {
       if (mine.length === 0) continue;
       steps = [...steps, ...mine];
       if (trip?.id.startsWith('h') || (!trip?.stop.areaRadius && trip?.stop.kind === 'gather') || trip?.stop.kind === 'follow') trip = null; // kotimatka, keruu ja seuranta väistyvät heti

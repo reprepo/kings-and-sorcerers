@@ -2,9 +2,9 @@
 // Kertomus syntyy vain siitä, mitä omistaja itse luuli joukosta, joten se ei paljasta, ettei lähetti käynyt siellä.
 import type { Belief, Ghost } from './belief';
 import { canAutocast } from './data';
-import { canDo } from './orders';
+import { canDo, withoutBuild } from './orders';
 import { homePoint, stepLeg, workRound } from './places';
-import { stopOf, type Trip } from './routes';
+import { resumedTrip, stopOf, tripWithout, type Trip } from './routes';
 import type { Vec } from './types';
 import { STATS, wayOf } from './units';
 import { dist, vec, type Courier, type CourierTarget, type Order, type Report, type RouteLeg, type Step, type Unit, type World } from './world';
@@ -42,6 +42,10 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   if (order.kind !== 'stop' && order.steps.length === 0) return settle(w, b, r, g, order, busy, before);
 
   const later = g.queue.filter((s) => s.seq > order.seq), home = r.returnHome ? homePoint(w, b.me, steps.at(-1)?.dest ?? at, order.from) : null;
+  if (order.first && steps.length > 0 && g.aboard === 0) {
+    const rest = [...resumedTrip(g), ...g.queue];
+    return { ...r, state: 'moving', trip: tripFor(g, steps[0]!, at), queue: [...steps.slice(1), ...rest], ahead: [...steps.map(stepLeg), ...before], job: jobIn(steps[0]!), followId: 0 };
+  }
   if (g.aboard !== 0 || (order.append && (g.job === 'build' || g.job === 'repair' || g.job === 'dismantle' || g.trip?.stop.patrol))) {
     return { ...r, trip: g.trip, queue: order.append ? [...g.queue, ...steps] : [...steps, ...later], ahead: [...before, ...steps.map(stepLeg)] };
   }
@@ -53,12 +57,19 @@ function claim(w: World, b: Belief, courier: Unit, c: Courier, t: CourierTarget,
   else if (home) ahead.push({ seq: last.seq, chart: last.chart, points: [home] });
   return {
     ...r, state: 'moving', trip, queue: [...steps.slice(1), ...later], ahead,
-    job: first.gather?.kind ?? (first.kind === 'repair' ? 'repair' : first.kind === 'dismantle' ? 'dismantle' : first.site ? 'build' : null), followId: first.kind === 'follow' ? first.targetId : 0,
+    job: jobIn(first), followId: first.kind === 'follow' ? first.targetId : 0,
   };
 }
 
+const jobIn = (s: Step): Report['job'] => s.gather?.kind ?? (s.kind === 'repair' ? 'repair' : s.kind === 'dismantle' ? 'dismantle' : s.site ? 'build' : null);
+
 /** Käsky muutti vain asetuksia: joukko jatkaa sitä, mitä omistaja luuli sen tekevän, tai lähtee kotiin, jos niin käskettiin. */
 function settle(w: World, b: Belief, r: Report, g: Ghost, order: Order, busy: boolean, before: RouteLeg[]): Report {
+  if (order.unqueue && busy) {
+    const trip = tripWithout(g.trip, order.unqueue), queue = withoutBuild(g.queue, order.unqueue);
+    if (trip || queue.length > 0) return { ...r, trip, queue, ahead: before };
+    return { ...r, state: 'idle', job: null, trip, queue, ahead: before };
+  }
   if (busy) return { ...r, trip: g.trip, queue: g.queue, ahead: before };
   const home = homePoint(w, b.me, r, order.from);
   if (!order.returnHome || dist(home, r) <= AT_HOME) return r;
