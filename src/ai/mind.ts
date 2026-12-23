@@ -11,7 +11,7 @@ import { hitsGround, isRaider, isSoldier, isTower, valueOf } from './stats';
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
 export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean }
 /** Vihollisen rakennus. ready = valmis, sikäli kuin tiedetään. */
-export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean }
+export interface FoeBuilding extends BuildingMark { hp: number; ready: boolean; sketch: boolean } // sketch = tieto on kartalta, ei omin silmin
 /** Paikka, jossa kartta on ollut väärässä tai ristiriidassa. checked = siellä on käyty uudestaan. */
 export interface Doubt { at: Vec; tick: number; checked: boolean }
 
@@ -282,8 +282,9 @@ function seeFoes(m: Mind): void {
   }
   for (const f of foes.values()) {
     if (f.seen) continue;
-    // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin.
-    if (lit(m, f, 1) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) {
+    // Paikka on sen jälkeen nähty tyhjänä, joko itse tai scoutin silmin, tai merkintä on poissa kartalta, josta se tiedettiin.
+    if (lit(m, f, 1) || (f.sketch && !v.chart.marks.has(f.id)) || (v.chart.seenAt[tileAt(f, m.mapSize)] > f.tick + SECOND && !v.chart.marks.has(f.id)) || m.tick - f.tick > 12 * MINUTE) {
+      if (f.sketch && !v.chart.marks.has(f.id)) m.foeFliers.delete(f.id);
       foes.delete(f.id);
       m.clearedFoes.set(f.id, Math.max(m.clearedFoes.get(f.id) ?? -1, f.tick));
     }
@@ -293,18 +294,20 @@ function seeFoes(m: Mind): void {
     if (b.tick <= (m.clearedBuildings.get(b.id) ?? -1)) continue;
     noteHome(m, b);
     const old = foeBuildings.get(b.id);
-    if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true });
+    if (!old || b.tick > old.tick) foeBuildings.set(b.id, { ...b, hp: old?.hp ?? BUILDINGS[b.kind].hp, ready: true, sketch: true });
   }
   const now = new Set<number>();
   for (const b of v.enemyBuildings) {
     now.add(b.id);
     noteHome(m, b);
-    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner });
+    foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner, sketch: false });
   }
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
-    const c = centreOf(b);
-    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !v.chart.buildings.has(b.id))) {
+    const c = centreOf(b), known = v.chart.buildings.has(b.id);
+    // Kartalta pyyhitty rakennus unohtuu. Sitä ei ole nähty tuhottuna, joten se ei kerro raunioista mitään.
+    if (b.sketch && !known && v.chart.seenAt[tileAt(c, m.mapSize)] <= b.tick + SECOND && !lit(m, c, 0.5)) { foeBuildings.delete(b.id); continue; }
+    if (lit(m, c, 0.5) || (v.chart.seenAt[tileAt(c, m.mapSize)] > b.tick + SECOND && !known)) {
       foeBuildings.delete(b.id);
       m.clearedBuildings.set(b.id, Math.max(m.clearedBuildings.get(b.id) ?? -1, b.tick));
       // Elossa olevan vihollisen kotipesä on tuhottu. Kaatuneen rauniot eivät kerro mitään, eikä laajennuksen päärakennus

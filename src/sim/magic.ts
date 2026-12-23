@@ -175,7 +175,7 @@ function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'c
 function capture(w: World, by: Unit, u: Unit, until: number): void {
   const shadow = shadowOf(w, u), { belief } = w.players[by.master];
   const nav = belief ? planningMap(belief).slice() : w.ground[by.team];
-  u.thrall = { until, total: until - w.tick, by: by.id, struck: false, shadow };
+  u.thrall = { until, total: until - w.tick, by: by.id, struck: false, shadow, ...(by.kind === 'apprentice' && u.sketch !== null ? { limit: vec(u) } : {}) };
   if (u.sketch !== null || (u.courier !== null && !u.courier.home && u.courier.todo.length > 0)) u.sparedBy = by.team;
   // Vapautettu scout piirtää kotimatkallaan maaston täältä, mutta ei hallitsijan eikä tämän liittolaisten tukikohtaa.
   if (u.sketch !== null) u.blind.push({ x: u.x, y: u.y, team: by.team });
