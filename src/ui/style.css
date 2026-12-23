@@ -357,6 +357,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.rakentaja > .paneeli > .kaskyt { flex-flow: row wrap; align-content: flex-start; gap: 5px; min-height: var(--napit); }
 .kulma.rakentaja > .paneeli > .kaskyt button { padding-inline: 4px; font-size: 13px; }
 .kulma.rakentaja > .pikavalinnat button { padding: 2px; font-size: 12px; }
+.kulma.rakentaja > .pikavalinnat .pari { white-space: nowrap; }
+.kulma.rakentaja > .viisi button { flex: 1 1 0; padding-inline: 1px; font-size: 11.5px; } /* komentajien nappi ei saa korottaa riviä */
 .kulma.rakentaja > .pikavalinnat .maara { position: absolute; top: -8px; right: -3px; }
 .kulma.rakentaja > .paneeli > .kaskyt > div:not([hidden]) { display: contents; }
 .kulma.rakentaja > .paneeli > .kaskyt .koti:not(.toisto) { flex-direction: row; gap: 6px; }
@@ -424,7 +426,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-2 > .paneeli > .kaskyt button { min-height: 29px; padding: 1px 4px 5px; font-size: 13px; line-height: 1; }
 .kulma.tiivein-1 > .paneeli > .kaskyt button.toisto { font-size: 12px; line-height: 1; } /* kaksi riviä myös englanniksi */
 .kulma.tiivein-2 > .pikavalinnat { padding-block: 5px; }
-.kulma.tiivein-2 > .pikavalinnat button { min-height: 30px; padding: 2px; font-size: 12px; }
+.kulma.tiivein-2 > .pikavalinnat button { min-height: 32px; }
 /* Todella monta lajia: käskyt peräkkäin samoille riveille */
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt { flex-flow: row wrap; }
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt > div:not([hidden]) { display: contents; }
