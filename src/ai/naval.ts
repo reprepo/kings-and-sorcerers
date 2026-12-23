@@ -192,6 +192,7 @@ export interface Voyage {
 export interface Naval {
   war: War;
   voyages: Voyage[];
+  settler: boolean;              // valtaus odottaa laivaa: hyökkäys jättää yhden
   plan: number;                  // uusia saaria tässä ottelussa enintään
   claimed: Map<number, number>;  // saari → milloin sinne lähdettiin viimeksi
   tries: Map<number, number>;    // yksikkö → monestiko sitä on yritetty hakea kotiin
@@ -205,7 +206,7 @@ export interface Naval {
   expand: boolean;               // kannattava vapaa saari on tiedossa, eikä yhtään ole vielä vallattu: maihinnousu odottaa
   fleet: Fleet;                  // sota-alukset (fleet.ts)
   // Tilastoja testeille ja mittauksille.
-  stats: { settles: number; settled: number; invasions: number; landings: number; evacuations: number; rescues: number; flights: number; noShore: number; waits: Record<string, number> };
+  stats: { settles: number; settled: number; invasions: number; landings: number; evacuations: number; rescues: number; flights: number; noShore: number; waits: Record<string, number>; holds: Record<string, number> };
 }
 
 const fleets = new WeakMap<Mind, Naval>();
@@ -213,15 +214,17 @@ export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
     war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(),
-    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, fleet: createFleet(),
-    stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {} },
+    nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, settler: false, fleet: createFleet(),
+    stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {}, holds: {} },
   };
   fleets.set(m, nav);
+  (nav as any).idx = (globalThis as any).__n = ((globalThis as any).__n ?? -1) + 1;
   war.sea = seaHooks(nav);
   return nav;
 }
 export const navalOf = (m: Mind): Naval | undefined => fleets.get(m);
 
+const X = (m: Mind, k: string): boolean => (((globalThis as any).__x?.[(fleets.get(m) as any)?.idx ?? 0] ?? '') as string).includes(k);
 const SHIP = 'transportShip';
 const ships = (m: Mind): OwnView[] => m.v.own.filter((u) => u.kind === SHIP && !u.thrall && !isGone(m, u));
 const busyIds = (nav: Naval): Set<number> => {
@@ -331,6 +334,7 @@ function shipGoal(m: Mind, nav: Naval): number {
   if (army >= 14 || minute(m) >= nav.war.opening + 3) goal = Math.max(goal, Math.min(2, Math.ceil(army / 20)), Math.ceil(waveCap(m, nav.war) / 16));
   // Lisälaivat heti: kahden sota-aluksen odotus piti rikkaan pelaajan neljässä laivassa ja 130 sotilasta kotona (saari3).
   if (glutted(m)) return m.skill.ships + 2;
+  if (X(m, 'b') && nav.settler) goal++;
   return Math.min(m.skill.ships, goal);
 }
 
@@ -629,6 +633,10 @@ function stepAshore(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): 
   if (v.kind === 'settle' && v.site) {
     const built = m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9);
     if (built) { nav.stats.settled++; finishVoyage(m, nav, v); return; }
+    // Saarella on jo vihollisen päärakennus: paikkaa ei saada, joten sinne ei jäädä yrittämään.
+    if (X(m, 'c') && [...m.foeBuildings.values()].some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 14)) {
+      nav.failed.set(v.isle, 2); finishVoyage(m, nav, v); ferryHome(m, nav, riders, v.isle, 'rescue'); return;
+    }
     if (m.tick - v.at < 60 * SECOND) return; // kävely rannasta ja kulta rakentamisen alkuun
     // Paikka ei kelvannut (esimerkiksi kartta oli väärässä): uusi paikka saman kaivoksen luota.
     const site = v.tries < 2 ? mainSite(m, v.isle, v.goal) : null;
@@ -687,7 +695,8 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
       // Ensimmäinen saari on aina turvallinen: sen menetys pysäyttäisi talouden kotikullan loppuessa.
       const bold = m.skill.richFirst && settled > 0;
       const far = gap(mine.at, m.home), enemy = gap(mine.at, base), contested = enemy < far * 1.15 ? (bold ? 4 : 14) : 0;
-      const s = (m.skill.richFirst ? mine.gold / 400 : mine.gold / 1500) - far * 0.5 - Math.max(0, 40 - enemy) * 1.2 - contested - failed * 12;
+      const wary = X(m, 'a') && settled === 0 && enemy < far * 1.3 ? 40 : 0;
+      const s = -wary + (m.skill.richFirst ? mine.gold / 400 : mine.gold / 1500) - far * 0.5 - Math.max(0, 40 - enemy) * 1.2 - contested - failed * 12;
       if (s <= score) continue;
       const site = mainSite(m, info.id, mine.at);
       if (!site) continue;
@@ -699,34 +708,39 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
 
 function planSettle(m: Mind, nav: Naval): void {
   nav.nextSettle = m.tick + 5 * SECOND;
-  nav.saving = false;
+  nav.saving = false; nav.settler = false;
+  const hold = (why: string): void => { nav.stats.holds[why] = (nav.stats.holds[why] ?? 0) + 1; };
   // Valtausmatka, josta ei kuulu mitään (laiva upotettu), ei pysäytä uusia valtauksia eikä työläisten siirtoja.
-  if (nav.voyages.some((v) => (v.kind === 'settle' && !unheard(m, v)) || v.kind === 'flee') || !m.main) return;
-  const list = survey(m), home = homeIsle(m), settled = settledIsles(m), homeGold = (list[home]?.mines.length ?? 0) > 0;
+  const list = survey(m), home = homeIsle(m), settled = settledIsles(m), twin = X(m, 'd') && m.skill.richFirst && settled > 0;
+  const under = nav.voyages.filter((v) => v.kind === 'settle' && !unheard(m, v)).length;
+  if (under > (twin ? 1 : 0) || nav.voyages.some((v) => v.kind === 'flee') || !m.main) { hold('underway'); return; }
+  const homeGold = (list[home]?.mines.length ?? 0) > 0;
   // Kultaa, jota voi vielä kaivaa (saaret, joilla on valmis päärakennus). Kun se on vähissä, uuteen päärakennukseen
   // säästetään aina: ilman kultaa peli on menetetty.
   const income = sum(list.filter((i) => i && i.readyMains > 0), (i) => sum(i.mines, (o) => o.gold));
   const low = Math.max(2500, digAhead(m));
   if (income < low) nav.saving = true;
   // Kotisaaren kulta on lopussa: työläiset ensin saarelle, jolla kultaa jo kaivetaan.
-  if (!homeGold && relocate(m, nav, home)) return;
-  if (m.idleIsles.length > 0 && rehome(m, nav)) return;
-  if (settled >= nav.plan && income >= low) { nav.expand = false; nav.saving = false; return; }
-  if (m.tick - m.alarm < 20 * SECOND || nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) return;
+  if (!homeGold && relocate(m, nav, home)) { hold('relocate'); return; }
+  if (m.idleIsles.length > 0 && rehome(m, nav)) { hold('rehome'); return; }
+  if (settled >= nav.plan && income >= low) { nav.expand = false; nav.saving = false; hold('plan'); return; }
+  if (m.tick - m.alarm < 20 * SECOND) { hold('alarm'); return; }
+  if (!X(m, 'b') && nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) { hold('invade'); return; }
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
   // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 10,3 / 12,5 / 14,8 min, tavallinen 12 / 15 / 18, helppo 13,3.
-  if (settled > 0 && income >= low && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.75 || list.some((i) => i && i.id !== home && i.mains > i.readyMains))) return;
+  if (settled > 0 && income >= low && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * (X(m, 'd') ? 0.5 : 0.75) || (!twin && list.some((i) => i && i.id !== home && i.mains > i.readyMains)))) { hold('pace'); return; }
   const target = settleTarget(m, nav);
   nav.expand = target !== null && settled === 0;
-  if (!target) { nav.saving = false; return; } // ei tiedossa olevaa saarta: joukot saavat kullan
+  if (!target) { nav.saving = false; hold('noTarget'); return; } // ei tiedossa olevaa saarta: joukot saavat kullan
   const homeWorkers = m.workers.filter((u) => u.live && isleOf(m, u) === home && u.job !== 'build' && u.job !== 'repair');
   const want = m.skill.settlers;
-  if (homeWorkers.length < want + (homeGold ? 3 : 0) || ownCount(m, 'shipyard') === 0) return;
+  if (homeWorkers.length < want + (homeGold ? 3 : 0) || ownCount(m, 'shipyard') === 0) { hold('workers'); return; }
   // Päärakennukseen säästetään: koulutus ei käytä näitä varoja.
   const { gold, wood } = m.v.resources, main = BUILDINGS.main.cost;
-  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold || wood - (m.reserve.wood - m.pledge.wood) < main.wood) { nav.saving = true; return; }
+  nav.settler = gold > main.gold * 0.5;
+  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold || wood - (m.reserve.wood - m.pledge.wood) < main.wood) { nav.saving = true; hold('money'); return; }
   const fleet = freeShips(m, nav, m.home);
-  if (fleet.length === 0) { nav.saving = true; return; }
+  if (fleet.length === 0) { nav.saving = true; hold('ship'); return; }
   const workers = homeWorkers.sort((a, b) => Number(!!a.carrying) - Number(!!b.carrying) || gap(a, fleet[0]) - gap(b, fleet[0]) || a.id - b.id).slice(0, want);
   const guards = homeTroops(m, nav.war).filter((u) => canBoard(u.kind) && !flies(u.kind) && isleOf(m, u) === home && u.hp > u.maxHp * 0.6)
     .sort((a, b) => guardRank(a) - guardRank(b) || a.id - b.id).slice(0, m.skill.guards);
@@ -735,7 +749,7 @@ function planSettle(m: Mind, nav: Naval): void {
   const site = target.site;
   const v = embark(m, nav, 'settle', [...workers, ...guards], fleet.slice(0, 1), { isle: target.isle, goal: target.mine.at, drop, site },
     (u) => (u.kind === 'worker' ? [{ kind: 'build', building: 'main', points: [site] }] : []));
-  if (!v) { nav.claimed.set(target.isle, m.tick - 3 * MINUTE); return; }
+  if (!v) { nav.claimed.set(target.isle, m.tick - 3 * MINUTE); hold('noDrop'); return; }
   nav.claimed.set(target.isle, m.tick);
   nav.stats.settles++;
 }
@@ -838,6 +852,7 @@ function crossing(m: Mind, nav: Naval, troops: OwnView[], goal: Vec, why: string
   // Ensin uusi saari: kotisaaren kulta loppuu nopeasti.
   if (nav.expand && minute(m) < 16 && w.phase === 'home') { why.push('expand'); return 'wait'; }
   const fleet = freeShips(m, nav, at);
+  if (X(m, 'b') && nav.settler && w.phase === 'home') fleet.pop(); // yksi laiva jää uuden saaren valtaukselle
   if (fleet.length === 0) { why.push('noShips'); return 'wait'; }
   let crew = troops;
   if (w.phase === 'home' && glutted(m)) {
