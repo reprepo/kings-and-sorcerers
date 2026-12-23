@@ -104,7 +104,7 @@ export class TutorialPanel {
     setText(this.slowBadge.firstElementChild!, tr('Spotlight · Slow motion', 'Lavavalo · Hidastus'));
     setText(this.focusBtn.firstElementChild!, tr('Show spot', 'Näytä kohta'));
     setAttr(this.focusBtn, 'title', tr('Center camera and shine the spotlight on the objective.', 'Keskitä kamera ja näytä kohde lavavalolla.'));
-    setText(this.resumeBtn.firstElementChild!, tr('Resume speed', 'Normaalinopeus'));
+    setText(this.resumeBtn.firstElementChild!, tr('Resume speed', 'Täysi nopeus'));
     setText(this.continueBtn.firstElementChild!, tr('Continue', 'Jatka'));
     setText(this.skipBtn.firstElementChild!, tr('Skip step', 'Ohita vaihe'));
     setAttr(this.pageNav, 'aria-label', tr('Pages', 'Sivut'));
