@@ -451,7 +451,9 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
     if (!aiming && (!u.goal || dist(u.goal, t) > 1.5)) {
       u.spot = null;
       plan(w, u, vec(t));
-      if (roundabout(u, dist(u, t)) && (u.spot = shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
+      const far = roundabout(u, dist(u, t));
+      if (far && (u.spot = crosses(u) ? null : shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
+      if (u.active) banked(u.active, u.spot, far);
     }
   }
   const toSpot = u.goal !== null && u.goal === u.spot;
@@ -482,10 +484,20 @@ function inch(w: World, u: Unit): boolean {
 const roundabout = (u: Unit, gap: number): boolean => wayOf(u) === 'walk' && (u.partial || u.path.length > gap + ROUNDABOUT);
 /** Paljonko suunniteltua reittiä on jäljellä. Suoraan näkyvä osuus on jo ohitettu polussa (pathI), joten se lasketaan erikseen. */
 const pathLeft = (u: Unit): number => u.path.length - u.pathI + (u.aim ? dist(u, u.aim) : 0);
+/**
+ * Omalta rannalta jo ampunut lähtee kerran kiertämään, kun kohde menee pois kantamalta. Sen jälkeen se ei enää käänny takaisin rantaan:
+ * kantaman rajalla liikkuva kohde juoksuttaisi sitä edestakaisin. Raja poistuu, kun reitti kohteen luo ei enää kierrä.
+ */
+function banked(a: ActiveOrder, spot: Vec | null, far: boolean): void {
+  if (spot) a.bank = 'shot';
+  else if (!far) delete a.bank;
+  else if (a.bank === 'shot') a.bank = 'left';
+}
+const crosses = (u: Unit): boolean => u.active?.bank === 'left';
 /** Lähteekö käskyn reitti kiertämään, vaikka läheltä löytyisi ampumapaikka. Paikalle jo kävelevä jatkaa sinne. */
 function aimsAcross(w: World, u: Unit, t: Unit, gap: number, range: number): boolean {
   if (u.goal && u.goal === u.spot && dist(u.spot, t) <= range) return true;
-  if ((w.tick + u.id) % THINK_EVERY !== 0 || !u.goal || wayOf(u) !== 'walk' || pathLeft(u) <= gap + ROUNDABOUT) return false;
+  if ((w.tick + u.id) % THINK_EVERY !== 0 || !u.goal || wayOf(u) !== 'walk' || pathLeft(u) <= gap + ROUNDABOUT || crosses(u)) return false;
   if (!shotSpot(w, u, (p) => dist(p, t), range)) return false;
   u.goal = null; // käskyn maali on kohteen vieressä: approachAndStrike suunnittelee uudestaan eikä jatka sinne kiertotietä
   return true;
@@ -549,7 +561,7 @@ function farSpot(w: World, u: Unit, at: Vec, size: number, gapFrom: (p: Vec) => 
   return shotSpot(w, u, gapFrom, range, most - steps[tileOf(u, N)]!, tileCentre(t, N));
 }
 function goesToShoot(w: World, u: Unit, a: ActiveOrder, gapFrom: (p: Vec) => number, range: number, at: Vec = a.center, size = 0): boolean {
-  if (a.aimed || u.rooted || u.landed || wayOf(u) !== 'walk') return false;
+  if (a.aimed || crosses(u) || u.rooted || u.landed || wayOf(u) !== 'walk') return false;
   if (!u.goal || u.goal !== u.spot || gapFrom(u.spot) > range) {
     const own = a.points[a.points.length - 1], gap = gapFrom(u), left = pathLeft(u);
     if (u.goal !== own || !(u.partial || left > gap + ROUNDABOUT)) return false;
@@ -560,12 +572,15 @@ function goesToShoot(w: World, u: Unit, a: ActiveOrder, gapFrom: (p: Vec) => num
     if (!spot || u.partial || (!cut && u.path.length >= left)) {
       if (spot) plan(w, u, own);
       a.aimed = true;
+      banked(a, null, true);
       return false;
     }
     u.spot = spot;
+    banked(a, spot, true);
   } else if (shootsRunning(u.kind)) passingShot(w, u);
   if (!follow(w, u)) return true;
   a.aimed = true;
+  if ((a.seenAt ?? -1) >= 0) banked(a, null, true); // nähty kohde ei ole enää täällä. Näkymätön voi vielä tulla esiin.
   u.spot = null;
   halt(u);
   return false;

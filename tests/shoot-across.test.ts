@@ -133,3 +133,19 @@ describe('käsketty kohde joen takana näkyvyyden ulkopuolella', () => {
     }
   });
 });
+
+describe('kantaman rajalla liikkuva kohde', () => {
+  for (const [period, away] of [[2, 3], [2, 5], [4, 3], [4, 5]] as const) it(`ei juoksuta jousimiehiä edestakaisin: ${period} s kantamalla, ${period} s ${away} ruutua kauempana`, () => {
+    const a = field(20), t = dummy(a, SHORE + 4.5, ROW), us = [0, 1, 2].map((i) => a.put(0, 'archer', 28.5 - (i % 2), ROW - 2 + i));
+    t.rooted = true;
+    a.put(0, 'scout', SHORE - 1.5, ROW - 6); a.run(5); // oma puoli näkee kohteen koko ajan
+    send(a, us, t, t); a.run(12 * TPS);
+    const turns = us.map(() => 0), last = us.map((u) => ({ y: u.y, way: 0 }));
+    a.run(60 * TPS, () => {
+      t.x = t.px = SHORE + 4.5 + (Math.floor(a.w.tick / (period * TPS)) % 2) * away;
+      us.forEach((u, i) => { const l = last[i]!, d = u.y - l.y; if (Math.abs(d) < 2) return; if (l.way === -Math.sign(d)) turns[i]!++; l.way = Math.sign(d); l.y = u.y; });
+    });
+    expect(Math.max(...turns)).toBeLessThanOrEqual(1); // sillalle ja sen toisella puolella takaisin kohteen luo
+    expect(us.every((u) => u.x > SHORE + 4)).toBe(true);
+  });
+});

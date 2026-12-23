@@ -174,6 +174,7 @@ export interface ActiveOrder {
   targetId: number;
   seenAt?: number;     // milloin puoli näki käsketyn kohteen viimeksi (combat.ts): sen perässä pysytään vain näkyvissä
   aimed?: true;        // ampumapaikkaa omalta puolelta on jo haettu tai siellä on käyty (combat.ts)
+  bank?: 'shot' | 'left'; // ampunut omalta rannalta joen yli, tai lähtenyt sieltä kiertämään kohteen perään (combat.ts, banked)
   own?: boolean;       // kohde on omalla puolella ja tuhotaan (raze.ts)
   ground?: boolean;    // ampuu suoraan maapisteeseen center
   groundTree?: boolean; // katapultti tai pommittaja ampuu puuruutuun ja lopettaa, kun se kaatuu
