@@ -56,6 +56,9 @@ Eteneminen ottelussa:
 
 * Jokainen aloittaa omalta saareltaan, myös 2 vs. 2 -pelin liittolaiset. Liittolaisten saaret ovat vierekkäin, kun aloitustapa on "sides". *(ehdotus)*
 * Aloitussaaret ovat yhtä hyviä: sama määrä kultaa, puuta ja rakennustilaa.
+* Aloitussaaria on aina **kaksi enemmän kuin pelaajia** (käyttäjän idea 23.12.2026), ja pelaajat arvotaan niille. Oma paikka ei siis kerro, missä vastustaja on: 1v1:ssä hän voi olla kolmella muulla saarella. Tyhjäksi jäänyt aloitussaari on tavallinen vapaa saari, ja siellä on samat kaksi kaivosta ja metsät kuin kotisaarella. Aloitustavalla "sides" liittolaiset ovat kaikilla kokoonpanoilla (myös 3 vs. 3 ja 4 vs. 2) kehän vierekkäisillä paikoilla, eikä heidän välissään ole tyhjää aloitussaarta: tyhjät jäävät puolten väliin. Alun scout ei tutki aloitussaaria, joten sen piirros ei kerro, mitkä niistä ovat tyhjiä.
+* Mahdolliset aloituspaikat laskee `islandAnchors` (`src/sim/types.ts`), jota sekä kartan luonti että tekoäly käyttävät. Tekoäly tietää paikat mutta ei sitä, mitkä ovat käytössä.
+* Kun pelaajia on vähintään neljä, kahden tyhjän aloitussaaren välissä ei ole vain yhtä pelaajaa: hän saisi molemmat ja joku muu ei kumpaakaan.
 * Matka lähimmälle vapaalle saarelle saa erota pelaajien välillä enintään 25 %. Muuten kartta arvotaan uudelleen. *(ehdotus)*
 * Jokaisella saarella on rantaa, johon voi nousta maihin ja rakentaa shipyardin.
 * Saaristossa ei ole jokia, siltoja eikä pyörteitä. *(ehdotus)*
@@ -338,7 +341,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 * Tulilaiva räjähtää 1,8 ruudun päässä kohteesta ja hakeutuu itsestään vain laivoihin, ei soutuveneisiin.
 * Sukellusvene kulkee jään alta täydellä nopeudella eikä riko jäätä.
 * Laiva kiertää jäällä seisovat joukot. Joukko hukkuu vain, jos kiertotietä ei ole tai se astuu laivan eteen.
-* Kuuden pelaajan suurella kartalla aloitussaaren säde on 12 ja viiden pelaajan 15, koska 17 ei mahdu.
+* Aloitussaaria on kaksi enemmän kuin pelaajia. Kuuden pelaajan suurella kartalla (8 saarta) aloitussaaren säde on 12 ja viiden pelaajan (7 saarta) 13, koska 17 ei mahdu. Ennen 23.12.2026 viiden pelaajan säde oli 15.
 * Jokainen pelaaja saa lähelleen yhtä hyvän vapaan saaren, jotta 25 prosentin reiluusraja täyttyy.
 * Pikanäppäimet: telakka Y, Air complex E, rocket tower K, Pura T. Telakassa T, H, A, B, F, I, S, M ja O (tiedustelulaiva), Air complexissa H, B, T, F, G ja O (tiedustelukone).
 

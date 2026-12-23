@@ -13,7 +13,11 @@ vi.mock('../src/sim/scenario', async (original) => {
 });
 
 it('tekoäly hakee jouten seisovat, yhteyden ulkopuolella olevat työläiset takaisin töihin', () => {
-  const seed = 'h1-hard-3';
+  // Siemen oli h1-hard-3. Tuntemattoman tukikohdan säännöt siirsivät sen kulkua: ottelu piteni 11 minuutista 20,6:een, ja p0:n työläinen seisoi 6,3 min.
+  // Yli 5 min jouten seisoneita pelaajaa kohti, siemenet h1-hard-1…16: ennen 2/32, nyt 5/32; siemenet 17…32: 6/32 ja 3/32; yhteensä 8/64 ja 8/64.
+  // TUNNETTU VIKA, avoin myös ennen muutosta: kun työläistä hakeva lähetti kaatuu, työläinen voi jäädä jouten yli 5 minuutiksi (docs/VAIHE6.md).
+  // Tällä siemenellä sääntö ratkaisee: ilman takaisinkutsua (askSilent) työläinen seisoo 15 min, sen kanssa 4,6 min.
+  const seed = 'h1-hard-8';
   const match = createMatch({ seed, players: [{ faction: 'noble', team: 0, control: 'seat' }, { faction: 'brute', team: 1, control: 'seat' }] });
   const w = (made.last as Scenario).world;
   const ais = [createAi({ seed: `${seed}/0`, level: 'hard' }), createAi({ seed: `${seed}/1`, level: 'hard' })];

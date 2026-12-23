@@ -1,8 +1,8 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, isShip, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, islandAnchors, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, reaches, tileAt, type Field } from './geo';
-import { islesOf, ringHomes, type Isles } from './isles';
+import { islesOf, type Isles } from './isles';
 import type { Skill } from './levels';
 import { byWing } from './post';
 import { Dice } from './rng';
@@ -25,9 +25,10 @@ export interface Mind {
   readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
   readonly guesses: readonly Vec[]; // kaikki arvaukset arvotussa järjestyksessä: näistä foeHomes täytetään uudestaan, kun tukikohta on unohtunut
   forgotAt: number;             // milloin vihollisen tukikohta pyyhkiytyi kartalta, -1 = ei koskaan tai se on sen jälkeen löytynyt
-  wiped: { x: number; y: number; tick: number }[]; // mistä ja milloin tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
+  wiped: Vec[];                // mistä tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
   lost: { x: number; y: number; tick: number }[];  // samat katoamiset, mutta ne jäävät muistiin, vaikka toinen vihollinen nähdään: niihin matkalla oleva hyökkäys perutaan (war.ts)
   homesFrom: number;            // vain tätä uudempi havainto karsii arvauksen: kun kaikki oli jo nähty tyhjiksi, ne tutkitaan uudestaan
+  blindSince: number;           // mistä askeleesta asti vihollisen paikasta ei ole tiedetty mitään (knowsFoe), -1 = tiedetään
   foeGone: boolean;             // unohtamisen jälkeen kaikki arvaukset on tutkittu turhaan: vihollinen on muualla
   foeHomesChecked: Vec[];       // ehdokkaat, joista on nähty suurin osa eikä mitään löytynyt: ne ovat viimeisenä vuorossa
   front: Vec;                   // suunta, josta vihollisen odotetaan tulevan
@@ -42,7 +43,7 @@ export interface Mind {
   clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
-  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Mantereella spawnAnchors, Saaristossa ringHomes), järjestys ei muutu
+  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Mantereella spawnAnchors, Saaristossa islandAnchors), järjestys ei muutu
   homeOwners: Map<number, PlayerId>; // aloituspaikan (homeSpots-indeksi) omistaja: paikka, jolla on sen vanhin nähty päärakennus, on sen kotipesä
   homeIds: Map<number, number>;  // aloituspaikka → päärakennus, jonka perusteella omistaja kirjattiin (pienin id = vanhin)
   ruins: Map<PlayerId, Vec>;    // kunkin vihollisen tuhotuksi todettu kotipesä tai sen jälkeen muualla tuhottu päärakennus (fledFrom)
@@ -72,9 +73,9 @@ export interface Mind {
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
   const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
-  // Saaristossa aloitussaaret ovat kehällä tasavälein; muualla aloituspaikat ovat kiinteät.
+  // Kartan säännöt kertovat kaikille mahdolliset aloituspaikat. Niitä on enemmän kuin pelaajia, joten mikään niistä ei ole tieto.
   const islands = v.mapKind === 'archipelago', players = v.players?.length ?? (v.ally ? 4 : 2);
-  const homeSpots: Vec[] = (islands ? ringHomes(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
+  const homeSpots: Vec[] = (islands ? islandAnchors(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
   const foeHomes = [...homeSpots];
   for (let i = foeHomes.length - 1; i > 0; i--) {
     const j = Math.floor(dice.next() * (i + 1));
@@ -83,7 +84,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], lost: [], homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], lost: [], homesFrom: -1, blindSince: v.tick, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), combed: [], reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
@@ -316,6 +317,7 @@ function seeFoes(m: Mind): void {
   const mine = m.game.remembered?.();
   const blanks: Vec[] = []; // rakennukset, joiden ympäristössä ei kartan mukaan ole vihollista
   const forgot: Vec[] = []; // kartalta kadonneet päärakennukset
+  const partial: Vec[] = []; // kadonneet muut rakennukset, joiden ympäristö on kartan mukaan tyhjä
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
     const c = centreOf(b), known = v.chart.buildings.has(b.id);
@@ -330,7 +332,7 @@ function seeFoes(m: Mind): void {
       forgetHome(m, b.id);
       // Kun kartalla ei ole lähellä muitakaan rakennuksia, koko paikka on kartan mukaan tyhjä, eikä yksi rakennus vain ole tuhoutunut.
       if (blank || !chartedNear(m, c)) blanks.push(c);
-      if (isMain(b.kind)) forgot.push(c);
+      if (isMain(b.kind)) forgot.push(c); else if (!chartedNear(m, c)) partial.push(c);
       continue;
     }
     if (lit(m, c, 0.5)) {
@@ -367,6 +369,8 @@ function seeFoes(m: Mind): void {
   }
   for (const [id, f] of m.foeFliers) if (m.tick - f.tick > 8 * MINUTE) m.foeFliers.delete(id);
   for (const b of foeBuildings.values()) if (b.kind === 'airComplex') m.foeAirComplexAt = Math.max(m.foeAirComplexAt, b.tick);
+  // Tukikohdasta on voitu nähdä vain osa ilman päärakennusta. Kun sekin on pyyhitty eikä muuta tiedetä, tukikohta on unohtunut.
+  if (foeBuildings.size === 0) forgot.push(...partial);
   guessHomes(m, forgot);
   // Milloin vihollisen kotia on katsottu viimeksi.
   const base = foeBase(m);
@@ -374,6 +378,7 @@ function seeFoes(m: Mind): void {
   if (lit(m, base)) at = m.tick;
   for (const b of foeBuildings.values()) if (gap(centreOf(b), base) < 12) at = Math.max(at, b.tick);
   m.foeSeenAt = at > 0 && (at > m.homesFrom || foeBuildings.size > 0) ? at : -1;
+  if (knowsFoe(m)) m.blindSince = -1; else if (m.blindSince < 0) m.blindSince = m.tick;
 }
 
 const WIPED_NEAR = 16;
@@ -408,7 +413,7 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   }
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
-    for (const c of forgot) m.wiped.push({ x: c.x, y: c.y, tick: m.tick });
+    for (const c of forgot) m.wiped.push({ x: c.x, y: c.y });
     m.lost = [...m.lost.filter((c) => m.tick - c.tick < 10 * MINUTE), ...forgot.map((c) => ({ x: c.x, y: c.y, tick: m.tick }))];
     keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
     if (m.foeHomes.length === 0) searchAgain(m);
@@ -427,27 +432,16 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
 const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): void => { m.foeHomes.splice(0, m.foeHomes.length, ...(homes.length > 0 ? homes : spare)); };
 /**
  * Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. Paikka, josta tukikohta
- * katosi, lasketaan nähdyksi silloin. Kun myös maasto on pyyhitty, kartta kertoo siitä vain vanhan ajan, ja se olisi muuten ensimmäisenä.
+ * katosi kartalta, tulee aina viimeisenä, vaikka muualla olisi käyty vasta sen jälkeen: muuten armeija lähtisi pyyhittyyn kotiin
+ * heti, kun viimeinenkin tutkimaton paikka on todettu tyhjäksi.
  */
 function searchAgain(m: Mind): void {
-  const seen = (p: Vec): number => Math.max(...m.wiped.map((c) => (gap(c, p) <= 16 ? c.tick : -1)), m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
-  const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
+  const wiped = (p: Vec): boolean => m.wiped.some((c) => gap(c, p) <= 16);
+  const seen = (p: Vec): number => (wiped(p) ? Infinity : Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]));
+  const all = m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
-  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
+  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at)).map((o) => o.p), m.guesses);
 }
-/** Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi. Kun vihollinen ei kartan mukaan ole siellä, se voi olla millä tahansa isolla saarella. */
-function isleGuesses(m: Mind): Vec[] {
-  if (!m.isles) return [];
-  const { id, tiles, count } = m.isles, N = m.mapSize, sum = Array.from({ length: count + 1 }, () => ({ x: 0, y: 0 }));
-  for (let i = 0; i < id.length; i++) if (id[i] !== 0) { sum[id[i]!]!.x += i % N; sum[id[i]!]!.y += Math.floor(i / N); }
-  const out: Vec[] = [];
-  for (let k = 1; k <= count; k++) {
-    const p = { x: sum[k]!.x / tiles[k]! + 0.5, y: sum[k]!.y / tiles[k]! + 0.5 };
-    if (tiles[k]! >= HOME_ISLE && gap(p, m.home) > 16 && id[tileAt(m.home, N)] !== k && m.guesses.every((g) => gap(g, p) > 16)) out.push(p);
-  }
-  return out;
-}
-const HOME_ISLE = 150; // näin monelle ruudulle mahtuu tukikohta
 
 const RUINS_MOVE = 28;
 /** Aloituspaikka (homeSpots-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */
@@ -493,12 +487,23 @@ function seenShare(seenAt: Int32Array, p: Vec, size: number, since: number): num
   return seen / all;
 }
 
-/** Missä vihollisen tukikohdan uskotaan olevan: tunnettu päärakennus, muuten muu vihollisen rakennus tai lähin tutkimaton arvaus. */
-export function foeBase(m: Mind): Vec {
+/** Tiedossa oleva vihollisen tukikohta: lähin tunnettu päärakennus tai muu rakennus. null = yhtään rakennusta ei tunneta. */
+export function foeSite(m: Mind): Vec | null {
   const mains: Vec[] = [];
   for (const b of m.foeBuildings.values()) if (isMain(b.kind)) mains.push(centreOf(b));
   if (mains.length > 0) return least(mains, (p) => gap(p, m.home))!;
-  if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
+  return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home)) ?? null;
+}
+/** Tiedetäänkö vihollisen paikasta jotain: rakennus, kuningas tai viimeisen vihollisen rauniot. Aloituspaikka-arvaus ei ole tietoa. */
+export const knowsFoe = (m: Mind): boolean => m.foeBuildings.size > 0 || foeKing(m) !== null || fledFrom(m) !== null;
+/**
+ * Missä päin vihollinen on tai mistä sitä etsitään: tiedossa oleva tukikohta (foeSite), muuten lähin tutkimaton arvaus. Paikka on aina
+ * olemassa, joten se kelpaa suunnaksi, varovaisuuteen ja etsintään. Se ei kerro, tiedetäänkö tukikohtaa: hyökkäys, ansat ja huijaukset
+ * kysyvät sen erikseen (foeSite, knowsFoe).
+ */
+export function foeBase(m: Mind): Vec {
+  const site = foeSite(m);
+  if (site) return site;
   const fled = fledFrom(m);
   if (fled) return (m.combed.some((p) => gap(p, fled) < 1) && nextGuess(m, fled)) || fled;
   // Pyyhityn tukikohdan jälkeen arvaukset käydään läpi omassa järjestyksessään (searchAgain).

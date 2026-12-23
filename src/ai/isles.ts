@@ -90,25 +90,3 @@ export function isleAt(isles: Isles, p: Vec): number {
   }
   return best;
 }
-
-// cos ja sin kulmasta 360° / n ilman trigonometriaa: tulos on sama kaikilla alustoilla.
-const TURN: Record<number, readonly [number, number]> = {
-  2: [-1, 0], 3: [-0.5, 0.8660254037844386], 4: [0, 1], 5: [0.30901699437494745, 0.9510565162951535], 6: [0.5, 0.8660254037844386],
-};
-
-/**
- * Saariston aloitussaaret ovat kartan keskipisteen ympärillä samalla kehällä tasavälein (säännöt kertovat sen kaikille),
- * joten muiden pelaajien aloituspaikat saadaan kiertämällä omaa aloituspaikkaa keskipisteen ympäri.
- */
-export function ringHomes(start: Vec, N: number, players: number): Vec[] {
-  const turn = TURN[players];
-  if (!turn) return [];
-  const mid = N / 2, [c, s] = turn, out: Vec[] = [];
-  let dx = start.x - mid, dy = start.y - mid;
-  for (let k = 1; k < players; k++) {
-    const nx = dx * c - dy * s, ny = dx * s + dy * c;
-    dx = nx; dy = ny;
-    out.push({ x: Math.floor(mid + dx) + 0.5, y: Math.floor(mid + dy) + 0.5 });
-  }
-  return out;
-}
