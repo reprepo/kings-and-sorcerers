@@ -49,7 +49,8 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 
 - Käynnistys: `npm run dev`, osoite `http://localhost:5173`. Verkkopeliä varten lisäksi `npm run host`.
 - Kehityssivut yksittäisten näkymien katseluun: `dev/render.html?scene=<nimi>` (kohtaukset on lueteltu
-  `dev/render.ts`:n alussa), `dev/ui.html` ja `dev/sea.html`.
+  `dev/render.ts`:n alussa), `dev/ui.html` (pelin paneelit), `dev/valikot.html` (alkuvalikko ja aula) ja
+  `dev/sea.html`. Osoitteen valinnat lukevat saman nimisen `.ts`-tiedoston alussa.
 - Kuvakaappaukset tallennetaan kansioon `.claude/screenshots/<aihe>/`. Kansio ei ole versionhallinnassa.
 - Käyttöliittymän vaatimukset: mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään
   1366 × 650. Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan. Vain työpöytäselain.
