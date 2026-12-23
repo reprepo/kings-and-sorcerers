@@ -86,6 +86,12 @@ export const wadingCost = (): string => tr(
 export const wadingCount = (known: KnownAt, units: readonly OwnView[]): number => units.filter((u) => u.live && !u.aboard && !u.rowing && !u.burrowed
   && canWade(u.kind) && known(Math.floor(u.x), Math.floor(u.y)) === T.WATER).length;
 
+/** Seisovatko kaikki valitut pinnalla olevat M.O.L.E:t vedessä tai jäällä, jossa ei voi kaivautua (sim/special.ts, moleStep). Kaukaisista ei tiedetä. */
+export function cannotDig(known: KnownAt, units: readonly OwnView[]): boolean {
+  const up = units.filter((u) => u.kind === 'mole' && !u.burrowed);
+  return up.length > 0 && up.every((u) => u.live && !u.aboard && isSeaCode(known(Math.floor(u.x), Math.floor(u.y))));
+}
+
 /** Viekö käsky kohtaan p jonkun valituista rantaveteen (sama sääntö kuin sim/orders.ts). Saariston soutajat menevät veneellä. */
 export function ordersIntoWater(terrain: Uint8Array, units: readonly { kind: UnitKind; burrowed?: boolean }[], p: Vec, attack: boolean, boats: boolean): boolean {
   const n = mapSizeOf(terrain), x = Math.floor(p.x), y = Math.floor(p.y);

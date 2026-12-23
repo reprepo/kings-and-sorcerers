@@ -11,7 +11,7 @@ import { MAP_SIZE, T, type BuildingKind, type Faction, type GameView, type OwnVi
 import { BUILD_GROUPS, buildOptions, dockHint, shipyardFail } from '../src/ui/economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, BUILDING_ACTION_KEYS, CARRIER_KEYS, COMBAT_KEYS, PRODUCT_KEYS, UNIT_KEYS, WORKER_KEYS } from '../src/ui/hotkeys';
 import { BUILDING_NAMES, KIND_NAMES } from '../src/ui/names';
-import { allShips, boardWarning, nearestSea, ordersIntoWater, shipAtShore, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from '../src/ui/sea';
+import { allShips, boardWarning, cannotDig, nearestSea, ordersIntoWater, shipAtShore, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from '../src/ui/sea';
 
 afterEach(() => setLang(DEFAULT_LANG));
 
@@ -213,6 +213,15 @@ describe('kahlaaminen näkyy pelaajalle', () => {
     const known = knownOf(t);
     expect(wadingCount(known, [at('swordsman', 20.5), at('archer', 19.5)])).toBe(1);
     expect(wadingCount(known, [at('swordsman', 20.5, { live: false }), at('swordsman', 20.5, { aboard: 5 }), at('scout', 20.5, { rowing: true }), at('fighterShip', 20.5)])).toBe(0);
+  });
+
+  it('kaivautuminen estyy vain, kun jokainen pinnalla oleva M.O.L.E on vedessä tai jäällä', () => {
+    const known = knownOf(terrain((m) => { m[10 * N + 21] = T.ICE; }));
+    expect(cannotDig(known, [at('mole', 20.5), at('mole', 21.5), at('swordsman', 5.5)])).toBe(true);
+    expect(cannotDig(known, [at('mole', 20.5), at('mole', 19.5)])).toBe(false);
+    expect(cannotDig(known, [at('mole', 20.5, { live: false })])).toBe(false); // vanha tieto: käsky lähtee
+    expect(cannotDig(known, [at('mole', 19.5, { burrowed: true })])).toBe(false);
+    expect(cannotDig(known, [at('swordsman', 20.5)])).toBe(false);
   });
 
   it('haitat luetaan säännöistä', () => {
