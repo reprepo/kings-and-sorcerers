@@ -23,8 +23,8 @@
 //   menossa. Jos seurattava vaihtaa saarta matkan aikana, lautta kääntyy sen perään (chaseLeader). Jos se tulee matkustajien omalle
 //   saarelle tai sen tiedetään kaatuneen, lauttaa odottavat jatkavat ilman kyytiä (transport.ts, boardStep). Laivaa ja lentävää
 //   seurataan rannalta kuten ennen: niillä ei ole saarta, jonne mennä.
-// - vapaa = oma, ei käskyä, ei lastia. Klikkauksessa itse valittuna oleva tyhjä laiva kelpaa, vaikka se olisi liikkeellä. Laivat ensin (meri on niiden työtä ja niihin mahtuu yhtä paljon), lähin ensin;
-//   ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
+// - vapaa = oma, ei käskyä, ei lastia. Klikkauksessa itse valittuna oleva tyhjä laiva kelpaa, vaikka se olisi liikkeellä. Laivat
+//   ensin (meri on niiden työtä ja niihin mahtuu yhtä paljon), lähin ensin; ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
 // - vain pelaajan käsky (CommandSpec.ferry) ja vain Saaristossa. Tekoälyllä on omat kuljetuksensa (ai/naval.ts, ai/air.ts).
 // - saaret lasketaan pelaajan kartasta: kaukana tunnetusta maasta oleva tuntematon on vettä (kuten ai/isles.ts).
 import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize } from './data';
