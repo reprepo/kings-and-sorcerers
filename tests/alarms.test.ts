@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALARM_AGAIN, ALARM_GAP, Alarms, type Threat } from '../src/audio/alarms';
 import { AudioEngine } from '../src/audio/engine';
 import { MusicPlayer } from '../src/audio/music';
-import { ALERTS, type PlayOptions, type SfxName } from '../src/audio/sfx';
+import { ALERTS, SfxSynth, type PlayOptions, type SfxName } from '../src/audio/sfx';
 import { SoundLimiter, type CameraView } from '../src/audio/spatial';
 import { WorldAudioTracker } from '../src/audio/world-tracker';
 import { arena } from './arena';
@@ -33,9 +33,9 @@ describe('varoituksen valinta', () => {
     expect(a.pick([king(41)], ALARM_GAP + 2 + ALARM_AGAIN.kingAttacked, CAM)?.alarm).toBe('kingAttacked');
   });
 
-  it('ruudulla näkyvä kuuluu hillitysti, ja muualta tuleva täysillä oikeasta suunnasta', () => {
-    const seen = new Alarms().pick([unit(42)], 0, CAM)!, left = new Alarms().pick([unit(42), unit(5)], 0, CAM)!, right = new Alarms().pick([farm(90)], 0, CAM)!;
-    expect(seen.opts.gain).toBeLessThan(0.7);
+  it('ruudulla näkyvä kello kuuluu hillitysti, ja muualta tuleva täysillä oikeasta suunnasta', () => {
+    const seen = new Alarms().pick([farm(42)], 0, CAM)!, left = new Alarms().pick([farm(42), farm(5)], 0, CAM)!, right = new Alarms().pick([farm(90)], 0, CAM)!;
+    expect(seen.opts.gain).toBe(0.75);
     expect(left.opts).toEqual({ gain: 1, pan: -0.7 }); // näkymätön kohde menee näkyvän edelle
     expect(right.opts).toEqual({ gain: 1, pan: 0.7 });
     expect(new Alarms().pick([king(42)], 0, CAM)!.opts.gain).toBe(1);
@@ -128,6 +128,58 @@ describe('ottelussa', () => {
     const v = a.view();
     t.update({ ...v, log: [...v.log, { id: 9999, tick: v.tick, text: 'Maatila tuhoutui', tone: 'bad', at: { x: 80, y: 40 }, msg: { k: 'buildingDestroyed', what: 'farm' } }] }, CAM);
     expect(heard).toEqual(['buildingLost']);
+  });
+});
+
+describe('joukkojen sotatorvi', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** Soittaa varoitukset annetuilla hetkillä ja palauttaa jokaisen alkaneet oskillaattorit: hetki ja alkutaajuus. */
+  const ring = (...calls: [SfxName, number][]): { at: number; hz: number }[][] => {
+    const clock = { now: 0 };
+    let notes: { at: number; hz: number }[] = [];
+    const param = (): Record<string, unknown> => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
+    const node = (): Record<string, unknown> => {
+      let hz = 0;
+      const n: Record<string, unknown> = { connect() {}, stop() {}, start(at: number) { if (hz) notes.push({ at, hz }); } };
+      for (const k of ['gain', 'Q', 'pan', 'threshold', 'knee', 'ratio', 'attack', 'release']) n[k] = param();
+      n.frequency = { ...param(), setValueAtTime(v: number) { hz ||= v; } };
+      return n;
+    };
+    vi.stubGlobal('window', { AudioContext: class {
+      sampleRate = 100; state = 'running'; destination = {};
+      get currentTime(): number { return clock.now; }
+      createGain = node; createOscillator = node; createBiquadFilter = node; createDynamicsCompressor = node; createStereoPanner = node;
+      createBufferSource = (): object => ({ ...node(), start() {} });
+      createBuffer(_c: number, n: number): object { return { duration: 1.5, getChannelData: () => new Float32Array(n) }; }
+    } });
+    const synth = new SfxSynth();
+    return calls.map(([name, at]) => { clock.now = at; notes = []; synth.play(name); return notes; });
+  };
+  const first = (n: { at: number }[]): number => Math.min(...n.map((x) => x.at));
+
+  it('on matala: mikään sävel ei nouse yli 230 hertsin', () => {
+    const [horn] = ring(['underAttack', 0]);
+    expect(horn!.length).toBeGreaterThan(8);
+    expect(Math.max(...horn!.map((n) => n.hz))).toBeLessThan(230);
+  });
+
+  it('ei soi päällekkäin kellon kanssa: kello odottaa torven loppuun ja torvi kellon loppuun', () => {
+    const [, bell] = ring(['underAttack', 10], ['baseAttacked', 10.1]);
+    expect(first(bell!)).toBeCloseTo(10.8);
+    const [, horn] = ring(['baseAttacked', 10], ['underAttack', 11]);
+    expect(first(horn!)).toBeCloseTo(11.4);
+  });
+
+  it('ei viivytä kuninkaan varoitusta eikä myöhempää kelloa', () => {
+    const [, king] = ring(['underAttack', 10], ['kingAttacked', 10.1]);
+    expect(first(king!)).toBeCloseTo(10.1);
+    const [, bell] = ring(['underAttack', 10], ['baseAttacked', 12]);
+    expect(first(bell!)).toBeCloseTo(12);
+  });
+
+  it('soi täydellä voimalla myös, kun taistelu näkyy ruudulla', () => {
+    expect(new Alarms().pick([unit(41)], 0, CAM)?.opts.gain).toBe(1);
   });
 });
 

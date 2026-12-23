@@ -142,7 +142,7 @@ export class AudioEngine {
   play(name: SfxName, opts: PlayOptions = {}): void {
     const rule = SFX_RULE[name];
     if (!this.limiter.allow(name, performance.now(), rule.cooldown, rule.priority)) return;
-    if (ALERTS[name] && !this.sfx.silent) this.music.duckForFanfare(ALERTS[name]! * 1000);
+    if (ALERTS[name] && !this.sfx.silent) this.music.duckForFanfare((this.sfx.alertDelay(name) + ALERTS[name]!) * 1000);
     this.sfx.play(name, opts);
   }
 
