@@ -1,0 +1,121 @@
+// Aluehyökkäys ja Taistele (F) joen taakse: ampuja ampuu omalta rannaltaan niin kauan kuin kantamalla on ammuttavaa ja jatkaa sitten sillan yli.
+import { describe, expect, it } from 'vitest';
+import { MAP_SIZE, T, TPS, idx, type CommandSpec, type UnitKind, type Vec } from '../src/sim/types';
+import type { Unit } from '../src/sim/world';
+import { setTutorialClimate } from '../src/sim/climate';
+import { arena, type Arena } from './arena';
+
+const SHORE = 40, ROW = 30.5, FAR = SHORE + 4; // vettä x 40..43, silta 20 ruutua linjan alapuolella
+const field = (): Arena => {
+  const a = arena('true', (t) => { for (let y = 0; y < MAP_SIZE; y++) for (let x = SHORE; x < FAR; x++) t[idx(x, y)] = Math.abs(y - 50) < 1 ? T.BRIDGE : T.WATER; }, undefined, { seasons: false, dayNight: false });
+  const k = a.me.king;
+  k.x = k.post.x = 29.5; k.y = k.post.y = 26.5;
+  a.run(1);
+  return a;
+};
+const archers = (a: Arena, n: number, x = 28.5, kind: UnitKind = 'archer'): Unit[] => Array.from({ length: n }, (_, i) => a.put(0, kind, x - (i % 2), ROW - 2 + i));
+const dummy = (a: Arena, x: number, y: number): Unit => { const t = a.put(1, 'worker', x, y); t.hp = 1e6; t.rooted = true; return t; };
+const order = (a: Arena, us: Unit[], kind: 'alue' | 'taistele' | 'taistele-alue', at: Vec): void => {
+  const spec: Partial<CommandSpec> = kind === 'alue' ? { kind: 'attack', areaRadius: 6 } : kind === 'taistele' ? { kind: 'move', fight: true } : { kind: 'move', fight: true, areaRadius: 6 };
+  a.command({ unitIds: us.map((u) => u.id), points: [at], ...spec });
+};
+const over = (us: Unit[]): number => us.filter((u) => u.x > FAR).length;
+
+describe('aluekäsky joen yli', () => {
+  for (const kind of ['alue', 'taistele', 'taistele-alue'] as const) {
+    it(`${kind}: jousimiehet ampuvat omalta rannalta`, () => {
+      const a = field(), t = dummy(a, FAR + 0.5, ROW), us = archers(a, 3);
+      a.put(0, 'scout', SHORE - 1.5, ROW - 6); a.run(5); // oma puoli näkee alueen
+      const hp = t.hp;
+      let low = 0;
+      order(a, us, kind, { x: FAR + 3.5, y: ROW });
+      a.run(40 * TPS, () => { low = Math.max(low, ...us.map((u) => u.y)); });
+      expect(t.hp).toBeLessThan(hp);
+      expect(over(us)).toBe(0);
+      expect(low).toBeLessThan(ROW + 10); // kukaan ei käynyt sillan suunnassa
+    });
+    it(`${kind}: kun vihollinen menee pois kantamalta, jousimiehet kulkevat sillan yli sen perään`, () => {
+      const a = field(), t = dummy(a, FAR + 0.5, ROW), us = archers(a, 3);
+      a.put(0, 'scout', SHORE - 1.5, ROW - 6); a.run(5);
+      order(a, us, kind, { x: FAR + 3.5, y: ROW });
+      a.run(20 * TPS);
+      expect(over(us)).toBe(0);
+      t.x = t.px = FAR + 7.5; // yhä alueella, mutta rannasta ei yllä
+      a.run(70 * TPS);
+      expect(over(us)).toBe(3);
+    });
+    it(`${kind}: tyhjälle alueelle mennään sillan yli`, () => {
+      const a = field(), us = archers(a, 3);
+      order(a, us, kind, { x: FAR + 5.5, y: ROW });
+      a.run(80 * TPS);
+      expect(over(us)).toBe(3);
+    });
+    it(`${kind}: kantaman rajalla liikkuva vihollinen ei juoksuta jousimiehiä edestakaisin`, () => {
+      const a = field(), t = dummy(a, FAR + 0.5, ROW), us = archers(a, 3);
+      a.put(0, 'scout', SHORE - 1.5, ROW - 6); a.run(5);
+      order(a, us, kind, { x: FAR + 3.5, y: ROW });
+      a.run(15 * TPS);
+      const turns = us.map(() => 0), far = us.map((u) => ({ at: u.y, way: 0 }));
+      a.run(80 * TPS, () => {
+        t.x = t.px = FAR + 0.5 + (Math.floor(a.w.tick / (3 * TPS)) % 2) * 5; // 3 s kantamalla, 3 s poissa
+        us.forEach((u, i) => { const f = far[i]!, d = u.y - f.at; if (Math.abs(d) >= 2) { const way = Math.sign(d); if (f.way && way !== f.way) turns[i]!++; f.way = way; f.at = u.y; } });
+      });
+      expect(Math.max(...turns)).toBeLessThanOrEqual(1); // sillalle ja sen toisella puolella takaisin linjalle
+    });
+  }
+  it('alueen rakennusta ammutaan omalta rannalta', () => {
+    const a = field(), farm = a.raise('farm', FAR, ROW - 1.5, 1), us = archers(a, 3);
+    a.run(3);
+    const hp = farm.hp;
+    order(a, us, 'alue', { x: FAR + 2.5, y: ROW });
+    a.run(30 * TPS);
+    expect(farm.hp).toBeLessThan(hp);
+    expect(over(us)).toBe(0);
+  });
+  it('taisteleva vetäytyminen kotirannalle ei tee mutkaa rannan kautta', () => {
+    const a = field(), k = a.me.king, us = archers(a, 3, FAR + 8);
+    k.x = k.post.x = FAR + 10; k.y = k.post.y = ROW; a.run(1); // käsky menee perille heti
+    expect(us.every((u) => a.b.ghosts.get(u.id)!.live)).toBe(true);
+    order(a, us, 'taistele', { x: 30.5, y: ROW });
+    let near = 99;
+    a.run(12 * TPS, () => { for (const u of us) if (u.y < ROW + 6) near = Math.min(near, u.x - FAR); });
+    expect(near).toBeGreaterThan(2);
+    a.run(60 * TPS);
+    expect(over(us)).toBe(0);
+  });
+  it('lyövät joukot kulkevat sillan yli kuten ennen', () => {
+    const a = field(), us = archers(a, 3, 28.5, 'swordsman');
+    dummy(a, FAR + 0.5, ROW);
+    order(a, us, 'alue', { x: FAR + 3.5, y: ROW });
+    a.run(60 * TPS);
+    expect(us.map((u) => Math.round(u.x)).filter((x) => x < FAR)).toEqual([]);
+  });
+});
+
+describe('sulava jää', () => {
+  const frozen = (): Arena => {
+    const a = field();
+    setTutorialClimate(a.w, 'winter', false); setTutorialClimate(a.w, 'spring', false, { thawWarning: true }); a.run(1);
+    return a;
+  };
+  const onIce = (a: Arena, u: Unit): boolean => a.w.ground[0]![idx(Math.floor(u.x), Math.floor(u.y))] === T.ICE;
+  for (const kind of ['archer', 'sorcerer'] as const) for (const how of ['käsky', 'jouten', 'alue'] as const) it(`${kind} (${how}) menee jäältä rantaan ja ampuu sieltä`, () => {
+    const a = frozen(), us = [0, 1].map((i) => a.put(0, kind, SHORE + 0.5, ROW + i)), t = dummy(a, FAR + 0.5, ROW);
+    a.run(1);
+    if (how === 'käsky') a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [{ x: t.x, y: t.y }], targetId: t.id });
+    if (how === 'alue') order(a, us, 'alue', { x: t.x, y: t.y });
+    a.run(6 * TPS);
+    const hp = t.hp;
+    expect(us.some((u) => onIce(a, u))).toBe(false);
+    let wet = 0;
+    a.run(8 * TPS, () => { if (us.some((u) => onIce(a, u))) wet++; });
+    expect(wet).toBe(0); // ei takaisin jäälle
+    expect(t.hp).toBeLessThan(hp);
+  });
+  it('talven jäällä ei väistetä', () => {
+    const a = field(); setTutorialClimate(a.w, 'winter', false); a.run(1);
+    const u = a.put(0, 'archer', SHORE + 1.5, ROW); dummy(a, FAR + 0.5, ROW);
+    a.run(5 * TPS);
+    expect(onIce(a, u)).toBe(true);
+  });
+});
