@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { formatLogMsg, setLang } from '../src/i18n';
 import { setTutorialClimate } from '../src/sim/climate';
+import { isMain } from '../src/sim/data';
+import { centreOf } from '../src/sim/places';
 import { FERRY_WAIT, SHUTTLE_WAIT, dutyOf, planFerry, shuttleOf } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
@@ -459,6 +461,43 @@ describe('autolautta', () => {
     a.until(() => ship.shuttle?.leg === 'dock', 120 * TPS); // ja palaa
     expect(ship.x).toBeGreaterThan(38);
     expect(us.every((u) => u.x > 45 && u.gather?.kind === 'wood')).toBe(true);
+  }, 240_000);
+
+  it.each<['gold' | 'wood', boolean]>([['gold', true], ['wood', true], ['gold', false], ['wood', false]])('kuorma (%s) toiselta saarelta: lautta tuo kantajan kotiin (varastoa klikattu: %s)', (what, clicked) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), u = a.put(0, 'worker', 50.5, 18.5), before = a.me[what];
+    a.put(0, 'minicommander', 52.5, 18.5); // yhteys toiselle saarelle
+    u.carrying = what;
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [centreOf(main)], ferry: true, ...(clicked ? { buildingId: main.id } : { resource: what }) });
+    expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    a.until(() => a.me[what] > before, 240 * TPS);
+    expect(u.carrying).toBe(null);
+    expect(u.x).toBeLessThan(31);
+  }, 240_000);
+
+  it('toisen saaren sahaa klikattu: puun kantaja lähtee lautalla, mutta kullan kantaja vie kuormansa kotisaaren päärakennukseen', () => {
+    const a = setup(), mill = a.raise('lumberMill', 50, 18), ship = a.put(0, 'transportShip', 33.5, 16.5), [gold, wood] = squad(a, 2, 'worker'), had = { gold: a.me.gold, wood: a.me.wood };
+    gold.carrying = 'gold'; wood.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [gold.id, wood.id], kind: 'deliver', buildingId: mill.id, points: [centreOf(mill)], ferry: true });
+    expect(wood.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    expect(gold.current?.kind).toBe('deliver');
+    a.until(() => a.me.gold > had.gold && a.me.wood > had.wood, 240 * TPS);
+    expect(gold.x).toBeLessThan(31);
+    expect(wood.x).toBeGreaterThan(45);
+  }, 240_000);
+
+  it('kuorman palautusnappi ei tuo lauttaa, jos sukkula palvelee työläistä', () => {
+    const a = forest(), ship = a.put(0, 'transportShip', 33.5, 16.5), [u] = squad(a, 1, 'worker'), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    a.command({ unitIds: [u.id], kind: 'gather', points: [{ x: 62.5, y: 20.5 }], ferry: true });
+    a.until(() => ship.shuttle !== null && u.carrying === 'wood', 240 * TPS);
+    a.put(0, 'transportShip', 33.5, 20.5);
+    a.put(0, 'minicommander', u.x, u.y + 2); // yhteys toiselle saarelle
+    a.run(1);
+    a.command({ unitIds: [u.id], kind: 'deliver', points: [centreOf(main)], resource: 'wood', ferry: true });
+    expect(u.current?.kind).toBe('deliver');
+    a.until(() => ship.loads !== null && ship.loads.wood > 0, 120 * TPS);
   }, 240_000);
 
   it('ilmakuljetuskin sukkuloi: kuormat lentävät kotisaarelle', () => {

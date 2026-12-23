@@ -468,7 +468,7 @@ export const STANCE_LABELS_FI: Record<Stance, { label: string; help: string }> =
 // ---- Verkkovirheet ----
 
 export type NetErrorKey =
-  | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'failed'
+  | 'badMessage' | 'noRoom' | 'full' | 'started' | 'gone' | 'tooMany' | 'slow' | 'notAllowed' | 'notReady' | 'failed'
   | 'replaced' | 'flood' | 'noConnect' | 'lost' | 'outdated' | 'hostClosed' | 'hostLost' | 'restoreFailed';
 
 const NET_ERRORS_EN: Record<NetErrorKey, string> = {
@@ -480,6 +480,7 @@ const NET_ERRORS_EN: Record<NetErrorKey, string> = {
   tooMany: 'The server has too many rooms right now. Try again later.',
   slow: 'You are sending commands too fast, so some were skipped.',
   notAllowed: 'That cannot be done right now.',
+  notReady: 'Everyone must be ready first. Changing the match settings clears the others\' ready state.',
   failed: 'Could not start the match.',
   replaced: 'The game was opened in another window.',
   flood: 'The server closed the connection due to too many messages.',
@@ -500,6 +501,7 @@ const NET_ERRORS_FI: Record<NetErrorKey, string> = {
   tooMany: 'Palvelimella on jo liian monta huonetta. Yritä myöhemmin uudestaan.',
   slow: 'Lähetät käskyjä liian nopeasti, joten osa jäi tekemättä.',
   notAllowed: 'Tätä ei voi tehdä nyt.',
+  notReady: 'Kaikki eivät ole vielä valmiita. Ottelun asetusten muutos nollaa muiden valmiuden.',
   failed: 'Ottelua ei voitu aloittaa.',
   replaced: 'Peli avattiin toisessa ikkunassa.',
   flood: 'Palvelin katkaisi yhteyden liian monen viestin takia.',
