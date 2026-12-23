@@ -620,7 +620,7 @@ function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, par
     const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
     // Lastissa oleva lautta, jonka koko lasti on ryhmässä: se saa uuden purkupaikan samoin kuin yhteydessä oleva.
     // Myös silloin, kun sen edellinen uusi kohde on vasta viejällä: muuten vain matkustajat saisivat tämän käskyn ja jäisivät noudosta.
-    if (g.cargo.length > 0) return (g.detour || lifting(b, g) || orders.at(-1)?.order.steps.some(lifts)) && g.cargo.every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null;
+    if (g.cargo.length > 0) return (g.detour || lifting(b, g) || orders.at(-1)?.order.steps.some(lifts)) && g.cargo.some((id) => wide.has(id)) && cargoOf(w, b, g).every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null; // maissa tiedetyt eivät estä
     // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
     return (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
