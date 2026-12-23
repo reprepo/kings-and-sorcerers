@@ -88,6 +88,13 @@ describe('ottelun uudelleentoisto', () => {
       }
       const unit = v.own[n % Math.max(1, v.own.length)];
       if (unit && n % 6 !== 0) who.send({ t: 'cmd', spec: { unitIds: [unit.id], kind: 'move', points: [{ x: v.base.x + ((n * 7) % 11) - 5, y: v.base.y + ((n * 5) % 9) - 4 }] } });
+      // Uudet jonokäskyt: jonon edelle, rakennus pois jonosta ja kuorman palautus.
+      if (unit && n % 5 === 2) who.send({ t: 'cmd', spec: { unitIds: [unit.id], kind: 'move', points: [{ x: v.base.x + (n % 5) - 2, y: v.base.y + 4 }], first: true } });
+      const plan = v.plannedBuilds?.[0];
+      if (plan && n % 7 === 3) who.send({ t: 'cmd', spec: { unitIds: plan.by, kind: 'none', points: [], unqueue: { building: plan.kind, x: plan.x, y: plan.y } } });
+      const loaded = workers.filter((u) => u.carrying), digs = v.mines[0];
+      if (loaded.length > 0 && n % 3 === 0) who.send({ t: 'cmd', spec: { unitIds: loaded.map((u) => u.id), kind: 'deliver', points: [v.base] } });
+      else if (digs && workers.length > 0 && n % 6 === 5) who.send({ t: 'cmd', spec: { unitIds: workers.map((u) => u.id), kind: 'gather', points: [{ x: digs.x + 0.5, y: digs.y + 0.5 }] } });
       if (n % 4 === 1) who.send({ t: 'teamPing', at: { x: v.base.x, y: v.base.y } });
     };
     for (let n = 0; n < 90; n++) {
