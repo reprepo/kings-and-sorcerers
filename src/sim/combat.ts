@@ -4,9 +4,9 @@ import { buildingLight, lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, RAISED, canAimTower, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { diveOf, snatches } from './griffins';
-import { findPath, lineClear, wadeOpen, walkable, type Way } from './path';
+import { findPath, lineClear, strikeSpot, walkable, type Way } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
-import { STATS, TOWERS, canKite, flies, groundGun, hitsBuildings, layerOf, shootsRunning, strikesOnOrder, wayOf, type Weapon } from './units';
+import { STATS, TOWERS, SPOT_SLACK, canKite, flies, groundGun, hitsBuildings, layerOf, shootsRunning, strikeRange, strikesOnOrder, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
 import { isShip } from './data';
 import { follow, halt, mayWade, plan, roughFor, steer } from './movement';
@@ -187,31 +187,12 @@ const SHIP_GRAB = 3; // näin läheltä lyövä joukko käy itsestään laivan k
 /** Onko kohde merellä ja ase lyömäase: silloin kohteeseen yltää vain rannasta tai rantavedestä. */
 const fromShore = (u: Unit, weapon: Weapon, t: Unit): boolean => weapon.look === 'melee' && layerOf(t) === 'sea' && !snatches(u, t);
 
-/** Lyöntietäisyys kohteen keskipisteeseen: laivaa lyödään sen kyljestä, joka on lähempänä kuin keskipiste. */
-const SHIP_HULL = 0.5;
-export const SPOT_SLACK = 0.2; // lyöntipaikkaan ei aina mahdu tarkasti
-export const strikeRange = (gun: Weapon, t: Unit): number => gun.range + (gun.look === 'melee' && isShip(t.kind) ? SHIP_HULL : 0);
-
 /** Käskikö pelaaja tämän laivan kimppuun: klikattu kohde tai laiva hyökkäysalueella. */
 const sentAt = (u: Unit, t: Unit): boolean => u.active !== null && (u.active.targetId === t.id || inArea(u, t, 1.5));
 
 /** Onko laiva lyövälle joukolle liian kaukana: itsestään ei lähdetä sen perään rantaa pitkin. Käskystä lähdetään. */
 const shipTooFar = (u: Unit, weapon: Weapon, t: Unit): boolean =>
   fromShore(u, weapon, t) && !sentAt(u, t) && (dist(u, t) > SHIP_GRAB || (u.engageFrom !== null && dist(u.engageFrom, t) > SHIP_GRAB + 1));
-
-/** Lähin paikka maalla tai rantavedessä, josta laivaan yltää. Maa on parempi kuin vesi. null = laiva on liian kaukana rannasta. */
-export function strikeSpot(nav: Uint8Array, from: Vec, t: Vec, range: number): Vec | null {
-  const N = mapSizeOf(nav), r = Math.ceil(range), cx = Math.floor(t.x), cy = Math.floor(t.y);
-  let best: Vec | null = null, bestCost = Infinity;
-  for (let y = Math.max(0, cy - r); y <= Math.min(N - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(N - 1, cx + r); x++) {
-    const k = y * N + x, p = { x: Math.max(x + SPOT_INSET, Math.min(x + 1 - SPOT_INSET, t.x)), y: Math.max(y + SPOT_INSET, Math.min(y + 1 - SPOT_INSET, t.y)) };
-    if (dist(p, t) > range || nav[k] === T.UNKNOWN || !wadeOpen(nav, k, N)) continue;
-    const cost = dist(from, p) + (nav[k] === T.WATER ? WET_SPOT : 0);
-    if (cost < bestCost) { best = p; bestCost = cost; }
-  }
-  return best;
-}
-const WET_SPOT = 2, SPOT_INSET = 0.2;
 
 /** Voiko yksikkö tähdätä kohteeseen. Tulilaiva tähtää vain laivoihin, ei soutuveneisiin. Lentävä griippi yltää myös soutajaan ja viestikyyhkyyn. */
 const aimsAt = (u: Unit, weapon: Weapon, t: Unit): boolean => (canAim(weapon, t) && (u.kind !== 'fireShip' || isShip(t.kind))) || (u.kind === 'griffinRider' && snatches(u, t));

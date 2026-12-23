@@ -1148,3 +1148,9 @@ Käyttäjän päätös, jotta joukot voivat kahlata rantavedessä pääsemättä
 - **Jälkeen:** ei yhtään joissa. Pienissä lammissa voi yhä olla luotoja, mutta lammen voi kiertää, joten ne eivät vaikuta mihinkään.
 - **Muutos kartoissa:** kodit ja siltapaikat pysyivät samoina kaikissa. Muuttuneita ruutuja oli mediaanikartassa 0–7. Muutamalla isolla kartalla polut ja metsät asettuivat uudestaan (enimmillään noin 1 450 ruutua jättimäisellä kartalla).
 - **Kartan luonti** hidastui enintään noin 50 ms (jättimäinen 2 vs. 2 satunnaisilla paikoilla 261 → 306 ms, kun koneella ajettiin muutakin).
+
+## Lyövät joukot kahlaavat laivojen kimppuun (23.12.2026)
+
+Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Uusi sääntö tekoälylle: joutilas laiva siirtyy vähintään 5 ruudun päähän vihollisen lyövästä joukosta, joka on alle 3,5 ruudun päässä (`offShore`, `src/ai/fleet.ts`). Matkalla olevaan, lastaavaan tai purkavaan laivaan se ei koske.
+
+Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, siemenet saari21–saari26, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Kahlaamisen kanssa ratkeaa vähintään yhtä monta ottelua kuin ennen, miinus yksi, ja ratkenneiden keskikesto pitenee enintään 20 %.

@@ -33,6 +33,20 @@ export function shallow(nav: Uint8Array, t: number, N: number): boolean {
 }
 /** Pääseekö kahlaaja ruutuun: maa kuten kävelijälle, vesi vain rannassa. */
 export const wadeOpen = (nav: Uint8Array, t: number, N: number): boolean => OPEN.wade[nav[t]] === 1 && (nav[t] !== T.WATER || shallow(nav, t, N));
+const WET_SPOT = 2, SPOT_INSET = 0.2;
+const apart = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+/** Lähin paikka maalla tai rantavedessä, josta laivaan yltää. Maa on parempi kuin vesi. null = laiva on liian kaukana rannasta. */
+export function strikeSpot(nav: Uint8Array, from: Vec, t: Vec, range: number): Vec | null {
+  const N = mapSizeOf(nav), r = Math.ceil(range), cx = Math.floor(t.x), cy = Math.floor(t.y);
+  let best: Vec | null = null, bestCost = Infinity;
+  for (let y = Math.max(0, cy - r); y <= Math.min(N - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(N - 1, cx + r); x++) {
+    const k = y * N + x, p = { x: Math.max(x + SPOT_INSET, Math.min(x + 1 - SPOT_INSET, t.x)), y: Math.max(y + SPOT_INSET, Math.min(y + 1 - SPOT_INSET, t.y)) };
+    if (apart(p, t) > range || nav[k] === T.UNKNOWN || !wadeOpen(nav, k, N)) continue;
+    const cost = apart(from, p) + (nav[k] === T.WATER ? WET_SPOT : 0);
+    if (cost < bestCost) { best = p; bestCost = cost; }
+  }
+  return best;
+}
 const WADE_COST = 2 / WADING.speed; // kahlaaja nousee maalle, kun pääsee: vedessä on hidas ja haavoittuva
 /** Reittihaun kustannuskerroin laivan jäälle (puolet hitaampi) ja soutajan vedelle (soutaminen on kävelyä hitaampaa). */
 /** Näin monta ruutua laiva kiertää mieluummin kuin ajaa yhden miinaruudun läpi. */

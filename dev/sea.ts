@@ -1,12 +1,16 @@
 // Saariston piirron testisivu: oikea saaristo seedistä, koko kartta tunnettuna joko musteena tai väreinä.
 // Osoitteen valinnat: ?size=large|huge|massive &seed= &season=summer|autumn|winter|spring &night (yö) &ink (vain mustekartta)
 // &x=&y=&zoom= (pikseleitä ruutua kohti; oletus koko kartta) &classic (Manner vertailuun) &half (vain puolet kartasta tunnettuna)
+// &wading: kahlaavia joukkoja kotirannassa ja samat joukot maalla
 // &minimap: pikkukartta oikeassa yläkulmassa (värinäkymässä koko kartta elävänä)
 // Hiiri: raahaus siirtää, rulla zoomaa. window.stats() kertoo piirron keston ja kuvien välit.
 import { Renderer, type Overlay } from '../src/render/renderer';
+import { addGhost } from '../src/sim/belief';
+import { shallow, slotsAround } from '../src/sim/path';
 import { buildView } from '../src/sim/view';
+import { addUnit } from '../src/sim/world';
 import { createScenario } from '../src/sim/scenario';
-import { MAP_SIZES, T, TPS, type MapSizeKey, type Season } from '../src/sim/types';
+import { MAP_SIZES, T, TPS, type MapSizeKey, type Season, type UnitKind, type Vec } from '../src/sim/types';
 import { Minimap } from '../src/ui/minimap';
 
 const q = new URLSearchParams(location.search);
@@ -21,7 +25,23 @@ const s = createScenario({
   players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
 });
 const w = s.world, me = w.players[0]!, N = w.mapSize;
+let shore: { x: number; y: number } | null = null;
+if (q.has('wading')) { // kahlaavat joukot kotirannassa, sama joukko maalla vieressä ja kuljetuslaiva edustalla
+  const near = (t: number): number => Math.hypot((t % N) + 0.5 - me.base.x, Math.floor(t / N) + 0.5 - me.base.y);
+  const wet = [...w.ground[0]!.keys()].filter((t) => shallow(w.ground[0]!, t, N)).sort((a, b) => near(a) - near(b)), used: Vec[] = [];
+  const put = (kind: UnitKind, x: number, y: number): void => addGhost(me.belief!, addUnit(w, 0, kind, { x, y }, w.ground[0]!.slice()), true, w.tick);
+  for (const kind of ['swordsman', 'spearman', 'cavalry', 'giant', 'shieldBearer', 'commander', 'mole', 'worker'] as UnitKind[]) {
+    const t = wet.find((i) => used.every((o) => Math.hypot((i % N) + 0.5 - o.x, Math.floor(i / N) + 0.5 - o.y) >= 1.8));
+    if (t === undefined) break;
+    const at = { x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 }, dry = slotsAround(w.ground[0]!, at, 1)[0]!;
+    used.push(at); put(kind, at.x, at.y); put(kind, dry.x, dry.y);
+  }
+  shore = used[0]!;
+  const sea = slotsAround(w.ground[0]!, shore, 12, undefined, false, 'sail').at(-1)!;
+  put('transportShip', sea.x, sea.y);
+}
 const view = buildView(w, me.belief!);
+if (shore) for (const u of view.own) u.live = true;
 // Koko totuus pelaajan kartaksi. &half: vain vasen puoli, jotta tuntemattoman rajan näkee.
 const truth = w.ground[0]!.slice();
 if (q.has('half')) for (let i = 0; i < truth.length; i++) if (i % N > N / 2) truth[i] = T.UNKNOWN;
@@ -35,7 +55,7 @@ const host = document.getElementById('host')!;
 const renderer = await Renderer.create(host);
 renderer.reset(N);
 if (!q.has('ink')) renderer.setFullLight(true);
-renderer.setCamera(num('x', N / 2), num('y', N / 2), num('zoom', 1));
+renderer.setCamera(num('x', shore?.x ?? N / 2), num('y', shore?.y ?? N / 2), num('zoom', shore ? 48 : 1));
 const overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuildings: [], placing: null };
 
 let drag: { x: number; y: number } | null = null;

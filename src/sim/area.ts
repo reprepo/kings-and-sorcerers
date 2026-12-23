@@ -1,12 +1,12 @@
 // BAR-tyyliset dynaamiset ympyräaluekäskyt: korjaus, rakennusapu, keruu, hyökkäys ja taistelu.
 import { isDamaged, isMachineDamaged } from './buildings';
 import { unitSight } from './climate';
-import { canSee, closesIn, hostilesOf, SPOT_SLACK, onLand, sideSees, strikeRange, strikeSpot } from './combat';
+import { canSee, closesIn, hostilesOf, onLand, sideSees } from './combat';
 import { halt } from './movement';
-import { slotsAround, walkable } from './path';
+import { slotsAround, strikeSpot, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, seaSpot, tileRect, type Rect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
-import { STATS, canAttack, canAttackGround, fellsTrees, flies, hitsBuildings, layerOf, strikesOnOrder } from './units';
+import { SPOT_SLACK, STATS, canAttack, canAttackGround, fellsTrees, flies, hitsBuildings, layerOf, strikeRange, strikesOnOrder } from './units';
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';

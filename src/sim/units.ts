@@ -210,6 +210,10 @@ const HULL = Object.fromEntries((Object.keys(STATS) as UnitKind[]).map((k) => [k
 export const wayOf = (u: Placed): Way => HULL[u.kind] ?? (u.burrowed ? 'dig' : u.oars ? 'row' : u.wade || u.wading ? 'wade' : 'walk');
 /** Alussa saapuva oppilas (safe) pysyy scoutin vauhdissa perille asti. */
 export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.safe ? 'scout' : u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1) * (u.wading ? WADING.speed : 1));
+/** Lyöntietäisyys kohteen keskipisteeseen: laivaa lyödään sen kyljestä, joka on lähempänä kuin keskipiste. */
+const SHIP_HULL = 0.5;
+export const SPOT_SLACK = 0.2; // lyöntipaikkaan (path.ts, strikeSpot) ei aina mahdu tarkasti
+export const strikeRange = (gun: Weapon, t: { kind: UnitKind }): number => gun.range + (gun.look === 'melee' && isShip(t.kind) ? SHIP_HULL : 0);
 /** Kahlaako joukkolaji rantaveteen lyömään laivoja: kaikki maassa kulkevat lyövät joukot. */
 export const canWade = (k: UnitKind): boolean => STATS[k].weapon?.look === 'melee' && !flies(k) && !isShip(k);
 

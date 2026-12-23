@@ -37,7 +37,7 @@ import {
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
 import { canForge, castGuide, spellsFor, type SpellTarget, thrallHelp } from './magic';
-import { allShips, boardWarning, cannotHitReason, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
+import { allShips, beyondWading, boardWarning, cannotHitReason, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -3064,7 +3064,8 @@ export class Match {
       }
       if (foe?.building) lines.push({ text: `${tr('Enemy', 'Vihollisen')} ${buildingInline(foe.building)}`, cls: 'attack' });
       const target = foe ?? (raze?.kept ? null : raze);
-      const why = target && armed ? cannotHitReason(units.filter((u) => u.id !== target.id).map((u) => u.kind), { unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
+      const hitters = target && armed ? units.filter((u) => u.id !== target.id).map((u) => u.kind) : [];
+      const why = target && armed ? cannotHitReason(hitters, { offshore: beyondWading(this.view.chart.terrain, hitters, target), unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
       if (why) lines.push({ text: why, cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
