@@ -1,16 +1,16 @@
 // Väärentäminen: hallitun scoutin piirros ja hallitun lähetin käsky (docs/VAIHE3.md), ja niiden paljastaminen ottelun lopuksi.
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
 import { formatLieMsg, type LieMsg } from '../i18n';
-import { BUILDINGS, FORGE, SEA_MINE, isForger } from './data';
+import { BUILDINGS, FORGE, SEA_MINE, TRAINING, isForger } from './data';
 import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
 import { isSea } from './regions';
 import {
   T, TPS, idx, inMap, mapSizeOf,
-  type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind, type Vec,
+  type BuildingMark, type Chart, type ForgeResult, type Faction, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind, type Vec,
 } from './types';
-import { STATS, sketches, takesLetter } from './units';
+import { STATS, isTrainable, sketches, takesLetter } from './units';
 import { dist, vec, type Courier, type CourierTarget, type Order, type Unit, type World } from './world';
 
 /** Yhden piirroksen tai käskyn kaikki muutokset. Samat muutokset eri kerroilla ovat yksi väärennös. */
@@ -103,8 +103,17 @@ const PAINTS: readonly number[] = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRI
 const has = <K extends string>(table: Record<K, unknown>, k: unknown): k is K => typeof k === 'string' && Object.hasOwn(table, k);
 const inside = (p: { x: number; y: number }, N: number): boolean => Number.isFinite(p.x) && Number.isFinite(p.y) && inMap(p.x, p.y, N);
 
+type Livery = Pick<Mark, 'owner' | 'faction' | 'color'>;
+/** Väärennetyn merkinnän omistaja, kun pelaajia on yli kaksi: väärentäjä itse tai liittolainen, jonka joukkoihin laji kuuluu. Ilman omistajaa väärennös erottuisi aidoista. */
+function liveryOf(w: World, me: PlayerId, faction?: Faction): Livery {
+  if (!w.colored) return {};
+  const own = w.players[me], fits = (p: { faction: Faction }): boolean => faction === undefined || p.faction === faction;
+  const o = fits(own) ? own : w.players.find((p) => p.team === own.team && !p.eliminated && fits(p)) ?? own;
+  return { owner: o.id, faction: o.faction, color: o.color };
+}
+
 /** Muutos sellaisena kuin se tehdään piirrokseen. null = mahdoton, 'none' = ei mitään tehtävää, 'covered' = rakennus on tiellä. */
-function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number): Edit | null | 'none' | 'covered' {
+function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number, livery: (faction?: Faction) => Livery): Edit | null | 'none' | 'covered' {
   const N = mapSizeOf(sketch.terrain);
   const covered = (t: number): boolean => [...sketch.buildings.values()].some((b) => tilesOf(b, N).includes(t));
   switch (e.type) {
@@ -116,7 +125,7 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number)
       if (!has(STATS, e.kind) || !inside(e, N)) return null;
       // Aito merkintä on yhtä vanha kuin ruutu, jossa se on.
       const seen = sketch.seenAt[idx(Math.floor(e.x), Math.floor(e.y), N)];
-      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: seen < 0 ? latest : seen } };
+      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: seen < 0 ? latest : seen, ...livery(isTrainable(e.kind) ? TRAINING[e.kind].faction : undefined) } };
     }
     case 'addBuilding': {
       if (!has(BUILDINGS, e.kind) || !Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
@@ -124,7 +133,7 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number)
       if (!inMap(e.x, e.y, N) || !inMap(e.x + size - 1, e.y + size - 1, N)) return null;
       if (tilesOf(box, N).some(covered)) return 'covered';
       const seen = Math.max(...tilesOf(box, N).map((t) => sketch.seenAt[t]));
-      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: seen < 0 ? latest : seen } };
+      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: seen < 0 ? latest : seen, ...livery() } };
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
     case 'removeBuilding': return sketch.buildings.has(e.id) ? { type: 'removeBuilding', id: e.id } : 'none';
@@ -147,7 +156,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   let next = ids.next;
   const steps: { edit: Edit; mark?: Mark; house?: BuildingMark }[] = [], was = new Map<number, number>();
   for (const e of edits) {
-    const edit = edited(draft, e, latest, () => next++);
+    const edit = edited(draft, e, latest, () => next++, (faction) => liveryOf(w, me, faction));
     // Vapautunut scout on voinut jo nähdä rakennuksen, joka hallinnan aikana oli piilossa: totuus jää silloin voimaan.
     if (edit === null || (edit === 'covered' && !late)) return 'notPossible';
     if (edit === 'none' || edit === 'covered') continue;
