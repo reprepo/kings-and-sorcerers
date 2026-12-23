@@ -136,10 +136,28 @@ export function discsFor(b: Box, lights: readonly Disc[]): Disc[] | null {
   return out;
 }
 
+/** Hahmon kuva, jonka syvyys (y ruutuina) viedään Pixin zIndexiin vasta, kun järjestys muuttuu (settleDepths). */
+export class Placed extends Container { depth = 0; }
+
+/**
+ * Järjestää kerroksen syvyyden mukaan. zIndexin asetus rakennuttaa Pixin koko piirtolistan uudelleen, ja liikkuvan joukon syvyys
+ * muuttuu joka kuvassa, joten se asetetaan vain, kun järjestys muuttuu tai kerros järjestetään muutenkin (uusi hahmo tai rakennus).
+ */
+export function settleDepths(layer: Container): void {
+  const all = layer.children;
+  let ordered = !layer.sortDirty;
+  for (let i = 0, last = -Infinity; ordered && i < all.length; i++) {
+    const c = all[i]!, d = c instanceof Placed ? c.depth : c.zIndex;
+    if (d < last) ordered = false;
+    last = d;
+  }
+  if (!ordered) for (const c of all) if (c instanceof Placed) c.zIndex = c.depth;
+}
+
 export class Figure {
-  readonly root = new Container();
+  readonly root = new Placed();
   /** Kuntopalkki ja merkki. Maan alla olevalla ne ovat omassa kerroksessaan puiden päällä (UnitLayer.status). */
-  readonly status = new Container();
+  readonly status = new Placed();
   private shadow: Sprite;
   private ring: Sprite;
   private body: Sprite;
@@ -254,7 +272,7 @@ export class Figure {
     const s = this.status, r = this.root;
     if (s.parent === r) return;
     s.position.copyFrom(r.position); s.scale.copyFrom(r.scale);
-    s.alpha = r.alpha; s.visible = r.visible; s.zIndex = r.zIndex;
+    s.alpha = r.alpha; s.visible = r.visible; s.depth = r.depth;
   }
   show(on: boolean): void { this.root.visible = on; this.follow(); }
   fade(alpha: number): void { this.root.alpha = alpha; this.follow(); }
@@ -306,7 +324,7 @@ export class Figure {
     this.root.position.set(o.x * U, (o.y + (under ? 0.1 : 0.3)) * U);
     this.root.scale.set(k);
     this.root.alpha = o.alpha;
-    this.root.zIndex = o.y;
+    this.root.depth = o.y;
     this.follow();
 
     const moving = live && Math.abs(o.dx) + Math.abs(o.dy) > 0.004;
@@ -693,6 +711,8 @@ export class UnitLayer {
   readonly effects: Effects;
   private figures = new Map<string, Figure>();
   private hitTick = -1;
+  /** Kutsutaan, kun kaikki samoihin kerroksiin piirtävät ovat valmiit (rakennukset ja miinatkin ovat kerroksessa live). */
+  settle(): void { for (const l of [this.below, this.status, this.marks, this.ghosts, this.live, this.air]) settleDepths(l); }
   /** Tornin huippu, jos laukaus lähti tornista. Asetetaan tiedostossa renderer.ts. */
   towerTop: (from: Vec, to: Vec) => Vec | null = () => null;
   /** Onko kohta sillalla. Asetetaan tiedostossa renderer.ts. */

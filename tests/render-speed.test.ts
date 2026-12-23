@@ -1,10 +1,12 @@
 // Piirron nopeutukset eivät saa muuttaa kuvaa: tulosta verrataan hitaaseen, suoraan laskuun.
+import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { TerrainField } from '../src/render/ground';
 import { LightField } from '../src/render/light';
 import { coveringLights } from '../src/render/light-cover';
 import { DEPTH_MAX, seaDepth } from '../src/render/sea';
 import { S, shoreField } from '../src/render/shore';
+import { Placed, settleDepths } from '../src/render/units';
 import { T, type GameView } from '../src/sim/types';
 import { loadOf, loadsOf } from '../src/ui/logic';
 
@@ -91,5 +93,28 @@ describe('laivaston kuormat', () => {
     const walk = vi.spyOn(own, Symbol.iterator as never);
     loadsOf(carriers, own);
     expect(walk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('piirtojärjestys', () => {
+  it('on sama kuin jos syvyys asetettaisiin joka kuvassa, mutta järjestetään vain järjestyksen muuttuessa', () => {
+    const quick = new Container({ sortableChildren: true }), plain = new Container({ sortableChildren: true });
+    const pairs: { a: Placed; b: Container; y: number; v: number }[] = [];
+    const add = (): void => { const p = { a: new Placed(), b: new Container(), y: rnd() * 40, v: (rnd() - 0.5) * 0.1 }; pairs.push(p); quick.addChild(p.a); plain.addChild(p.b); };
+    const house = (): void => { const y = rnd() * 40, a = new Container(), b = new Container(); a.zIndex = b.zIndex = y; a.label = b.label = `talo ${y}`; quick.addChild(a); plain.addChild(b); };
+    for (let i = 0; i < 25; i++) add();
+    house();
+    let sorts = 0;
+    for (let frame = 0; frame < 300; frame++) {
+      if (frame % 60 === 10) add();
+      if (frame % 90 === 20) house();
+      for (const p of pairs) { p.y += p.v * (frame % 3 ? 0.02 : 0.5); p.a.depth = p.y; p.b.zIndex = p.y; }
+      settleDepths(quick);
+      if (quick.sortDirty) sorts++;
+      quick.sortChildren(); plain.sortChildren();
+      const name = (c: Container): string => { const i = pairs.findIndex((p) => p.a === c || p.b === c); return i < 0 ? c.label : String(i); };
+      expect(quick.children.map(name)).toEqual(plain.children.map(name));
+    }
+    expect(sorts).toBeLessThan(290);
   });
 });

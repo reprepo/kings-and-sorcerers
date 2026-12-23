@@ -465,20 +465,23 @@ export class OrderLayer {
     const g = this.followLines;
     g.clear();
     if (revealed || o.selected.size === 0) return;
-    const pos = new Map<number, Vec>();
-    for (const u of view.own) pos.set(u.id, u.live ? { x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha } : { x: u.x, y: u.y });
-    for (const a of view.allyUnits) pos.set(a.id, { x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha });
+    const followers = view.own.filter((u) => u.followId && o.selected.has(u.id));
+    if (!followers.length) return;
+    const needed = new Set<number>(followers.flatMap((u) => [u.id, u.followId!])), pos = new Map<number, Vec>();
+    for (const u of view.own) if (needed.has(u.id)) pos.set(u.id, u.live ? { x: u.px + (u.x - u.px) * alpha, y: u.py + (u.y - u.py) * alpha } : { x: u.x, y: u.y });
+    for (const a of view.allyUnits) if (needed.has(a.id)) pos.set(a.id, { x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha });
 
     const px = U / tilePx, haloW = Math.max(0.16 * U, 4.4 * px), lineW = Math.max(0.09 * U, 2.3 * px);
     const ringR = Math.max(0.72, 13 / tilePx), dash = Math.max(0.45, 9 / tilePx), gap = Math.max(0.32, 6.5 / tilePx), period = dash + gap;
     const shift = ((now / 750) % 1) * period;
     const targets = new Map<number, Vec>();
+    // Vedot kootaan ja piirretään kahdella viivalla: laivasto seuraa usein yhtä laivaa, ja oma viiva joka vedolle olisi tuhansia.
+    const dashes: number[] = [], heads: number[][] = [];
 
-    for (const u of view.own) {
-      if (!u.followId || !o.selected.has(u.id)) continue;
-      const from = pos.get(u.id), to = pos.get(u.followId);
+    for (const u of followers) {
+      const from = pos.get(u.id), to = pos.get(u.followId!);
       if (!from || !to) continue;
-      targets.set(u.followId, to);
+      targets.set(u.followId!, to);
       const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
       if (len < ringR + 0.45) continue;
       const ux = dx / len, uy = dy / len, start = 0.35, end = len - ringR - 0.15;
@@ -486,17 +489,18 @@ export class OrderLayer {
         const d0 = Math.max(start, d), d1 = Math.min(end, d + dash);
         if (d1 - d0 < 0.08) continue;
         const x0 = (from.x + ux * d0) * U, y0 = (from.y + uy * d0) * U;
-        const x1 = (from.x + ux * d1) * U, y1 = (from.y + uy * d1) * U;
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: haloW, color: CREAM, alpha: 0.72, cap: 'round' });
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: lineW, color: TONES.follow, alpha: 0.92, cap: 'round' });
+        dashes.push(x0, y0, (from.x + ux * d1) * U, (from.y + uy * d1) * U);
       }
       // Nuolenkärki osoittaa seurattavaan
       const tipX = (from.x + ux * end) * U, tipY = (from.y + uy * end) * U, ah = Math.max(0.28 * U, 6.5 * px), aw = ah * 0.6;
       const bx = tipX - ux * ah, by = tipY - uy * ah;
-      g.poly([tipX, tipY, bx - uy * aw, by + ux * aw, bx + uy * aw, by - ux * aw])
-        .fill({ color: TONES.follow, alpha: 0.95 })
-        .stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.8 });
+      heads.push([tipX, tipY, bx - uy * aw, by + ux * aw, bx + uy * aw, by - ux * aw]);
     }
+    if (dashes.length) for (const [width, color, a] of [[haloW, CREAM, 0.72], [lineW, TONES.follow, 0.92]] as const) {
+      for (let i = 0; i < dashes.length; i += 4) g.moveTo(dashes[i]!, dashes[i + 1]!).lineTo(dashes[i + 2]!, dashes[i + 3]!);
+      g.stroke({ width, color, alpha: a, cap: 'round' });
+    }
+    for (const h of heads) g.poly(h).fill({ color: TONES.follow, alpha: 0.95 }).stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.8 });
     for (const c of targets.values()) {
       g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });
       g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: lineW, color: TONES.follow, alpha: 0.95 });
