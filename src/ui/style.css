@@ -1276,7 +1276,6 @@ input::placeholder { color: #75603f; }
   .tausta-tieto { left: 12px; right: 12px; bottom: 12px; justify-content: center; flex-wrap: wrap; }
   .modaali-kortti { padding: 16px 18px 18px; }
   .ottelu-ruudukko, .ottelu-sivu, .huone-asetukset { grid-template-columns: 1fr; gap: 12px; }
-  .ottelu-lomake .karttakoko { flex-wrap: wrap; }
   .puolet { grid-template-columns: 1fr; }
 }
 

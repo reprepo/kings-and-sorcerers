@@ -17,7 +17,7 @@ import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type Comma
 import { canAttack, canAttackGround, fellsTrees, flies, isShip } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
-import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, siteGone, skipSite } from './workers';
+import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, reachableDrop, siteGone, skipSite } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
  *  Muuten käsky vaikuttaa vain yksikköön itseensä, joten sen voi antaa myös jäljennökselle. */
@@ -323,6 +323,11 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
 
   if (order.first) {
     if (steps.length === 0) return;
+    if (u.current?.once && !u.stepDone && u.current.seq > order.seq) { // uudempi edelle otettu käsky tuli perille ensin: tämä menee sen perään
+      const i = u.queue.findIndex((s) => !s.once || s.seq < order.seq);
+      u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
+      return;
+    }
     let rest = [resumed(u), ...u.queue].filter((s) => s !== null);
     // Lautta, joka ei ole vielä lähtenyt noutorannasta, luopuu noudosta. Kyydissä jo olevat puretaan edelle otetun käskyn jälkeen.
     const lift = u.ferry?.left ? undefined : rest.find((s) => s.riders)?.seq;
@@ -335,16 +340,23 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     u.queue = u.queue.filter((s) => s.seq > order.seq);
     let ahead = 0; // uudempi edelle otettu käsky pysyy tämän edellä, vaikka se tuli perille ensin
     while (u.queue[ahead]?.once) ahead++;
-    if (u.current && u.current.seq > order.seq) { if (u.current.once) u.queue.splice(ahead, 0, ...steps); return; }
+    if (u.current && u.current.seq > order.seq) {
+      if (u.current.once) { u.queue.splice(ahead, 0, ...steps); return; }
+      // Tämän perään jonoon lisätty käsky ehti perille ensin (kyyhky ohitti viestinviejän): tämä tehdään nyt ja kesken jäänyt sen jälkeen.
+      if (steps.length === 0) return;
+      const later = resumed(u); // null myös keruulle, joka jatkuu jonon jälkeen itse (u.gather)
+      if (later) u.queue.splice(ahead, 0, later);
+    }
+    const gathers = u.current !== null && u.current.seq > order.seq && u.current.kind === 'gather';
     // Rakentaja ja kuorman viejä palaavat aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
-    if (!steps.some((s) => s.site || s.kind === 'deliver' || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
+    if (!gathers && !steps.some((s) => s.site || s.kind === 'deliver' || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
     u.queue.splice(ahead, 0, ...steps);
     drop(u);
   } else {
     const i = u.queue.findIndex((s) => s.seq > order.seq && !s.once);
     u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
-    // Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
-    if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow')))) return;
+    // Itse alkanut kuorman vienti väistyy myös (haulAfter): kuorma pysyy mukana. Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
+    if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow' && !u.current.auto)))) return;
     drop(u);
   }
   if (u.aboard !== 0) { // kyydissä käsky odottaa jonossa purkuun asti
@@ -428,10 +440,10 @@ export function nextStep(w: World, u: Unit): void {
 function haulAfter(w: World, u: Unit, last: Step): boolean {
   if (last.kind !== 'build' && last.kind !== 'assist' && last.kind !== 'repair' && last.kind !== 'dismantle') return false;
   if (!u.carrying || u.gather || u.followId !== 0 || u.thrall) return false;
-  const b = nearestDrop(w, u.owner, u, u.carrying);
+  const b = reachableDrop(w, u) ?? (w.mapKind === 'archipelago' ? nearestDrop(w, u.owner, u, u.carrying) : null); // Saaristossa sukkula voi viedä sen
   if (!b) return false;
   const at = centreOf(b);
-  return beginStep(w, u, { id: `${last.id}k`, seq: last.seq, kind: 'deliver', points: [at], dest: at, slots: new Map([[u.id, at]]), targetId: 0, chart: last.chart, from: last.from });
+  return beginStep(w, u, { id: `${last.id}k`, seq: last.seq, kind: 'deliver', points: [at], dest: at, slots: new Map([[u.id, at]]), targetId: 0, chart: last.chart, from: last.from, auto: true });
 }
 
 /** Toistetaanko vaihe: rakentamista, purkamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */

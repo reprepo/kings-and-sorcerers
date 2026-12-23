@@ -122,6 +122,15 @@ describe('valinta', () => {
     const free = unit('worker'), digging = unit('worker', { job: 'gold' }), far = unit('worker', { live: false });
     expect(idleUnits([digging, far, free], 'worker')).toEqual([free]);
   });
+
+  it('lautan matkustaja ja lautan odottaja eivät ole vapaita, mutta joutilaaseen kuljetukseen jäänyt on', () => {
+    const next = { kind: 'move' as const, at: { x: 5, y: 5 } }, ship = unit('transportShip', { state: 'moving' }), rider = unit('worker', { aboard: ship.id }), waiting = unit('worker', { queue: [next] });
+    expect(idleUnits([ship, rider, waiting], 'worker')).toEqual([]);
+    expect(idleUnits([{ ...ship, state: 'idle' }, rider], 'worker')).toEqual([rider]);
+    const loaded = { ...rider, queue: [next] }; // pysäytetyn lautan matkustaja: vienti odottaa purkua
+    expect(idleUnits([{ ...ship, state: 'idle' }, loaded], 'worker')).toEqual([loaded]);
+    expect(idleUnits([{ ...ship, state: 'idle', duty: 'riders' }, loaded], 'worker')).toEqual([]); // lautta odottaa muita rannassa
+  });
 });
 
 describe('käskyt', () => {

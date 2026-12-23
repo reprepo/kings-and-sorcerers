@@ -275,6 +275,7 @@ function inform(w: World, p: Player, home: { unit: Unit; courier: Courier }[], o
   if (home.length > 0) syncHoldings(w, b); // kertomus voi vapauttaa ruokaa
   updateRoutes(w, b);
   if (!over) return;
+  for (const o of w.players) if (o.team !== p.team && o.king.dead) b.kingsDown.add(o.id); // lopputulos kertoo kaatuneet
   const result = resultFor(w, p.team);
   if (result === 'won') say(w, b, { k: 'victory' }, 'good');
   if (result === 'lost') say(w, b, { k: 'defeat' }, 'bad');

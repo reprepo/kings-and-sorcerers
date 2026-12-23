@@ -2,7 +2,7 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { formatLogMsg, type LogMsg } from '../i18n';
 import { clampAreaRadius } from './area';
-import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
+import { canPlaceOn, dropInherited, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
@@ -15,14 +15,14 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, sameShore, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
 import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, takesLoad, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type KingStatus, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
+  type Unqueue, type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type KingStatus, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
   type PlayerId, type QueueStep, type ReadLetterView, type Resources, type ShotView, type RouteView, type SnowMark, type SpellAreaView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { protectedFromOwn } from './raze';
@@ -58,6 +58,7 @@ export interface Ghost {
   trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   duty?: FerryDuty;   // autolautan tehtävä viimeksi tiedettynä (ferry.ts)
+  served?: number;    // sukkula, joka viimeksi tiedettynä vei tämän työläisen kuormat, 0 = ei mikään (ferry.ts shuttleOf)
   loads?: { gold: number; wood: number }; // autolautan ruuman kuormat viimeksi tiedettynä, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -76,6 +77,7 @@ export interface Ghost {
   route: RouteLeg[];  // minne joukon pitäisi olla matkalla viimeisen tiedon jälkeen
   trip: Trip | null;  // viimeksi tiedetty vaihe piirtämistä varten, kun yhteyttä ei ole
   queue: Step[];      // viimeksi tiedetyt vaiheet sen jälkeen
+  unqueued?: (Unqueue & { seq: number })[]; // kuitatut jonosta poistot, joita vanhempi rakennuskäsky on vielä matkalla
   litX: number; litY: number; // paikka, josta liveTerrain on viimeksi päivitetty
 }
 
@@ -349,6 +351,16 @@ function supersedes(next: Order, old: Order): boolean {
     && (old.autocast === undefined || next.autocast?.spell === old.autocast.spell);
 }
 
+/** Kuitattu rakennuksen poisto muistetaan, kun sitä vanhempi käsky on vielä matkalla: joukko jättää rakennuksen pois, kun se saa käskyn. */
+function noteUnqueued(b: Belief, unitId: number, o: Order): void {
+  const g = b.ghosts.get(unitId);
+  if (!g || !o.unqueue) return;
+  const older = b.pending.filter((p) => p.order.seq < o.seq && p.unitIds.includes(unitId));
+  const kept = (g.unqueued ?? []).filter((q) => b.pending.some((p) => p.order.seq < q.seq && p.unitIds.includes(unitId)));
+  if (older.length > 0) kept.push({ ...o.unqueue, seq: o.seq });
+  g.unqueued = kept.length > 0 ? kept : undefined;
+}
+
 function dropPending(b: Belief, unitId: number, match: (o: Order) => boolean): void {
   for (const p of b.pending) if (match(p.order)) p.unitIds = p.unitIds.filter((i) => i !== unitId);
   b.pending = b.pending.filter((p) => p.unitIds.length > 0);
@@ -542,14 +554,20 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
+  const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)); // myös ne, jotka jäävät lautasta: vanha lautta ei odota heitä enää
   // Kuorma, jota klikattu varasto ei ota (tai pelkkä palautusnappi): lautta haetaan vain, jos omalla saarella ei ole varastoa eikä sukkulaa
   // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.
   if (first.kind === 'deliver') {
     const clicked = w.buildings.find((o) => o.id === first.buildingId);
-    group = group.filter((g) => !g.carrying || (clicked && takesLoad(clicked, g.carrying))
-      || (!dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying) && dropsHere(w, map, undefined, b.me, target, g.carrying)));
+    // Työläinen, jonka kuormat sukkula vie, vie tämänkin sille ja jatkaa keruuta: toista lauttaa ei haeta.
+    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return u ? shuttleOf(w, u) !== null : !!g.served && b.ghosts.get(g.served)?.duty === 'shuttle'; };
+    const here = (g: Ghost): boolean => served(g) || dropsHere(w, map, undefined, b.me, g, g.carrying!);
+    const rides = (g: Ghost): boolean => !g.carrying || (!served(g) && !!clicked && takesLoad(clicked, g.carrying)) || (!here(g) && dropsHere(w, map, undefined, b.me, target, g.carrying));
+    const stuck = group.find((g) => g.live && !rides(g) && !here(g)); // kuormalle ei ole paikkaa kummallakaan saarella: työläinen pysähtyy
+    if (stuck) say(w, b, { k: 'pathBlocked', who: 'unit' }, 'bad', stuck);
+    group = group.filter(rides);
   }
-  const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
+  const carriers: Carrier[] = [], loaded: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids, party, target);
     if (own && own.load > 0) loaded.push(g);
@@ -621,7 +639,9 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     deliver(w, b, ride, us, !!given.pigeon);
     const got = us.filter((r) => r.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(r.id)));
     left = left.filter((r) => !us.some((o) => o.id === r.id)); // viejän puuttuminen on jo kerrottu
-    const more = { ...riders, ids: [...new Set([...riders.ids, ...got.map((r) => r.id)])], joined: [...(riders.joined ?? []).filter((o) => !got.some((r) => r.id === o.id)), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] };
+    // Uusi klikkaus samaan paikkaan: sen toinen käsky voi tulla muutaman askeleen päästä ja kuuluu tähän lauttaan.
+    const at = us.some((r) => riders.ids.includes(r.id)) ? w.tick : call.at;
+    const more = { ...riders, call: { ...call, at }, ids: [...new Set([...riders.ids, ...got.map((r) => r.id)])], joined: [...(riders.joined ?? []).filter((o) => !got.some((r) => r.id === o.id)), ...got.map((r) => ({ id: r.id, seq: ride.seq }))] };
     if (!u) leg.riders = more; // kirje on vasta matkalla
     else if (u.current === leg) u.current = { ...leg, riders: more };
     else u.queue = u.queue.map((s) => (s === leg ? { ...leg, riders: more } : s));
@@ -835,7 +855,7 @@ function recordFar(w: World, b: Belief, order: Order, far: Ghost[], from: Vec): 
 export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: Order, targets: { id: number; at: Vec; route: RouteLeg[] }[]): void {
   const tripTargets = targets.map((t) => {
     const g = b.ghosts.get(t.id);
-    return g ? { x: g.x, y: g.y, route: g.route } : { x: t.at.x, y: t.at.y, route: t.route };
+    return g ? { x: g.x, y: g.y, route: g.route, rings: b.mapKind === 'archipelago' && g.kind === 'worker' } : { x: t.at.x, y: t.at.y, route: t.route };
   });
   b.expected.push({
     courierId: courier.id, sentAt: w.tick,
@@ -1179,7 +1199,9 @@ function trackKings(w: World, b: Belief): void {
   const rivals = w.players.filter((p) => p.team !== team);
   for (const m of b.chart.marks.values()) {
     const owner = m.kind === 'commander' ? m.owner ?? (rivals.length === 1 ? rivals[0]!.id : undefined) : undefined;
-    if (owner !== undefined) seen(owner, m.tick);
+    if (owner === undefined) continue;
+    seen(owner, m.tick);
+    if (b.kingsDown.has(owner)) { b.chart.marks.delete(m.id); b.chartVersion++; } // kaatuneeksi tiedettyä ei jätetä kartalle
   }
 }
 
@@ -1216,6 +1238,7 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
   fallen.wood = 0;
 
   const ground = w.ground[heir.team], hb = heir.belief, fb = fallen.belief;
+  dropInherited(w, fallen.id, heir.id);
   for (const o of w.buildings) if (o.owner === fallen.id) o.owner = heir.id;
   for (const t of fallen.ours) {
     heir.ours.add(t);
@@ -1402,8 +1425,14 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
   }
 }
 
+/** Vieko käsky työläisen pois keruusta, jota sukkula palvelee. Kuorman vienti ei vie. */
+const leavesShuttle = (o: Order, job: Job | null): boolean =>
+  o.kind === 'stop' || (job !== 'gold' && job !== 'wood' && o.steps.some((s) => s.kind !== 'deliver'));
+
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
+  const served = new Map<number, number>(); // työläinen -> sukkula
+  for (const c of w.units) if (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null) for (const id of c.shuttle.workers) if (!served.has(id)) served.set(id, c.id);
   for (const u of w.units) {
     const primary = contact.get(u.id);
     if (primary === undefined) continue;
@@ -1423,6 +1452,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.stance = o.stance; g.hold = o.hold; g.returnHome = o.returnHome; g.repeat = o.repeat; g.autocast = o.autocast; g.shieldWall = o.shieldWall;
     g.trap = o.trap; g.trapAll = o.trapAll; g.fakeTree = fakeTreeKnown(u, o);
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil; g.duty = dutyOf(o) ?? undefined;
+    if (g.served || served.size > 0) g.served = served.get(u.id) ?? 0;
     g.thrall = held;
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
@@ -1814,6 +1844,7 @@ function hearNewsList(w: World, b: Belief, list: World['news']): void {
         : n.kind === 'requires' ? { k: 'buildingRequires', what: n.what!, need: missingFor(w, b.me, n.what!) ?? 'main' }
         : n.kind === 'occupied' ? { k: 'siteOccupied' }
         : n.kind === 'unreachable' ? { k: 'siteUnreachable' }
+        : n.kind === 'noDrop' ? { k: 'pathBlocked', who: 'unit' }
         : n.kind === 'noShore' ? { k: 'noShore' }
         : n.kind === 'ferryLate' ? { k: 'ferryLate' }
         : n.kind === 'ferryEmpty' ? { k: 'ferryEmpty' }
@@ -1856,12 +1887,13 @@ function knownDistance(chart: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): nu
 }
 
 /** Kuinka monessa askeleessa viestinviejän pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
-function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[] }[]): number {
+function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[]; rings?: boolean }[]): number {
   const chart = planningMap(b);
   const way: Way = rowsOn(b.mapKind, 'messenger') ? 'row' : 'walk';
   // Samalla käskyllä lähteneet kulkevat yhdessä, joten heistä riittää yksi.
   const legOf = (g: { route: RouteLeg[] }): number => g.route.at(-1)?.seq ?? 0;
   const rest = targets.filter((g, i) => legOf(g) === 0 || targets.findIndex((o) => legOf(o) === legOf(g)) === i);
+  const searched: Vec[] = [];
   let at: Vec = chief, length = 0;
   while (rest.length > 0) {
     const next = rest.reduce((p, q) => (dist(at, q) < dist(at, p) ? q : p));
@@ -1869,6 +1901,9 @@ function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route
     length += knownDistance(chart, at, next, way);
     at = next;
     for (const leg of next.route) for (const p of leg.points) { length += knownDistance(leg.chart, at, p, way); at = p; }
+    // Saaristossa viejä etsii työläistä myös ympyröinä viimeisen paikan ympäriltä (messengers.ts nextLead), osin vedessä.
+    const end = at;
+    if (next.rings && !searched.some((p) => dist(p, end) < RING_SHARED)) { searched.push(vec(end)); length += RING_TRIP; }
   }
   const back = knownDistance(chart, at, chief, way);
   return Math.ceil(((length + back) / STATS.messenger.speed) * LATE_FACTOR) + LATE_EXTRA;
@@ -1994,6 +2029,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
   for (const r of reports) {
     let g = b.ghosts.get(r.unitId);
     dropPending(b, r.unitId, (o) => o.seq === seq);
+    noteUnqueued(b, r.unitId, c.order);
     if (!g) {
       g = {
         id: r.unitId, kind: r.kind, x: r.x, y: r.y, px: r.x, py: r.y,
@@ -2013,6 +2049,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
       g.trip = r.trip; g.queue = r.queue; g.duty = r.duty; g.loads = r.loads;
+      if (leavesShuttle(c.order, r.job)) g.served = 0;
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }
@@ -2065,12 +2102,14 @@ function hearPigeon(w: World, b: Belief, pigeon: Unit, c: Courier): void {
     g.autocast = r.autocast; g.shieldWall = r.shieldWall; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree;
     if (c.order.kind === 'stop' || c.order.steps.length > 0) {
       g.job = r.job; g.followId = r.followId; g.trip = r.trip; g.queue = r.queue; g.duty = r.duty;
+      if (leavesShuttle(c.order, r.job)) g.served = 0;
       g.route = [...r.ahead, ...g.route.filter((leg) => leg.seq > seq)];
     }
   }
   for (const id of c.lost) { const g = b.ghosts.get(id); if (g && !g.live) g.route = g.route.filter((leg) => leg.seq !== seq); }
   const done = told.flatMap(kindOf), missed = c.lost.flatMap(kindOf);
   for (const id of [...told, ...c.lost]) dropPending(b, id, (o) => o.seq === seq);
+  for (const id of told) noteUnqueued(b, id, c.order);
   if (done.length > 0 || missed.length > 0) say(w, b, { k: 'pigeonBack', done, missed }, missed.length > 0 ? 'bad' : 'good');
 }
 
