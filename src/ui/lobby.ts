@@ -166,8 +166,9 @@ class EntryCard {
     this.el = h('div', { class: 'pergamentti revittu kortti verkko' },
       h('h1', {}, tr('Online', 'Verkkopeli')),
       h('p', { class: 'johdanto' }, tr('Play with friends online. One creates a room and the others join with the code.', 'Pelaa kavereiden kanssa verkossa. Yksi luo huoneen, ja muut liittyvät siihen koodilla.')),
-      h('div', { class: 'nimirivi' }, h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name),
-      h('div', { class: 'nimirivi' }, h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
+      h('div', { class: 'nimirivi' },
+        h('label', { for: 'nimi' }, tr('Your name', 'Nimesi')), this.name,
+        h('span', { class: 'otsake' }, `${kingNamesLabel()} (${KING_NAMES_KEY.label})`), this.kingNames.el),
       h('h2', {}, tr('Choose your faction', 'Valitse puolesi')), this.faction.el,
       h('div', { class: 'palstat' },
         h('div', { class: 'pino' },
@@ -176,8 +177,7 @@ class EntryCard {
           this.options,
           this.create),
         join),
-      this.error,
-      button(tr('Back', 'Takaisin'), back, { cls: 'takaisin' }));
+      h('div', { class: 'verkko-ala' }, button(tr('Back', 'Takaisin'), back), this.error)); // virhe samalla rivillä: se ei kasvata korttia
     this.drawOptions();
   }
   /** Pelaajamäärä ja palvelin. Palvelimen valinta näkyy vain, kun valittavaa on. */
@@ -303,7 +303,7 @@ class RoomCard {
     setText(this.code, r.code);
     this.fill(this.address, [getLang(), r.code], () => this.invite(r.code));
     show(this.modes, r.modes.length > 1);
-    this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), undefined, !host)]);
+    this.fill(this.modes, [getLang(), r.mode, r.modes, host], () => [group(tr('Game mode', 'Pelimuoto'), r.modes, MODE_NAMES, r.mode, (m) => this.lobby.setMode(m), 'pelimuoto', !host)]);
     const groups = seatGroups(r);
     this.fill(this.seats, [getLang(), groups], () => groups.flatMap((g) => {
       const add = g.canAdd && g.team !== null ? [button(tr('+ Add seat', '+ Lisää paikka'), () => this.lobby.addSeat(g.team!), { cls: 'lisaa-paikka' })] : [];
@@ -345,7 +345,7 @@ class RoomCard {
     show(this.teamSpawn, r.mode === 'teams');
     this.fill(this.teamSpawn, [getLang(), r.teamSpawn, host], () => [
       h('span', { class: 'otsake' }, tr('Starting positions', 'Aloituspaikat')),
-      group(tr('Starting positions', 'Aloituspaikat'), TEAM_SPAWN_MODES, TEAM_SPAWN_NAMES, r.teamSpawn, (ts) => this.lobby.setTeamSpawn(ts), undefined, !host),
+      group(tr('Starting positions', 'Aloituspaikat'), TEAM_SPAWN_MODES, TEAM_SPAWN_NAMES, r.teamSpawn, (ts) => this.lobby.setTeamSpawn(ts), 'sijoittelu', !host),
     ]);
     const spec = spectatorOf(r);
     show(this.spectator, r.mode === 'ffa');
@@ -445,6 +445,7 @@ class RoomCard {
       ...(p.canTake ? [button(tr('Take seat', 'Siirry tähän'), () => lobby.takeSeat(p.seat))] : []),
       ...(p.canAddAi ? [button(tr('Add AI', 'Lisää tekoäly'), () => lobby.setAi(p.seat, 'normal', 'noble'))] : []),
       ...(p.ai ? [group(tr('AI difficulty', 'Tekoälyn taso'), LEVELS, LEVEL_NAMES, p.ai, (l) => lobby.setAi(p.seat, l, p.faction)), button(tr('Remove', 'Poista'), () => lobby.clearSeat(p.seat))] : []),
-      ...(p.state === 'open' || p.state === 'closed' ? [] : [h('span', { class: 'valmius' }, SEAT_STATE[p.state])]));
+      // Luoja aloittaa pelin itse eikä paina Valmis-nappia, joten hänen omalla rivillään tila vain hämäisi (tyhjä pitää sarakkeen).
+      ...(p.state === 'open' || p.state === 'closed' ? [] : [h('span', { class: 'valmius' }, p.own && p.host ? '' : SEAT_STATE[p.state])]));
   }
 }

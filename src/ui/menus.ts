@@ -723,7 +723,7 @@ export class StartMenu {
           this.mapKindHelp,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
           this.mapSize.el,
-          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
+          h('p', { class: 'selitys' }, tr('Area compared to medium: large 3×, very large 4×, massive 9×.', 'Pinta-ala keskikokoon verrattuna: suuri 3×, hyvin suuri 4×, massiivinen 9×.')),
           h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
           h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
         ),
@@ -836,7 +836,7 @@ export class StartMenu {
 
   /** 4) Tutoriaalin valinta: Perusteet, Erikoisjoukot tai Saaristo ja puoli. */
   private buildTutorialModal(): HTMLElement {
-    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
+    this.tutorialCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const part = this.tutorial?.current ?? 'basics'; // kielen vaihto ei muuta valintaa
     this.tutorial = new TutorialChooser((f, p) => {
       if (this.isBusy) return;
