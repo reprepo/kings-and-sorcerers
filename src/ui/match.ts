@@ -31,7 +31,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
+  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nearestLoadDrop, returnsLoad, takesLoad, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -111,6 +111,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
   {
     query: 'Units are in contact, so their info is already up to date',
     gather: 'Only workers gather gold and wood',
+    deliver: 'The selected workers are not carrying anything',
     build: 'Only workers can build this',
     assist: 'Only workers and the king can build',
     repair: 'Only workers and the king can repair',
@@ -127,6 +128,7 @@ const CANNOT: Partial<Record<Intent['type'] | StepIntent['type'], string>> = loc
   {
     query: 'Joukot ovat yhteydessä, joten tiedot ovat jo ajan tasalla',
     gather: 'Vain työläiset hakevat kultaa ja puuta',
+    deliver: 'Valitut työläiset eivät kanna mitään',
     build: 'Tätä rakentavat vain työläiset',
     assist: 'Vain työläiset ja kuningas rakentavat',
     repair: 'Vain työläiset ja kuningas korjaavat',
@@ -1780,7 +1782,7 @@ export class Match {
     const action: AreaAction = what === 'gold' ? 'gatherGold' : 'gatherWood';
     const now = performance.now();
     if (this.lastAction?.id === action && now - this.lastAction.t < ACTION_DOUBLE_MS) {
-      if (this.lastAction.pushedShift && this.collected.length > 0 && this.collected[this.collected.length - 1]!.intent.type === 'gather') {
+      if (this.lastAction.pushedShift && this.collected.length > 0 && ['gather', 'deliver'].includes(this.collected[this.collected.length - 1]!.intent.type)) {
         this.collected = this.collected.slice(0, -1);
       }
       this.lastAction = null;
@@ -1788,6 +1790,13 @@ export class Match {
       return;
     }
     if (this.area === action && !this.input.shift) { this.cancelAim(); return; }
+    if (returnsLoad(workers, what)) { // kuorma olalla: nappi palauttaa sen
+      const drop = nearestLoadDrop(this.view.buildings, central(workers), what);
+      this.lastAction = { id: action, t: now, pushedShift: this.input.shift };
+      if (!drop) { this.audio.play('uiError'); this.hud.say(tr('You have no finished town hall to return it to', 'Sinulla ei ole valmista päärakennusta, johon kuorman voi viedä')); return; }
+      this.issue({ type: 'deliver', at: footprintCenter(drop), what }, this.input.shift);
+      return;
+    }
     const at = nearestResource(this.view, (this.input.shift && this.lastStop()) || central(workers), what);
     if (!at) {
       this.lastAction = { id: action, t: now, pushedShift: false };
@@ -2013,7 +2022,15 @@ export class Match {
   }
 
   /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa. */
-  private issue(intent: StepIntent, shift: boolean, othersMove = false): void {
+  /** Oikea klikkaus varastoon: kantavat vievät kuormansa. Jos rakennus on vaurioitunut, rakentajat korjaavat sen sitten, ja
+   *  tyhjin käsin olevat aloittavat korjauksen heti. */
+  private issueDeliver(b: BuildingView, shift: boolean): void {
+    const at = footprintCenter(b), tut = this.tutorialPerms();
+    const fix: StepIntent | undefined = isDamaged(b) && (!tut || tut.commands.repair) ? { type: 'repair', buildingId: b.id, at } : undefined;
+    this.issue({ type: 'deliver', buildingId: b.id, at }, shift, !fix, fix);
+  }
+  /** after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
+  private issue(intent: StepIntent, shift: boolean, othersMove = false, after?: StepIntent): void {
     if (this.ended) return;
     const tut = this.tutorialPerms();
     if (tut) {
@@ -2021,7 +2038,7 @@ export class Match {
       if (intent.type === 'attack' && !tut.commands.attack) { this.denyLocked(); return; }
       if (intent.type === 'fight' && !tut.commands.fight) { this.denyLocked(); return; }
       if (intent.type === 'patrol' && !tut.commands.patrol) { this.denyLocked(); return; }
-      if (intent.type === 'gather' && !tut.commands.gather) { this.denyLocked(); return; }
+      if ((intent.type === 'gather' || intent.type === 'deliver') && !tut.commands.gather) { this.denyLocked(); return; }
       if (intent.type === 'assist' && !tut.commands.assist) { this.denyLocked(); return; }
       if (intent.type === 'repair' && !tut.commands.repair) { this.denyLocked(); return; }
       if (intent.type === 'dismantle') { this.denyLocked(); return; }
@@ -2031,7 +2048,7 @@ export class Match {
       if (intent.type === 'build' && !tut.buildings.includes(intent.building)) { this.denyLocked(); return; }
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
-    const step: Step = { intent, ...(othersMove ? { othersMove } : {}) };
+    const step: Step = { intent, ...(othersMove ? { othersMove } : {}) }, given: Step[] = after ? [step, { intent: after, othersMove: true }] : [step];
     const front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
     if (this.input.front) this.input.useFront();
     if (front && (isEndless([step]) || intent.type === 'patrol') && this.units().some((u) => this.hasQueue(u))) {
@@ -2050,7 +2067,7 @@ export class Match {
     const onward = !front && this.continuesWall(intent);
     if (!onward && !front && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
-    const specs = buildSpecs(this.units(), steps ?? [step], front ? 'first' : onward && !steps, this.mapSize);
+    const specs = buildSpecs(this.units(), steps ?? given, front ? 'first' : onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }
     if (intent.type === 'build' && intent.building === 'wall') this.wallPlan = [...this.wallPlan, ...buildTiles(intent)];
     if (intent.type === 'build' && intent.building === 'gate') this.wallGates = [...this.wallGates, intent.at];
@@ -2058,13 +2075,13 @@ export class Match {
       const c = footprintCenter({ ...at, size: BUILDINGS[intent.building].size });
       this.planned.set(`${c.x},${c.y}`, intent.building);
     }
-    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'dismantle' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type;
+    const tone = intent.type === 'assist' || intent.type === 'repair' || intent.type === 'dismantle' || intent.type === 'mine' ? 'build' : intent.type === 'board' ? 'follow' : intent.type === 'unload' ? 'move' : intent.type === 'deliver' ? 'gather' : intent.type;
     const place = intent.type === 'gather' ? resourceCenter(this.view, intent.at) : stepPlace(intent);
     // Pelkät laivat: merkki sinne veteen, johon ne pysähtyvät.
     const wet = (intent.type === 'move' || intent.type === 'unload') && allShips(this.units()) ? nearestSea(this.knownAt, place) : null;
     this.flash(wet ?? place, tone);
-    if (shift) { this.collected = [...this.collected, step]; this.refresh(); return; }
-    if (this.collected.length) { this.collected = [...this.collected, step]; this.sendQueue(); return; }
+    if (shift) { this.collected = [...this.collected, ...given]; this.refresh(); return; }
+    if (this.collected.length) { this.collected = [...this.collected, ...given]; this.sendQueue(); return; }
     const stay = this.placing === 'wall'; // muuria voi jatkaa heti
     this.setAimMode(null); this.setAreaMode(null); this.collected = [];
     if (stay) this.dragFrom = null; else this.stopPlacing();
@@ -2105,7 +2122,7 @@ export class Match {
       : primary.kind === 'unload' ? 'unload'
       : primary.kind === 'move' || primary.kind === 'follow' ? 'orderMove'
       : primary.kind === 'stop' ? 'orderStop'
-      : primary.kind === 'gather' ? 'orderGather'
+      : primary.kind === 'gather' || primary.kind === 'deliver' ? 'orderGather'
       : primary.kind === 'build' || primary.kind === 'assist' || primary.kind === 'repair' || primary.kind === 'mine' ? 'orderBuild'
       : primary.kind === 'cast' ? 'magic'
       : primary.kind === 'promote' ? 'orderMove'
@@ -2484,10 +2501,10 @@ export class Match {
   }
 
   /** Työ, jonka oikea klikkaus tässä antaisi valituille rakentajille. */
-  private jobAt(p: Vec): { site: BuildingView } | { damaged: BuildingView } | { what: Resource } | null {
+  private jobAt(p: Vec): { site: BuildingView } | { damaged: BuildingView } | { drop: BuildingView } | { what: Resource } | null {
     const units = this.units();
     const b = buildingAt(this.view.buildings, p);
-    if (b) return !units.some((u) => isBuilder(u.kind) && !u.thrall) ? null : b.progress < 1 ? { site: b } : isDamaged(b) ? { damaged: b } : null;
+    if (b) return !units.some((u) => isBuilder(u.kind) && !u.thrall) ? null : b.progress < 1 ? { site: b } : recipients(units, 'deliver').some((u) => takesLoad(b, u.carrying!)) ? { drop: b } : isDamaged(b) ? { damaged: b } : null; // kuorma viedään ensin, sitten korjataan
     const what = units.some((u) => u.kind === 'worker' && !u.thrall) ? resourceAt(this.view, p) : null;
     return what && { what };
   }
@@ -2694,6 +2711,7 @@ export class Match {
     }
     else if ('site' in job) this.issue({ type: 'assist', buildingId: job.site.id, at: footprintCenter(job.site) }, shift, true);
     else if ('damaged' in job) this.issue({ type: 'repair', buildingId: job.damaged.id, at: footprintCenter(job.damaged) }, shift, true);
+    else if ('drop' in job) this.issueDeliver(job.drop, shift);
     else this.issue({ type: 'gather', what: job.what, at: { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 } }, shift, true);
   }
 
@@ -2798,6 +2816,9 @@ export class Match {
         const at = footprintCenter(job.damaged);
         this.issue({ type: 'repair', buildingId: job.damaged.id, at }, shift, true);
         this.minimap.ping(at, 'build');
+      } else if ('drop' in job) {
+        this.issueDeliver(job.drop, shift);
+        this.minimap.ping(footprintCenter(job.drop), 'gather');
       } else {
         const at = { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
         this.issue({ type: 'gather', what: job.what, at }, shift, true);
@@ -3019,7 +3040,7 @@ export class Match {
               else if (m && m.workers >= m.maxWorkers) lines.push({ text: `${tr('Gold mine is full', 'Kultakaivos on täynnä')} (${m.workers}/${m.maxWorkers})`, cls: 'attack' });
               else lines.push({ text: `${tr('Right-click: gather gold', 'Oikea klikkaus: hae kultaa')}${m ? ` (${m.workers}/${m.maxWorkers})` : ''}`, cls: '' });
             } else {
-              const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : '';
+              const hint = !job ? '' : 'damaged' in job ? `${tr('repair, about', 'korjaa, noin')} ${costText(repairCost(job.damaged))}` : 'site' in job ? (idle ? tr('help build', 'auta rakentamaan') : '') : 'drop' in job ? tr('return the load', 'palauta kuorma') : '';
               if (hint) lines.push({ text: `${tr('Right-click', 'Oikea klikkaus')}: ${hint}`, cls: '' });
             }
           }

@@ -387,7 +387,7 @@ export class TutorialDirector {
     if (spec.kind === 'move' && !cmds.move) return false;
     if (spec.kind === 'stop' && !cmds.stop) return false;
     if (spec.kind === 'attack' && !cmds.attack) return false;
-    if (spec.kind === 'gather' && !cmds.gather) return false;
+    if ((spec.kind === 'gather' || spec.kind === 'deliver') && !cmds.gather) return false;
     if (spec.kind === 'assist' && !cmds.assist) return false;
     if (spec.kind === 'repair' && !cmds.repair) return false;
     if (spec.kind === 'follow' && !cmds.follow) return false;

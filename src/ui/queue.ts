@@ -25,6 +25,7 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
     case 'patrol': return { kind: 'move', points: [clampToMap(i.at, mapSize)], patrol: true };
     case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(i.own ? { own: true } : {}), ...(i.ground ? { ground: true } : {}), ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], ...(areaRadius ? { areaRadius, resource: i.what } : {}) };
+    case 'deliver': return { kind: 'deliver', points: [clampToMap(i.at, mapSize)], ...(i.buildingId ? { buildingId: i.buildingId } : {}), ...(i.what ? { resource: i.what } : {}) };
     case 'build': return { kind: 'build', points: buildTiles(i), building: i.building };
     case 'assist': case 'repair':
       return areaRadius
@@ -48,6 +49,7 @@ const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
     : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
     : i.type === 'board' ? recipients(units, 'board').filter((u) => u.id !== i.targetId)
+    : i.type === 'deliver' ? recipients(units, 'deliver').filter((u) => !i.what || u.carrying === i.what)
     : i.type === 'attack' && i.own ? recipients(units, 'attack').filter((u) => u.id !== i.targetId) // kohde ei hyökkää itseensä
     : i.type === 'attack' && i.ground ? recipients(units, 'ground') // maahan ampuminen koskee vain räjähtäviä ampujia
     : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
@@ -199,7 +201,9 @@ export function queuedBuildGhosts(
 
 // ---- Näyttäminen ----
 const buildLabel = (b: BuildingKind): string => `${tr('Build', 'Rakenna')} ${buildingInline(b)}`;
-const gatherLabel = (what: Resource | null): string =>
+export const returnLabel = (what?: Resource | null): string =>
+  (what === 'gold' ? tr('Return gold', 'Palauta kulta') : what === 'wood' ? tr('Return wood', 'Palauta puu') : tr('Return load', 'Palauta kuorma'));
+export const gatherLabel = (what: Resource | null): string =>
   (what === 'gold' ? tr('Gather gold', 'Hae kultaa') : what === 'wood' ? tr('Gather wood', 'Hae puuta') : tr('Gather resources', 'Hae resursseja'));
 
 export function stepLabel(i: StepIntent): string {
@@ -210,6 +214,7 @@ export function stepLabel(i: StepIntent): string {
     case 'patrol': return fi ? 'Partioi' : 'Patrol';
     case 'attack': return i.own ? (i.own === 'ally' ? (fi ? 'Hyökkää liittolaiseen' : 'Attack ally') : (fi ? 'Tuhoa oma' : 'Destroy own')) : i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return i.areaRadius ? `${gatherLabel(i.what)} (${fi ? 'alue' : 'area'})` : gatherLabel(i.what);
+    case 'deliver': return returnLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return i.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');
     case 'repair': return i.areaRadius ? (fi ? 'Aluekorjaus' : 'Area repair') : (fi ? 'Korjaa' : 'Repair');
@@ -233,6 +238,7 @@ function knownLabel(q: Known, places: Places): string {
     case 'move': return q.patrol ? (fi ? 'Partioi' : 'Patrol') : q.fight ? (q.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : (fi ? 'Taistele' : 'Fight')) : (fi ? 'Liiku' : 'Move');
     case 'attack': return q.areaRadius ? (q.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return q.areaRadius ? `${gatherLabel(q.resource ?? places.resource(q.at))} (${fi ? 'alue' : 'area'})` : gatherLabel(places.resource(q.at));
+    case 'deliver': return returnLabel(q.resource);
     case 'build': {
       const b = q.building ?? places.building(q.at);
       return b ? buildLabel(b) : (fi ? 'Rakenna' : 'Build');

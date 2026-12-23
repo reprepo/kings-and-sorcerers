@@ -12,12 +12,12 @@ import { fakeTreeUnit } from './powder';
 import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
 import { slotsAround } from './path';
-import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, tileRect } from './places';
+import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, takesLoad, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Unqueue, type Vec } from './types';
 import { canAttack, canAttackGround, fellsTrees, flies, isShip } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
-import { beginBuild, buildSpot, canAssignMine, chooseTree, gatherSpot, mineAt, mineByTile, siteGone, skipSite } from './workers';
+import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, siteGone, skipSite } from './workers';
 
 /** Hallittu joukko ei tottele omistajaansa, mutta tämä luulee sen saaneen käskyn. Siksi käsky menee varjolle.
  *  Muuten käsky vaikuttaa vain yksikköön itseensä, joten sen voi antaa myös jäljennökselle. */
@@ -66,6 +66,10 @@ export function workTarget(w: World, owner: PlayerId, spec: StepSpec, chart: Uin
     const b = w.buildings.find((o) => o.id === spec.buildingId && canDismantle(w, owner, o));
     if (b) return { site: { id: b.id, kind: b.kind, x: b.x, y: b.y }, at: centreOf(b) };
   }
+  if (spec.kind === 'deliver') {
+    const b = spec.buildingId ? w.buildings.find((o) => o.id === spec.buildingId && o.owner === owner && takesLoad(o, spec.resource ?? 'wood')) : p && nearestDrop(w, owner, p, spec.resource ?? 'gold');
+    return b ? { at: centreOf(b) } : null;
+  }
   if (spec.kind === 'cast' && p && spec.spell) return { at: p };
   if (spec.kind === 'promote') { const b = sanctumOf(w, owner, spec.buildingId); return b ? { at: centreOf(b) } : null; }
   if (spec.kind === 'mine' && p) return { at: p, tiles: spec.points.map(vec) };
@@ -102,7 +106,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
         : orderTargets(one.points, at, chart, iceRisky(w));
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
-      targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' ? one.buildingId ?? 0 : 0, chart, from,
+      targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' || one.kind === 'deliver' ? one.buildingId ?? 0 : 0, chart, from,
       ...(mined ? { mined } : {}),
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
@@ -257,7 +261,7 @@ export const canDo = (kind: UnitKind, step: Pick<Step, 'kind' | 'spell'>): boole
   step.kind === 'move' || step.kind === 'attack' || step.kind === 'follow' || (
     step.kind === 'board' ? canBoard(kind)
       : step.kind === 'promote' ? kind === 'apprentice'
-      : step.kind === 'dismantle' ? kind === 'worker'
+      : step.kind === 'dismantle' || step.kind === 'deliver' ? kind === 'worker'
       : step.kind === 'unload' ? isCarrier(kind)
       : step.kind === 'mine' ? kind === 'minelayer'
         : step.kind === 'cast' ? (step.spell ? canCast(kind, step.spell) : isCaster(kind))
@@ -332,8 +336,8 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     let ahead = 0; // uudempi edelle otettu käsky pysyy tämän edellä, vaikka se tuli perille ensin
     while (u.queue[ahead]?.once) ahead++;
     if (u.current && u.current.seq > order.seq) { if (u.current.once) u.queue.splice(ahead, 0, ...steps); return; }
-    // Rakentaja palaa aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
-    if (!steps.some((s) => s.site || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
+    // Rakentaja ja kuorman viejä palaavat aiempaan työhönsä, mutta pelkkä liikekäsky ja seis lopettavat sen.
+    if (!steps.some((s) => s.site || s.kind === 'deliver' || s.kind === 'repair' || (s.area && s.kind === 'assist'))) u.gather = null;
     u.queue.splice(ahead, 0, ...steps);
     drop(u);
   } else {
@@ -414,13 +418,25 @@ export function nextStep(w: World, u: Unit): void {
   u.stepDone = false;
   if (last && (u.repeat || last.patrol) && canRepeat(w, last)) u.queue.push(cloneStep(last));
   if (startQueued(w, u, true)) return;
+  if (last && haulAfter(w, u, last)) return;
   if (last) u.finished = { seq: last.seq, from: last.from };
   goHome(w, u);
 }
 
+/** Rakentamisen, korjaamisen ja purkamisen jälkeen kuorma viedään itse varastoon, jos aiempaa keruuta ei ole (se veisi kuorman muutenkin).
+ *  Liikekäskyn jälkeen työläinen jää perille kuorma olalla, ja pelaaja palauttaa sen deliver-käskyllä. */
+function haulAfter(w: World, u: Unit, last: Step): boolean {
+  if (last.kind !== 'build' && last.kind !== 'assist' && last.kind !== 'repair' && last.kind !== 'dismantle') return false;
+  if (!u.carrying || u.gather || u.followId !== 0 || u.thrall) return false;
+  const b = nearestDrop(w, u.owner, u, u.carrying);
+  if (!b) return false;
+  const at = centreOf(b);
+  return beginStep(w, u, { id: `${last.id}k`, seq: last.seq, kind: 'deliver', points: [at], dest: at, slots: new Map([[u.id, at]]), targetId: 0, chart: last.chart, from: last.from });
+}
+
 /** Toistetaanko vaihe: rakentamista, purkamista ja oman kohteen tuhoamista ei toisteta, eikä kuolleeseen kohteeseen osoittavaa vaihetta. */
 function canRepeat(w: World, s: Step): boolean {
-  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'mine' || s.own || s.once || s.ferry !== undefined || s.riders || s.ferried) return false;
+  if (s.kind === 'build' || s.kind === 'dismantle' || s.kind === 'deliver' || s.kind === 'mine' || s.own || s.once || s.ferry !== undefined || s.riders || s.ferried) return false;
   if (s.targetId) {
     const t = w.byId.get(s.targetId);
     if (!t || t.dead) return false;
@@ -540,6 +556,15 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     u.current = step;
     u.gather = null;
     u.active = null;
+    return true;
+  }
+  if (step.kind === 'deliver') {
+    if (!canHaul(w, u)) return false;
+    if (u.claimed !== step.chart) adoptChart(w, u, step.chart);
+    halt(u);
+    u.current = step;
+    u.active = null;
+    u.spot = null; u.misses = 0; u.restUntil = 0;
     return true;
   }
   if (step.kind === 'promote') {
