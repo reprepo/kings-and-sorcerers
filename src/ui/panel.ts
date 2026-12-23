@@ -10,7 +10,7 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, returnsLoad, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
+import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadsOf, recipients, returnsLoad, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
@@ -596,7 +596,7 @@ export class Panel {
     show(this.unload.parentElement!, carriers.length > 0 && (!tut || tut.commands.move));
     setAttr(this.unload, 'aria-pressed', String(aim === 'unload'));
     show(this.cargo, carriers.length > 0);
-    if (carriers.length) setText(this.cargo, cargoText(carriers.map((c) => loadOf(c, state.own)), carriers.length));
+    if (carriers.length) setText(this.cargo, cargoText(loadsOf(carriers, state.own), carriers.length));
     const hold = holdLine(carriers);
     show(this.loads, hold !== null);
     if (hold) setText(this.loads, hold);

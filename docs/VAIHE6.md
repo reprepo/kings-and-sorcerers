@@ -1165,3 +1165,106 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 - **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
+
+## Iso laivasto hidasti kuvaa (23.12.2026)
+
+Käyttäjän havainto: FPS tippuu Saaristossa, kun laivasto on massiivinen, varsinkin nopeutettuna. Yksinpelissä askel, botti, näkymä, paneelit ja piirto tehdään samassa säikeessä, joten kaikki näkyy kuvan ajassa.
+
+**Mittaus.** Oikea `Match` ja `Renderer` selaimessa, 1600 × 900, suuri kartta, vaikea botti. Omassa laivastossa on lippulaiva, sotalaivoja ja kolmasosa kuljetuksia, joissa kussakin 8 matkustajaa. Pohja on main ee5a5cd, ja main ja korjattu mitattiin peräkkäin samassa hiljaisessa hetkessä (kuorma 5–10, enimmäkseen mittauksen oma selain). Luvut ovat pääsäikeen työ kuvaa kohti, mediaani / hitain kymmenys (ms). Jokainen tapaus on yksi 160–200 kuvan ajo, joten parin millisekunnin erot voivat olla kohinaa. Tapaus 150 laivaa nopeudella 1 toistettiin siksi vuorotellen kuormitetulla koneella: keskiarvot main 27,5 ja 21,5, korjattu 25,2, 24,4 ja 18,3 ms, eli hidastumista ei näy.
+
+| Tapaus | Nopeus | Main | Korjattu |
+|---|---|---|---|
+| 40 laivaa valittuna | 1 | 4,3 / 12,1 | 3,7 / 8,0 |
+| 40 laivaa valittuna | 2 | 8,1 / 18,9 | 6,5 / 15,2 |
+| 80 laivaa valittuna | 1 | 4,6 / 10,9 | 4,2 / 10,1 |
+| 80 laivaa | 2 | 8,5 / 15,9 | 7,0 / 14,6 |
+| 80 laivaa valittuna, 79 seuraa lippulaivaa | 2 | 20,9 / 28,8 | 8,3 / 11,4 |
+| 80 laivaa valittuna, taistelu (18 vihollista näkyvissä) | 2 | 10,6 / 17,0 | 9,5 / 16,5 |
+| 150 laivaa valittuna | 1 | 6,4 / 17,4 | 8,3 / 15,7 |
+| 150 laivaa valittuna | 2 | 13,4 / 21,6 | 10,6 / 16,5 |
+| 80 maajoukkoa Mantereella | 2 | 5,7 / 12,6 | 5,7 / 11,5 |
+
+**Syyt, suurin ensin:**
+
+- **Seurantaviivat (`orders.ts`, `dashes.ts`):** jokaisen seuraavan laivan katkoviivan jokainen veto oli oma `Graphics`-viivansa, ja Pixi laski niiden pyöreät päät joka kuvassa. Nyt vedot ovat yhdessä verkossa, jonka kolmiot ovat valmiina. Pixin osuus kuvasta 11,7 → 1,9 ms.
+- **Paneelin kuormat (`loadsOf`):** jokaisen valitun kuljetuksen kohdalla luetteloitiin kaikki omat joukot. Nyt ne luetteloidaan kerran. Paneeli 3,2 → 0,9 ms (150 laivaa).
+- **Valokenttä (`light-cover.ts`):** matkustajilla on oma valonsa samassa pisteessä kuin laivalla. Toisen valon sisään jäävät ohitetaan: 173 valosta tarvitaan 51. Pikkukartta käyttää samaa.
+- **Pikkukartta:** maaston muuttuessa maalataan vain muuttuneet ruudut naapureineen, ja pelkkä uusi askel piirtää kartan enintään 40 ms:n välein.
+- **Rannat (`ground.ts`):** avomeren paljastuminen ei laske syvyyttä, ja yhden päivityksen kaikille alueille on yhteinen raja, jonka ylittävä osa lasketaan taustasäikeessä.
+- **Piirtojärjestys (`settleDepths`):** hahmon `zIndex` vaihdetaan vain järjestyksen muuttuessa, koska vaihto rakennuttaa Pixin koko piirtolistan.
+
+Simulaatioon ei koskettu: ottelun tarkistussumma oli jokaisessa tapauksessa sama kuin mainissa. Samasta hetkestä otetut kuvat eroavat vain pikkukartan laivoissa ja seurantaviivoissa (2 301 pikseliä 1,44 miljoonasta).
+
+- **Tavoite** (80 laivaa, nopeus 2, alle 16 ms) täyttyy mediaanissa kaikissa tapauksissa, mutta taistelussa hitain kymmenys on 16,5 ms. Yksittäisiä 20–50 ms:n kuvia on yhä.
+- **Mittaamatta:** näytönohjaimen aika (muun muassa meren varjostin), koska mittauskoneen selain piirtää ohjelmallisesti. Myös taistelu 150 laivalla ja usean botin ottelu jäivät mittaamatta.
+- **Testit:** `tests/render-speed.test.ts` vertaa nopeutettuja laskuja suoraan laskuun, ja `tests/speed.test.ts` mittaa 80 laivan laivaston.
+
+## Saariston lisäsaaret tasataan (23.12.2026)
+
+Käyttäjän valinta: kodin lähellä (45 ruutua) olevien vapaiden saarten määrä saa erota pelaajien välillä enintään yhden tai kaksi. Etäisyys lasketaan sekä saaren lähimpään ruutuun että sen keskipisteeseen, ja raja koskee molempia. Lisäsaaret tulevat ensin sille, jolla niitä on vähiten, ja sitten vain paikkoihin, jotka eivät kasvata eroa yli yhden. Ero 2 sallitaan, kun muualle ei enää mahdu (`archipelago.ts`, `NEAR_GOAL` ja `NEAR_LIMIT`). Kodit ja muut kuin lisäsaaret pysyivät ennallaan kaikilla 300 verratulla kartalla.
+
+Suurin ero lähimmän ruudun mukaan, 60 karttaa kutakin kokoa ja pelaajamäärää kohti (taulukossa karttojen määrä eroilla 0 / 1 / 2 / 3 / 4) ja saaria kartalla keskimäärin:
+
+| Kartta | Ennen | Jälkeen | Saaria ennen | Saaria jälkeen |
+|---|---|---|---|---|
+| Iso, 1 vs. 1 | 23/25/10/2/0 | 30/29/1/0/0 | 12,8 | 12,8 |
+| Iso, 2 vs. 2 | 3/32/19/6/0 | 6/53/1/0/0 | 14,2 | 14,2 |
+| Iso, FFA 4 | 7/32/19/2/0 | 9/50/1/0/0 | 14,2 | 14,2 |
+| Iso, FFA 5 | 2/7/32/17/2 | 4/33/23/0/0 | 16,9 | 16,6 |
+| Iso, FFA 6 | 1/21/36/2/0 | 2/38/20/0/0 | 19,9 | 19,7 |
+| Valtava, 1 vs. 1 | 36/18/5/1/0 | 38/22/0/0/0 | 16,2 | 16,2 |
+| Valtava, 2 vs. 2 | 2/25/24/8/1 | 8/49/3/0/0 | 17,8 | 17,7 |
+| Valtava, FFA 4 | 2/24/23/10/1 | 13/46/1/0/0 | 17,9 | 17,9 |
+| Valtava, FFA 6 | 2/16/36/5/1 | 4/30/26/0/0 | 20,5 | 19,9 |
+| Jättimäinen, FFA 6 | 53/1/2/3/1 | 54/6/0/0/0 | 34,2 | 34,2 |
+
+Raja piti kaikissa 21 koon ja pelaajamäärän yhdistelmässä. Isolla ja valtavalla se piti myös 2 100 kartalla, joita ei käytetty kehityksessä (150 siementä yhdistelmää kohti). Jättimäisellä kartalla kodin lähellä ei yleensä ole yhtään vapaata saarta. Kun paikkoja kokeiltiin 250:n sijaan 800 saarta kohti, saaria ei tullut enempää, mutta kartan luonti hidastui moninkertaisesti.
+
+Kaksi tekoälyä, kartta 166, raja 70 min, sama koodi, vain kartta vaihtui. Yhden vastaan yhden kartoista muuttui 8 siementä 24:stä (saari0–23), ja niistä pelattiin neljä. Testien siemen saari7 ei muuttunut.
+
+| Taso, siemen | Ennen | Jälkeen |
+|---|---|---|
+| Vaikea saari5 | 41,0 | 37,4 |
+| Vaikea saari10 | 39,1 | 17,9 |
+| Vaikea saari16 | 27,9 | 28,1 (voittaja vaihtui) |
+| Tavallinen saari12 | 37,2 | 44,2 (voittaja vaihtui) |
+| **Keskiarvo** | **36,3** | **31,9** |
+
+Kaikki ottelut ratkesivat. Neljä ottelua ei riitä osoittamaan, että ottelut lyhenivät, mutta merkkejä pitenemisestä tai jumeista ei ole.
+
+## Laivasto odottaa lippulaivaa (23.12.2026)
+
+Käyttäjän päätös: samalla käskyllä lähtevät laivat kulkevat lippulaivan vauhtia, ja se on keskellä myös matkalla. Mittaus avomerellä, 60 ruudun matka, neljä muuta laivaa ja lippulaiva:
+
+| Muut laivat | Muut perillä ennen | Jälkeen | Bonuksen piirissä matkalla ennen | Jälkeen |
+|---|---|---|---|---|
+| 4 hävittäjää | 25 s | 87 s | 0,5/4 | 3,8/4 |
+| 2 taistelulaivaa, hävittäjä, ilmatorjunta | 55 s | 89 s | 0,7/4 | 3,8/4 |
+| 4 taistelulaivaa | 56 s | 89 s | 0,8/4 | 3,5/4 |
+
+Lippulaivan oma matka kesti noin 90 sekuntia kummallakin säännöllä, ja bonuksen luvut ovat keskiarvoja koko sen matkalta. Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.
+
+## Mantereen joet vähintään kolme ruutua leveiksi (23.12.2026)
+
+Käyttäjän päätös, jotta joukot voivat kahlata rantavedessä pääsemättä joen yli. Kapeista kohdista otetaan joelle rannan ruutuja, ja muu kartta tehdään kuten ennen. Mittaus: 20 siementä kokoa ja pelaajamäärää kohti, 460 karttaa.
+
+- **Kapeita kohtia ennen:** pienillä ja keskikokoisilla kartoilla joka neljännessä kartassa, isommilla noin kolmessa neljästä. Kohtia oli kapealla kartalla keskimäärin 2–16.
+- **Jälkeen:** ei yhtään joissa. Pienissä lammissa voi yhä olla luotoja, mutta lammen voi kiertää, joten ne eivät vaikuta mihinkään.
+- **Muutos kartoissa:** kodit ja siltapaikat pysyivät samoina kaikissa. Muuttuneita ruutuja oli mediaanikartassa 0–7. Muutamalla isolla kartalla polut ja metsät asettuivat uudestaan (enimmillään noin 1 450 ruutua jättimäisellä kartalla).
+- **Kartan luonti** hidastui enintään noin 50 ms (jättimäinen 2 vs. 2 satunnaisilla paikoilla 261 → 306 ms, kun koneella ajettiin muutakin).
+
+Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin ennen otteluita: jokien jälkeen ratkeaa vähintään yhtä monta kuin ennen, miinus yksi. Ennen-luvut ovat kultajumin korjauksen taulukosta; niistä h4-f51 ja h4-f55 pelattiin uudestaan, ja ne pysyivät samoina.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 22,3 | 22,3 |
+| h4-f51 | 54,5 | 54,5 |
+| h4-f52 | 25,5 | 49,7 |
+| h4-f53 | 43,9 | 34,4 |
+| h4-f54 | 30,7 | 25,3 |
+| h4-f55 | 46,8 | 36,2 |
+| h4-f56 | 34,7 | 38,0 |
+| h4-f57 | 44,7 | 39,1 |
+| **Keskiarvo** | **37,9** | **37,5** |
+
+Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).

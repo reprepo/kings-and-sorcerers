@@ -76,6 +76,15 @@ const follow = (m: Mind, us: readonly OwnView[], leader: number): void => {
   if (us.length > 0) m.game.command({ unitIds: us.map((u) => u.id), kind: 'follow', targetId: leader, points: [] });
 };
 
+/** Käsky laivastolle. Lippulaiva saa omansa, koska samalla käskyllä lähtevät laivat odottaisivat sitä: saattajat myöhästyisivät
+ *  maihinnoususta, ja pakeneva laivasto jäisi vihollisen eteen. */
+function sail(m: Mind, us: readonly OwnView[], ...rest: Tail<typeof order>): void {
+  const flag = us.filter((u) => u.kind === 'flagship');
+  if (flag.length < us.length) order(m, us.filter((u) => u.kind !== 'flagship'), ...rest);
+  if (flag.length > 0) order(m, flag, ...rest);
+}
+type Tail<F> = F extends (m: Mind, us: readonly { id: number }[], ...rest: infer R) => unknown ? R : never;
+
 // ---- Mitä vihollisen laivastosta tiedetään ----
 
 function noteShips(m: Mind, f: Fleet): void {
@@ -231,7 +240,7 @@ function leave(f: Fleet, id: number): void {
 /** Laivat takaisin telakan edustalle vartioon. */
 function sendHome(m: Mind, f: Fleet, us: readonly OwnView[], port: Vec | null): void {
   for (const u of us) f.duty.set(u.id, 'guard');
-  if (port) tell(m, f, us.filter((u) => gap(u, port) > 8), 'port', 0, (go) => order(m, go, 'move', [port]));
+  if (port) tell(m, f, us.filter((u) => gap(u, port) > 8), 'port', 0, (go) => sail(m, go, 'move', [port]));
 }
 
 // ---- Saattajat ----
@@ -259,7 +268,7 @@ export function escortVoyage(m: Mind, nav: Naval, v: Voyage): void {
   // edustalle (hyökkäysliike, voima 1: ne ampuvat matkalla ja perillä uhkaa): kuljetusten perässä ne tukkivat sataman ja
   // purkupaikan, ja isoilla kartoilla maihinnousut jäivät puolitiehen (docs/VAIHE6.md, Merisota).
   const cover = flee ? null : coverPoint(m, v);
-  if (cover) order(m, picked, 'attack', [cover]);
+  if (cover) sail(m, picked, 'attack', [cover]);
   else follow(m, picked, v.ships[0]);
   f.convoys.push({ voyage: v, ids: picked.map((u) => u.id), lead: v.ships[0], cover: cover ?? undefined,
     late: cover ? m.tick + Math.round((gap(at, cover) / SPEED.flagship! * 1.3 + 60) * SECOND) : 0 });
@@ -340,7 +349,7 @@ export function sweepGate(m: Mind, nav: Naval, from: Vec, drop: Vec): 'go' | 'wa
   }
   const t = least(foes, (o) => gap(o, from))!;
   for (const u of fit) { if (dutyOf(f, u) !== 'sweep') f.stats.sweeps++; f.duty.set(u.id, 'sweep'); }
-  tell(m, f, fit, `sweep${t.id}`, 8, (us) => order(m, us, 'attack', [{ x: t.x, y: t.y }], { targetId: t.id }));
+  tell(m, f, fit, `sweep${t.id}`, 8, (us) => sail(m, us, 'attack', [{ x: t.x, y: t.y }], { targetId: t.id }));
   return 'wait';
 }
 /** Lakaisijat, joilla ei ole enää tehtävää (maihinnousu lähti tai odotus päättyi), palaavat vartioon. */
@@ -600,7 +609,7 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
   const sea = flier ? fit.filter((u) => u.kind !== 'antiAirShip') : fit;
   const targets = fresh.filter((o) => homeWater(o) && !guarded(m, o));
   if (targets.length === 0) {
-    tell(m, f, guards.filter((u) => u.live && u.state === 'idle' && gap(u, port) > 10), 'port', 15, (us) => order(m, us, 'move', [port]));
+    tell(m, f, guards.filter((u) => u.live && u.state === 'idle' && gap(u, port) > 10), 'port', 15, (us) => sail(m, us, 'move', [port]));
     return;
   }
   const t = least(targets, (o) => gap(o, port) - (o.kind === 'transportShip' ? 12 : o.kind === 'minelayer' ? 6 : 0) - (mine.some((c) => gap(c, o) < 14) ? 10 : 0))!;
@@ -609,7 +618,7 @@ function control(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], port: V
   const theirs = armed(t), force = sea.filter((u) => gap(u, port) < 14 || gap(u, t) < 14);
   if (theirs > 0 && power(force) < theirs * (m.skill.fleet === 'fixed' ? 1 : 1.2)) {
     // Heikompi: laivoja ei syötetä yksitellen vahvempaan laivastoon. Kauempana olevat palaavat telakan suojaan.
-    tell(m, f, guards.filter((u) => u.live && gap(u, port) > 8), 'port', 10, (us) => order(m, us, 'move', [port]));
+    tell(m, f, guards.filter((u) => u.live && gap(u, port) > 8), 'port', 10, (us) => sail(m, us, 'move', [port]));
     return;
   }
   // Aseeton kohde (kuljetus, vene, pinnalla oleva sukellusvene): hävittäjälaivat riittävät. Laivastoa vastaan lähtevät kaikki.

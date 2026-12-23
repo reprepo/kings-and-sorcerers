@@ -140,7 +140,7 @@ export function curveMidpoint(curve: readonly Vec[]): Vec {
 /**
  * Sijoittaa joukot riveihin vedetyn viivan tai kaaren taakse. Maa-, meri- ja ilmajoukot muodostavat kukin oman linjansa samalle viivalle:
  * - Maajoukoista lähitaistelijat (swordsman, giant, mole) etulinjaan, muut lajit riveittäin taakse.
- * - Laivat ovat yhtä linjaa lajista riippumatta, väljemmin kuin maajoukot, ja asettuvat lähimpään veteen.
+ * - Laivat ovat yhtä linjaa lajista riippumatta, väljemmin kuin maajoukot, ja asettuvat lähimpään veteen. Lippulaiva on aina keskellä.
  * - Lentävät ovat yhtä linjaa lajista riippumatta tarkasti viivalla, maajoukkojen yllä.
  * - Jos viiva on lyhyt, ylimääräiset menevät seuraavaan riviin taakse (lähtöpaikan puolelle).
  * - Maayksiköiden ja laivojen esteeseen osuvat paikat siirretään lähimpään vapaaseen kuljettavaan ruutuun.
@@ -180,23 +180,27 @@ export function formationTargets(
   const globalBack = { x: backSign * -refTy, y: backSign * refTx };
 
   /** Asettaa joukot riveihin viivan taakse syvyydestä depth alkaen (gap = rivien väli). Rivi on täynnä, kun viivalle ei mahdu
-   *  enempää spacing-välein. put sovittaa ihannepaikan maastoon. Palauttaa seuraavan vapaan syvyyden. */
+   *  enempää spacing-välein. put sovittaa ihannepaikan maastoon. Lippulaivat tulevat keskimmäisen rivin keskelle (kahdesta rivistä
+   *  etummaiseen, joka on täysi) ja valitsevat paikkansa ennen muita. Palauttaa seuraavan vapaan syvyyden. */
   const placeRows = (units: readonly FormationUnit[], spacing: number, gap: number, put: (ideal: Vec) => Vec, depth = 0): number => {
     const perRow = Math.max(1, Math.floor(total / spacing) + 1);
     // Jos joukkoja on enemmän kuin yhteen riviin mahtuu, edempänä olevat menevät etummaiseen aliriviin.
-    const byDepth = units.slice().sort((a, b) => {
+    const byDepth = units.filter((u) => u.kind !== 'flagship').sort((a, b) => {
       const da = a.x * globalBack.x + a.y * globalBack.y;
       const db = b.x * globalBack.x + b.y * globalBack.y;
       return da - db || a.id - b.id;
     });
+    const rows = Math.ceil(units.length / perRow);
+    byDepth.splice(Math.floor((rows - 1) / 2) * perRow, 0, ...units.filter((u) => u.kind === 'flagship').sort((a, b) => a.id - b.id));
+    const ideals: { u: FormationUnit; at: Vec }[] = [];
     for (let start = 0; start < byDepth.length; start += perRow) {
       const sub = byDepth.slice(start, start + perRow);
       const m = sub.length;
       // Järjestetään alirivin joukot kaaren suuntaisesti, jotta reitit eivät risteä.
-      const ordered = sub
+      const ordered = flagshipsToMiddle(sub
         .map((u) => ({ u, s: closestArcS(pts, lengths, u) }))
         .sort((a, b) => a.s - b.s || a.u.id - b.u.id)
-        .map((x) => x.u);
+        .map((x) => x.u));
 
       // Jos yksiköitä on vähemmän kuin ensimmäisessä täydessä rivissä, keskitetään lyhyempi takarivi kaaren keskelle.
       const spanRatio = start > 0 && m < perRow ? (m - 1) / Math.max(1, perRow - 1) : 1;
@@ -208,10 +212,11 @@ export function formationTargets(
         const s = m === 1 ? total / 2 : sStart + (i / (m - 1)) * sSpan;
         const p = samplePos(pts, lengths, s);
         const n = backNormal(s);
-        slots.set(u.id, put(clampPoint({ x: p.x + n.x * depth * gap, y: p.y + n.y * depth * gap }, N)));
+        ideals.push({ u, at: clampPoint({ x: p.x + n.x * depth * gap, y: p.y + n.y * depth * gap }, N) });
       }
       depth++;
     }
+    for (const first of [true, false]) for (const { u, at } of ideals) if ((u.kind === 'flagship') === first) slots.set(u.id, put(at));
     return depth;
   };
 
@@ -236,6 +241,16 @@ export function formationTargets(
   const walkers = group.some((u) => !flies(u.kind) && !isShip(u.kind)), fleet = !walkers && group.some((u) => isShip(u.kind));
   const dest = walkers || fleet ? (slotsAround(chart, mid, 1, from, false, fleet ? 'sail' : 'walk')[0] ?? mid) : mid;
   return { points: [dest], slots, dest };
+}
+
+/** Siirtää rivin lippulaivat keskelle vierekkäin. Muiden järjestys säilyy. Parillisessa rivissä lippulaiva saa keskimmäisistä paikoista
+ *  sen, joka on lähempänä sen nykyistä paikkaa rivissä. */
+function flagshipsToMiddle(row: FormationUnit[]): FormationUnit[] {
+  const at = row.findIndex((u) => u.kind === 'flagship');
+  if (at < 0) return row;
+  const others = row.filter((u) => u.kind !== 'flagship'), half = others.length / 2;
+  others.splice(Math.max(Math.floor(half), Math.min(Math.ceil(half), at)), 0, ...row.filter((u) => u.kind === 'flagship'));
+  return others;
 }
 
 /** Yhden kulkutavan sijoittaja: muistaa jo varatut paikat, jotta saman linjan joukot eivät mene päällekkäin. */

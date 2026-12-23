@@ -303,15 +303,24 @@ export const pressed = <T>(current: T | null, button: T, keep: boolean): T | nul
 // ---- Kuljetukset ----
 /** Kuljetuksen kuorma: käytetyt ja kaikki paikat sekä kyydissä olevat lajeittain (KIND_ORDER-järjestyksessä). */
 export interface Load { used: number; slots: number; kinds: { kind: UnitKind; count: number }[] }
-export function loadOf(carrier: Pick<OwnView, 'kind' | 'cargo'>, own: readonly Pick<OwnView, 'id' | 'kind'>[]): Load {
-  const byId = new Map(own.map((u) => [u.id, u]));
-  const riders = (carrier.cargo ?? []).map((id) => byId.get(id)).filter((u) => u !== undefined);
-  return {
-    used: riders.reduce((n, u) => n + cargoSize(u.kind), 0),
-    slots: TRANSPORT_SLOTS[carrier.kind] ?? 0,
-    kinds: KIND_ORDER.map((kind) => ({ kind, count: riders.filter((u) => u.kind === kind).length })).filter((k) => k.count > 0),
-  };
+/** Usean kuljetuksen kuormat samassa järjestyksessä. Joukot luetteloidaan vain kerran, koska paneeli kysyy koko laivaston joka askeleella. */
+export function loadsOf(carriers: readonly Pick<OwnView, 'kind' | 'cargo'>[], own: readonly Pick<OwnView, 'id' | 'kind'>[]): Load[] {
+  const kindOf = new Map<number, UnitKind>();
+  if (carriers.some((c) => c.cargo?.length)) for (const u of own) kindOf.set(u.id, u.kind);
+  return carriers.map((carrier) => {
+    const counts = new Map<UnitKind, number>();
+    let used = 0;
+    for (const id of carrier.cargo ?? []) {
+      const kind = kindOf.get(id);
+      if (kind === undefined) continue;
+      used += cargoSize(kind);
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+    const kinds = counts.size ? KIND_ORDER.filter((kind) => counts.has(kind)).map((kind) => ({ kind, count: counts.get(kind)! })) : [];
+    return { used, slots: TRANSPORT_SLOTS[carrier.kind] ?? 0, kinds };
+  });
 }
+export const loadOf = (carrier: Pick<OwnView, 'kind' | 'cargo'>, own: readonly Pick<OwnView, 'id' | 'kind'>[]): Load => loadsOf([carrier], own)[0]!;
 /** Paljonko valituista nousijoista mahtuu kyytiin: tarvittavat paikat ja vapaat paikat. */
 export function boardingRoom(units: readonly OwnView[], carrier: Pick<OwnView, 'id' | 'kind' | 'cargo'>, own: readonly Pick<OwnView, 'id' | 'kind'>[]): { need: number; free: number } {
   const load = loadOf(carrier, own);

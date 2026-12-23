@@ -400,7 +400,7 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   if (m.forgotAt >= 0) {
     let found = false;
     for (const b of m.foeBuildings.values()) if (isMain(b.kind) && b.tick > m.forgotAt) { found = true; break; }
-    if (found) { m.forgotAt = m.homesFrom = -1; m.foeGone = false; keepHomes(m, m.foeHomes.filter((p) => m.guesses.includes(p))); }
+    if (found) { m.forgotAt = m.homesFrom = -1; m.foeGone = false; keepHomes(m, m.foeHomes.filter((p) => m.guesses.includes(p)), m.guesses); }
   }
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
@@ -417,13 +417,14 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
     else break;
   }
 }
-const keepHomes = (m: Mind, homes: readonly Vec[]): void => { m.foeHomes.splice(0, m.foeHomes.length, ...homes); };
+/** Jäljelle jäävät arvaukset. Jos niitä ei ole, tilalle tulevat varalla olevat (spare): foeBase tarvitsee aina ainakin yhden paikan. */
+const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): void => { m.foeHomes.splice(0, m.foeHomes.length, ...(homes.length > 0 ? homes : spare)); };
 /** Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. */
 function searchAgain(m: Mind): void {
   const seen = (p: Vec): number => Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
   const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
-  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p));
+  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
 }
 /** Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi. Kun vihollinen ei kartan mukaan ole siellä, se voi olla millä tahansa isolla saarella. */
 function isleGuesses(m: Mind): Vec[] {
