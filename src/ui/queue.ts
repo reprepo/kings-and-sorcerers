@@ -119,6 +119,10 @@ const footprintsOverlap = (ax: number, ay: number, as: number, bx: number, by: n
 const planOverlaps = (p: { kind: BuildingKind; x: number; y: number }, kind: BuildingKind, at: Vec): boolean =>
   footprintsOverlap(at.x, at.y, BUILDINGS[kind].size, p.x, p.y, BUILDINGS[p.kind].size);
 
+/** Onko piste rakennuksen alalla. */
+const covers = (kind: BuildingKind, at: Vec, p: Vec): boolean =>
+  p.x >= at.x && p.y >= at.y && p.x < at.x + BUILDINGS[kind].size && p.y < at.y + BUILDINGS[kind].size;
+
 /**
  * Osuuko uusi rakennus jonoon jo kerätyn tai valituille itselleen jo käsketyn päälle. Muiden työläisten jono ei varaa paikkaa:
  * kuka tahansa saa rakentaa siihen heti.
@@ -142,9 +146,9 @@ export const plannedBeside = (planned: readonly PlannedBuildView[] | undefined, 
 
 /** Valittujen omassa jonossa oleva rakennus pisteen kohdalla. Muiden työläisten jonoon ei kosketa. */
 export function plannedAt(planned: readonly PlannedBuildView[] | undefined, p: Vec, selected: ReadonlySet<number>): { building: BuildingKind; x: number; y: number; by: number[] } | null {
-  for (const { kind, x, y, by } of planned ?? []) {
-    const { size } = BUILDINGS[kind], mine = by.filter((id) => selected.has(id));
-    if (mine.length > 0 && p.x >= x && p.y >= y && p.x < x + size && p.y < y + size) return { building: kind, x, y, by: mine };
+  for (const q of planned ?? []) {
+    const mine = q.by.filter((id) => selected.has(id));
+    if (mine.length > 0 && covers(q.kind, q, p)) return { building: q.kind, x: q.x, y: q.y, by: mine };
   }
   return null;
 }
@@ -154,8 +158,7 @@ export function uncollect(steps: readonly Step[], p: Vec): Step[] | null {
   for (let n = steps.length - 1; n >= 0; n--) {
     const { intent: i } = steps[n]!;
     if (i.type !== 'build') continue;
-    const { size } = BUILDINGS[i.building], tiles = buildTiles(i);
-    const left = tiles.filter((t) => p.x < t.x || p.y < t.y || p.x >= t.x + size || p.y >= t.y + size);
+    const tiles = buildTiles(i), left = tiles.filter((t) => !covers(i.building, t, p));
     if (left.length === tiles.length) continue;
     const { tiles: _, ...one } = i;
     const rest: Step[] = left.length ? [{ ...steps[n]!, intent: { ...one, at: left[0]!, ...(left.length > 1 ? { tiles: left } : {}) } }] : [];
