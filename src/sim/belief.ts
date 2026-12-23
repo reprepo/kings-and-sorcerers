@@ -1333,6 +1333,18 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
   }
 }
 
+/** Yhteyteen palannut kuljetus kertoo, minne se laski matkustajat, joihin itseensä ei ole yhteyttä. Muuten heidän luultaisiin olevan yhä kyydissä. */
+function tellSetDown(w: World, b: Belief, contact: Map<number, boolean>): void {
+  for (const g of b.ghosts.values()) {
+    if (g.aboard === 0 || contact.has(g.id) || !contact.has(g.aboard)) continue;
+    const c = w.byId.get(g.aboard);
+    if (!c || !mine(b, c) || c.cargo.includes(g.id)) continue;
+    const at = c.setDown?.find((s) => s.id === g.id)?.at ?? c;
+    g.aboard = 0; g.x = g.px = at.x; g.y = g.py = at.y;
+  }
+  for (const id of contact.keys()) { const c = w.byId.get(id); if (c?.setDown && mine(b, c)) c.setDown = undefined; }
+}
+
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
   for (const u of w.units) {
@@ -1367,6 +1379,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
       say(w, b, { k: 'pathBlocked', who: u.kind === 'commander' ? 'commander' : u.kind === 'minicommander' ? 'minicommander' : 'unit' }, 'bad', u);
     }
   }
+  tellSetDown(w, b, contact);
   for (const g of b.ghosts.values()) {
     if (g.thrall && !contact.has(g.id)) {
       b.ghosts.delete(g.id);

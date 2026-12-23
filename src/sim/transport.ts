@@ -184,6 +184,7 @@ export function embark(c: Unit, u: Unit): void {
   u.post = vec(c);
 }
 
+const SET_DOWN_MAX = 40; // näin monta purettua kuljetus muistaa, kunnes se kertoo niistä omistajalleen
 /** Purkuvaihe valmis: kuljetus on perillä ja laskee kaikki kyydissä olevat maahan. Palauttaa maahan lasketut. */
 export function unloadAll(w: World, c: Unit): Unit[] {
   const policy = policyOf(c);
@@ -196,6 +197,8 @@ export function unloadAll(w: World, c: Unit): Unit[] {
   }
   c.cargo = [];
   riders.forEach((p, i) => disembark(w, p, spots[Math.min(i, spots.length - 1)]));
+  const ids = new Set(riders.map((p) => p.id));
+  c.setDown = [...(c.setDown ?? []).filter((s) => !ids.has(s.id)), ...riders.map((p) => ({ id: p.id, at: vec(p) }))].slice(-SET_DOWN_MAX);
   return riders;
 }
 

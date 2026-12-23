@@ -366,6 +366,7 @@ export interface Unit {
   ferry: FerryState | null; // autolautta noutorannassa (ferry.ts)
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
   loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
+  setDown?: { id: number; at: Vec }[]; // minne kuljetus laski matkustajansa: se kertoo sen omistajalleen palattuaan yhteyteen (belief.ts)
   unqueued?: (Unqueue & { seq: number })[]; // jonosta poistetut rakennukset, joiden rakennuskäsky on vielä matkalla (orders.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
