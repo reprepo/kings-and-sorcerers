@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, T, TPS, idx, type CommandSpec, type UnitKind, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
-import { setTutorialClimate } from '../src/sim/climate';
+import { drownAt, setTutorialClimate } from '../src/sim/climate';
+import { changeTerrain } from '../src/sim/movement';
 import { arena, type Arena } from './arena';
 
 const SHORE = 40, ROW = 30.5, FAR = SHORE + 4; // vettä x 40..43, silta 20 ruutua linjan alapuolella
@@ -111,6 +112,16 @@ describe('sulava jää', () => {
     a.run(8 * TPS, () => { if (us.some((u) => onIce(a, u))) wet++; });
     expect(wet).toBe(0); // ei takaisin jäälle
     expect(t.hp).toBeLessThan(hp);
+  });
+  it('varoitus ja jään pettäminen: ampuja on jo maalla, rantaruudun miekkamies jää kahlaamaan ja kauempana oleva hukkuu', () => {
+    const a = frozen(), shooter = a.put(0, 'archer', SHORE + 0.5, ROW), near = a.put(0, 'swordsman', SHORE + 0.5, ROW + 4), far = a.put(0, 'swordsman', SHORE + 1.5, ROW + 8);
+    a.run(6 * TPS);
+    expect([shooter, near, far].map((u) => onIce(a, u))).toEqual([false, true, true]);
+    const ice = Array.from(a.w.ground[0]!.keys()).filter((i) => a.w.ground[0]![i] === T.ICE);
+    changeTerrain(a.w, ice, T.WATER, null);
+    drownAt(a.w, new Set(ice));
+    expect([shooter, near, far].map((u) => u.dead)).toEqual([false, false, true]);
+    expect(shooter.x).toBeLessThan(SHORE);
   });
   it('talven jäällä ei väistetä', () => {
     const a = field(); setTutorialClimate(a.w, 'winter', false); a.run(1);

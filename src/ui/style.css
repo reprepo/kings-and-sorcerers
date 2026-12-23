@@ -356,9 +356,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.rakentaja .otsikkorivi { height: 28px; }
 .kulma.rakentaja > .paneeli > .kaskyt { flex-flow: row wrap; align-content: flex-start; gap: 5px; min-height: var(--napit); }
 .kulma.rakentaja > .paneeli > .kaskyt button { padding-inline: 4px; font-size: 13px; }
-.kulma.rakentaja > .pikavalinnat button { padding: 2px; font-size: 12px; }
+.kulma.rakentaja > .pikavalinnat button { flex: 1 1 0; padding: 2px 1px; font-size: 11.5px; }
 .kulma.rakentaja > .pikavalinnat .pari { white-space: nowrap; }
-.kulma.rakentaja > .viisi button { flex: 1 1 0; padding-inline: 1px; font-size: 11.5px; } /* komentajien nappi ei saa korottaa riviä */
 .kulma.rakentaja > .pikavalinnat .maara { position: absolute; top: -8px; right: -3px; }
 .kulma.rakentaja > .paneeli > .kaskyt > div:not([hidden]) { display: contents; }
 .kulma.rakentaja > .paneeli > .kaskyt .koti:not(.toisto) { flex-direction: row; gap: 6px; }
@@ -465,12 +464,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .hud:has(> .kulma.leveys-3) { --pohja: calc(var(--kulma-korkeus, 0px) + 10px); }
 .hud:has(> .kulma.leveys-3) > .ryhmapalkki { left: calc(var(--pk) + 40px); transform: none; }
 .hud:has(> .kulma.leveys-3) > .ilmoitus { left: auto; right: calc(var(--loki, 340px) + 26px); bottom: calc(12px + var(--pohja)); max-width: 320px; transform: none; }
-.pikavalinnat { display: flex; gap: 6px; padding: 9px 10px; }
-.pikavalinnat button { flex: 1 1 0; padding: 3px 4px; font-size: 13px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
-/* Viisi nappia, kun minikomentajia on */
-.pikavalinnat.viisi { gap: 4px; }
-.viisi button { flex: 1 1 auto; padding: 3px 2px; font-size: 12px; }
-.viisi .maara { position: absolute; top: -12px; right: -3px; }
+.pikavalinnat { display: flex; gap: 4px; padding: 9px 10px; }
+.pikavalinnat button { flex: 1 1 auto; padding: 3px 2px; font-size: 12px; line-height: 1.1; min-height: 38px; gap: 4px; position: relative; }
+.pikavalinnat .maara { position: absolute; top: -12px; right: -3px; }
 .maara { background: var(--punainen); color: #fff3da; border-radius: 9px; min-width: 18px; padding: 1px 5px; font-size: 13px; }
 .paneeli:not([hidden]) ~ .pikavalinnat { border-radius: 0 0 3px 3px; }
 /* Paneeli ja pikavalinnat ovat yksi pergamentinpala (kulma), niiden välissä musteviiva. */
