@@ -669,7 +669,7 @@ export class Panel {
       show(t, !tut || openTabs[i]!.any);
       setAttr(t, 'aria-pressed', String(i === this.tab));
     });
-    // Muidenkin ryhmien napit ovat paikallaan näkymättöminä, joten paneelin koko ja välilehtien paikka eivät vaihdu ryhmän mukana.
+    // Muiden ryhmien napit ovat näkymättöminä eivätkä vie korkeutta. Paneelin koko on silti vakio (style.css: --korkeus).
     BUILD_GROUPS.forEach((g, i) => {
       const shop = this.shops[i]!, kinds = g.kinds.filter((k) => options.includes(k)), on = grouped ? i === this.tab : kinds.length > 0;
       shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
