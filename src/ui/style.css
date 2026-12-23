@@ -330,7 +330,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 3 / 2 / 5 / 3; }
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) .lajit.tiivis { grid-template-columns: repeat(3, 1fr); }
 /* Rakennusvalikko leveään palstaan: tiedot ja käskyt | rakentaminen ja käytöstila. Pelin alussa jokaisessa napissa lukee, mitä se vaatii. */
-.kulma.rakentaja > .paneeli:has(> .vieritys > .tiedot) { grid-template-columns: 300px minmax(0, 1fr); }
+.kulma.rakentaja > .paneeli:has(> .vieritys > .tiedot) { grid-template-columns: 330px minmax(0, 1fr); }
+.kulma.rakentaja > .paneeli > .kaskyt { gap: 4px; }
+.kulma.rakentaja > .paneeli > .kaskyt button { min-height: 34px; padding-block: 3px 7px; }
 .kulma.rakentaja .tiedot { grid-area: 2 / 1; }
 .kulma.rakentaja .toimet { grid-area: 2 / 2 / 4 / 3; }
 .kulma.rakentaja .taistelu { grid-area: 4 / 2; }
