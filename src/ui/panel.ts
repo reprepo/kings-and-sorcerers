@@ -425,10 +425,9 @@ export class Panel {
     setAttr(this.soldierBtn, 'aria-disabled', String(!state.soldiers));
     setAttr(this.scoutBtn, 'aria-disabled', String(!state.idleScouts));
     setAttr(this.workerBtn, 'aria-disabled', String(!state.idleWorkers));
+    setAttr(this.leaderBtn, 'aria-disabled', String(state.leaders < 2)); // aina paikallaan: napit eivät siirry, kun komentaja syntyy tai kaatuu
     show(this.workerCount, state.idleWorkers > 0);
     setText(this.workerCount, String(state.idleWorkers));
-    show(this.leaderBtn, state.leaders > 1);
-    this.quick.classList.toggle('viisi', state.leaders > 1);
     this.building.update(units.length ? null : state.building);
     this.mine.update(units.length || state.building ? null : state.mine);
     this.last = state;
