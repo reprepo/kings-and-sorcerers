@@ -8,7 +8,7 @@ tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-vies
 - `npm run dev` käynnistää kehityspalvelimen, `npm run host` verkkopelin palvelimen.
 - `npx vitest run tests/X.test.ts --maxWorkers=1` ajaa yhden testitiedoston.
 - `npx vitest run` ajaa koko sarjan (yli 2 000 testiä, vie paljon muistia).
-- `npx tsc --noEmit` on tyyppitarkistus. Se kattaa myös `tests`-kansion.
+- `npx tsc --noEmit` on tyyppitarkistus. Se kattaa myös `tests`-kansion, mutta ei `dev`-kansiota.
 
 ## Rakenne
 
@@ -49,7 +49,8 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 
 - Käynnistys: `npm run dev`, osoite `http://localhost:5173`. Verkkopeliä varten lisäksi `npm run host`.
 - Kehityssivut yksittäisten näkymien katseluun: `dev/render.html?scene=<nimi>` (kohtaukset on lueteltu
-  `dev/render.ts`:n alussa), `dev/ui.html` ja `dev/sea.html`.
+  `dev/render.ts`:n alussa), `dev/ui.html` (pelin paneelit), `dev/valikot.html` (alkuvalikko ja aula) ja
+  `dev/sea.html`. Osoitteen valinnat lukevat saman nimisen `.ts`-tiedoston alussa.
 - Kuvakaappaukset tallennetaan kansioon `.claude/screenshots/<aihe>/`. Kansio ei ole versionhallinnassa.
 - Käyttöliittymän vaatimukset: mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään
   1366 × 650. Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan. Vain työpöytäselain.
@@ -91,6 +92,8 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
   Muuten kuvasta jatkettu ottelu erkanee alkuperäisestä.
 - **Protokollan versio:** kun näkymään tai viesteihin tulee kenttä, tarkista `src/net/codec.ts`, nosta
   `PROTOCOL_VERSION` (`src/net/protocol.ts`) ja päivitä numero testeihin `naval-war` ja `sea`.
+- **Huoneen ja ottelun paikat:** pelaajan numero on verkko-ottelussa eri kuin huoneessa, kun huoneessa on suljettu tai
+  tyhjä paikka välissä. Chat-viestissä on huoneen paikka, `start`-viestissä ja näkymässä ottelun paikka.
 - **Tekoälytestien siemenet:** tekoälyn muutos voi siirtää yksittäisen siemenen tulosta. Mittaa usealla
   siemenellä ennen ja jälkeen samalta pohjalta. Jos keskiarvo pysyy, vaihda testin siemen ja kirjaa syy
   testin kommenttiin ja `docs/VAIHE6.md`:hen. Tarkista tulos lopuksi siemenillä, joita ei käytetty
