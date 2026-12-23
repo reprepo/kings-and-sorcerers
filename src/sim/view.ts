@@ -13,7 +13,7 @@ import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
 import { hitView, shotView } from './shots';
 import { areaView } from './weather';
-import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
+import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Building, type Order, type Player, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -263,6 +263,12 @@ function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number
   return { kind: k, at: { x: st.at.x, y: st.at.y }, radius: st.areaRadius, ...(st.resource ? { resource: st.resource } : {}) };
 }
 
+/** Rakennus niin kuin sivullinen sen näkee: ilman jonoa, rakentajia ja muuta omistajan tietoa. */
+function outsideOf(w: World, o: Building): EnemyBuildingView {
+  const { id, kind, x, y, size, hp, maxHp, progress, dock, wet } = buildingView(o);
+  return { id, kind, x, y, size, hp, maxHp, progress, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}), ...gearSeen(w, o) };
+}
+
 /** Kaikkinäkevä live-näkymä alkuvalikon taustapeliin: koko maasto, molempien puolten elävät joukot, rakennukset ja iskut. */
 export function buildOmniscientView(w: World, perspective: PlayerId, terrainVersion: number): GameView {
   const me = w.players[perspective] ?? w.players[0]!;
@@ -272,17 +278,14 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
   const buildings: BuildingView[] = [];
   const enemyBuildings: EnemyBuildingView[] = [];
   for (const o of w.buildings) {
-    const bv = { ...buildingView(o), ...gearSeen(w, o) };
     if (o.team === me.team) {
-      buildings.push(bv);
+      buildings.push({ ...buildingView(o), ...gearSeen(w, o) });
       if (isMain(o.kind) && o.progress >= 1) {
         const d = dist(centreOf(o), commander);
         if (d < nearest) { nearest = d; base = centreOf(o); }
       }
     } else {
-      enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-      });
+      enemyBuildings.push(outsideOf(w, o));
     }
   }
   const own: OwnView[] = [];
@@ -362,12 +365,8 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
   // mode === 'omniscient': koko kartta, kaikkien elossa olevien joukot ja rakennukset omissa väreissään.
   const enemyBuildings: EnemyBuildingView[] = [];
   for (const o of w.buildings) {
-    const bv = buildingView(o);
     const owner = w.players[o.owner];
-    enemyBuildings.push({
-      id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-    });
+    enemyBuildings.push({ ...outsideOf(w, o), owner: o.owner, faction: owner.faction, color: owner.color });
   }
   const enemies: EnemyView[] = [];
   for (const u of w.units) {
