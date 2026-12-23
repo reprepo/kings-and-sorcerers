@@ -174,8 +174,8 @@ export function refetch(w: World, c: Unit): void {
   const { landing } = c, near = !landing || dist(c, landing.at) <= REFETCH_REACH;
   if (landing && !near && !mine.back && ids.some((id) => landing.ids.includes(id) && !c.cargo.includes(id)) && !sameIsland(w.regions, landing.shore, s.dest)) {
     // Lautta ei tiedä, ovatko he yhä siellä. Perillä sama vaihe alkaa uudestaan, ja haku tehdään siellä.
-    const trip: Step = { ...s, id: `${s.id}.haku`, kind: 'move', points: [vec(landing.at)], dest: vec(landing.at), slots: new Map([[c.id, vec(landing.at)]]), targetId: 0 };
-    delete trip.ferried; delete trip.escort; delete trip.riders;
+    const trip: Step = { ...s, id: `${s.id}.haku`, kind: 'move', points: [vec(landing.at)], dest: vec(landing.at), slots: new Map([[c.id, vec(landing.at)]]), targetId: 0, ferried: true }; // ferried: ei jää toistuvaan jonoon
+    delete trip.escort; delete trip.riders;
     c.queue.unshift(trip, { ...s, mates: [{ ...mine, back: true }] });
     drop(c); halt(c);
     nextStep(w, c);
