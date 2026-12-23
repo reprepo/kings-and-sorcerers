@@ -385,7 +385,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .rakenna .valittu .hinta { display: inline-flex; vertical-align: top; height: calc(var(--selitys) / 2); font-size: inherit; }
 .rakenna .valittu .kuvake svg { width: 14px; height: 14px; }
 /* Matalampi ikkuna: kolme saraketta ja matalammat käskyt */
-.kulma.tiivein-1 { --korkeus: 580px; --tiedot: 100px; --rivi: 59px; --rako: 4px; --selitys: 30px; }
+.kulma.tiivein-1 { --korkeus: 598px; --tiedot: 100px; --rivi: 59px; --rako: 4px; --selitys: 30px; }
 .kulma.tiivein-1 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kulma.tiivein-1 .rakenna:not(.yksi) .osto { padding: 2px 3px 4px; gap: 0 3px; line-height: 1.05; }
 .kulma.tiivein-1 .rakenna:not(.yksi) .osto > .kuva { width: 28px; height: 29px; }
