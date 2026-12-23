@@ -923,3 +923,5 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 
 - **Tulos:** ottelut pitenevät, tavallisella tasolla keskimäärin noin 7–8 minuuttia ja vaikealla noin 3. Voittaja pysyi kuudessa ottelussa seitsemästä. saari13:ssa voittaja vaihtui, eikä ottelu ollut jumissa: se ratkesi, kun raja nostettiin 70 minuuttiin.
 - **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
+- **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
+- **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
