@@ -724,7 +724,7 @@ export class StartMenu {
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
           this.mapSize.el,
           h('p', { class: 'selitys' }, tr('Area compared to medium: large 3×, very large 4×, massive 9×.', 'Pinta-ala keskikokoon verrattuna: suuri 3×, hyvin suuri 4×, massiivinen 9×.')),
-          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
+          h('label', { for: 'seed' }, tr('Map seed', 'Karttakoodi')),
           h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
         ),
         h('div', { class: 'ottelu-sarake' },
@@ -1039,7 +1039,7 @@ export class PauseMenu {
         h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el),
       h('div', { class: 'pino' },
         h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
-        h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
+        h('p', { class: 'seed' }, tr('Map seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
         sureButton(tr('Restart same map', 'Aloita sama kartta alusta'), tr('End this match and restart?', 'Lopetetaanko ja aloitetaan alusta?'), this.act.restart),
         sureButton(tr('Quit match', 'Lopeta ottelu'), tr('Quit for good? Click again.', 'Lopetetaanko varmasti? Klikkaa uudestaan.'), this.act.quit)));
     const card = matchMenuCard(tr('Paused', 'Tauko'), tr('Menu', 'Valikko'), this.first, menu, this.map, this.pages?.current ?? 0);
@@ -1096,7 +1096,7 @@ export class EndScreen {
         h('p', { class: 'johdanto' }, o.reason),
         fi
           ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', karttakoodi ', h('code', {}, o.seed))
-          : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
+          : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', map seed ', h('code', {}, o.seed)),
         ...(o.note ? [h('p', { class: 'dev-huomautus' }, o.note)] : []),
         this.lies,
         h('div', { class: 'pino' }, ...(o.first ? [o.first] : []), this.truth, ...o.actions),
