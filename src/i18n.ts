@@ -994,7 +994,8 @@ function tallied(kinds: readonly UnitKind[]): [UnitKind, number][] {
 }
 
 function formatCounted<K extends string>(counts: readonly [K, number][], words: Record<K, [string, string]>, lang: Lang): string {
-  return listJoin(counts.map(([k, c]) => (c === 1 ? `1 ${words[k][0]}` : `${c} ${words[k][1]}`)), lang);
+  const one = (k: K): string => (lang === 'fi' && k === 'barracks' ? 'yhdet' : '1'); // parakit on monikkosana, muut nimet ovat yksikössä
+  return listJoin(counts.map(([k, c]) => (c === 1 ? `${one(k)} ${words[k][0]}` : `${c} ${words[k][1]}`)), lang);
 }
 
 const mineCount = (n: number, fi: boolean): string => (fi ? `${n} ${n === 1 ? 'miina' : 'miinaa'}` : `${n} ${n === 1 ? 'mine' : 'mines'}`);

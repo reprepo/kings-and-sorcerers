@@ -13,7 +13,6 @@ import { Ground, groundProgram, InkProgress, MARGIN, TerrainField, U, type Torch
 import { LetterLayer, type LetterSketch } from './letter';
 import { LightField, type Area } from './light';
 import { lieBounds } from './lie-places';
-import type { LieGround } from './lies';
 import { MineLayer } from './mines';
 import { CorpseLayer } from './corpses';
 import { OrderLayer, type SpellAim } from './orders';
@@ -327,9 +326,6 @@ export class Renderer {
     this.revealDirty = true;
     this.units.reset(); this.buildings.reset(); this.mines.reset();
   }
-
-  /** Kehityssivulle: väärän maaston esitystapa. */
-  setLieGround(g: LieGround): void { this.orders.lies.ground = g; }
 
   /** Näyttää lopun kartalla vain yhden väärennöksen läheltä. null = kaikki väärennökset ja koko kartta.
    *  Kumpikin mahtuu alueelle, jota paneelit eivät peitä. */

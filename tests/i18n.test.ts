@@ -259,5 +259,11 @@ describe('simulaation lokit ja väärennösten paljastus molemmilla kielillä', 
       k: 'forgerySketch', time: '1:20', by: 'me', owner: 'foe', kind: 'scout',
       addedUnits: [['sorcerer', 2]], addedHouses: [['manaFountain', 1]], goneUnits: [], goneHouses: [], painted: [[T.BRIDGE, 3]], delivered: true,
     }, 'fi')).toBe('1:20 Väärensit vihollisen tiedustelijan piirroksen: siihen lisättiin 2 velhoa ja 1 taian pyhäkkö ja maastoa muutettiin (3 ruutua siltaa).');
+    const houses = (n: number): string => formatLieMsg({
+      k: 'forgerySketch', time: '1:20', by: 'foe', owner: 'me', kind: 'scout',
+      addedUnits: [], addedHouses: [['barracks', n], ['farm', 1]], goneUnits: [], goneHouses: [], painted: [], delivered: true,
+    }, 'fi');
+    expect(houses(1)).toContain('lisättiin yhdet parakit ja 1 maatila'); // monikkosana ei saa numeroa 1
+    expect(houses(2)).toContain('lisättiin 2 parakkia ja 1 maatila');
   });
 });

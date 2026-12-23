@@ -10,13 +10,11 @@ import { around, clusters, lieColor, middle, spotsOf, tileList, type Bounds } fr
 import { hash } from './pen';
 import { Stamps } from './stamps';
 
-const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a, GHOST = 0xff2a1a;
+const INK = 0x33200f, CREAM = 0xfbf1d2, RED = 0xa82a1a;
+const GHOST = 0xff2a1a, GHOST_ART = 0xff5a48, GHOST_LINE = 0xff3020; // väärän maaston pohja, kuvat ja ohuet viivat
 const CROWD = 14;   // näin monen kehän jälkeen kaikki leimat ovat pieniä, jotta kartta näkyy
 const LATE = 0.45;  // perille menemättömän väärennöksen vahvuus
 const GONE = 0.42;  // kumitetun kuvan vahvuus
-
-/** Väärä maasto: punainen kummitus, jonka läpi oikea maasto näkyy, tai sama mustepiirros kuin väärennettäessä. */
-export type LieGround = 'ghost' | 'ink';
 
 /** Katkoviiva suljettua murtoviivaa pitkin. */
 function dashed(g: Graphics, path: readonly Vec[], dash: number, gap: number): void {
@@ -36,8 +34,6 @@ function dashed(g: Graphics, path: readonly Vec[], dash: number, gap: number): v
 
 export class LieLayer {
   readonly view = new Container();
-  /** Kehityssivu vertaa maaston kahta esitystapaa. */
-  ground: LieGround = 'ghost';
   private terrain = new Container();   // väärä maasto, kummitus huojuu
   private fill = new Graphics();
   private land: Stamps;
@@ -65,10 +61,9 @@ export class LieLayer {
   frame(r: RevealView | null, N: number, tilePx: number, now: number): void {
     this.view.visible = !!r;
     if (!r) return;
-    const ghost = this.ground === 'ghost';
     this.figures.alpha = 0.86 + 0.14 * Math.sin(now / 380);
-    this.terrain.alpha = ghost ? 0.78 + 0.22 * Math.sin(now / 620) : 1;
-    this.terrain.y = ghost ? Math.sin(now / 900) * 0.07 * U : 0;
+    this.terrain.alpha = 0.78 + 0.22 * Math.sin(now / 620);
+    this.terrain.y = Math.sin(now / 900) * 0.07 * U;
     const zoom = Math.round(Math.log2(tilePx) * 4);
     if (this.key === r && this.zoom === zoom) return;
     this.key = r; this.zoom = zoom;
@@ -142,17 +137,18 @@ export class LieLayer {
     }
   }
 
+  /** Väärä maasto on punainen kummitus, jonka läpi oikea maasto näkyy. */
   private drawGround(l: RevealLie, terrain: Uint8Array, N: number, tilePx: number, alpha: number): void {
     const tiles = tileList(l).sort((a, b) => a[0] - b[0]);
     if (!tiles.length) return;
-    const ghost = this.ground === 'ghost', f = this.fill, st = this.land, tint = ghost ? 0xff5a48 : 0xffffff, a = alpha * (ghost ? 0.74 : 1);
+    const f = this.fill, st = this.land, a = alpha * 0.74;
     // Vierekkäiset ruudut yhtenä suorakaiteena
     for (let i = 0; i < tiles.length;) {
       const [t, now] = tiles[i]!;
       let n = 1;
       while (i + n < tiles.length && tiles[i + n]![0] === t + n && tiles[i + n]![1] === now && (t + n) % N) n++;
       const x = (t % N) * U, y = Math.floor(t / N) * U;
-      f.rect(x, y, n * U, U).fill(ghost ? { color: GHOST, alpha: alpha * (now === T.WATER ? 0.34 : 0.22) } : { color: now === T.WATER ? 0xb9c9bd : 0xead8ad, alpha: alpha * 0.92 });
+      f.rect(x, y, n * U, U).fill({ color: GHOST, alpha: alpha * (now === T.WATER ? 0.34 : 0.22) });
       i += n;
     }
     const big = Math.max(1, 9 / tilePx); // kaukaa vain osa kuvista, mutta isompina
@@ -160,17 +156,17 @@ export class LieLayer {
     for (const [t, now] of tiles) {
       const x = t % N, y = Math.floor(t / N), cx = x + 0.5, cy = y + 0.5;
       if (now === T.UNKNOWN) { // tyhjäksi pyyhitty: vinoviivat
-        f.moveTo((x + 0.15) * U, (y + 0.85) * U).lineTo((x + 0.85) * U, (y + 0.15) * U).stroke({ width: Math.max(2.5, (1.5 * U) / tilePx), color: ghost ? RED : INK, alpha: alpha * 0.6 });
+        f.moveTo((x + 0.15) * U, (y + 0.85) * U).lineTo((x + 0.85) * U, (y + 0.15) * U).stroke({ width: Math.max(2.5, (1.5 * U) / tilePx), color: RED, alpha: alpha * 0.6 });
         continue;
       }
       if (x % every || y % every) continue;
-      if (now === T.FOREST) { const { variant, scale } = treeAt(x, y); st.put(`tree.${variant}.ink`, cx, cy + TREE_FOOT, scale * big, a, 0, tint); }
-      else if (now === T.MOUNTAIN) st.put(`mountain.${Math.floor(hash(x, y, 2) * 2)}.ink`, cx, cy + 0.35, 0.72 * big, a, 0, tint);
-      else if (now === T.WATER && (x + y * 2) % 3 === 0) st.put('wave.1.ink', cx, cy, big, alpha * 0.9, 0, ghost ? 0xff3020 : 0xffffff);
-      else if (now === T.GRASS && (x + y) % 2 === 0) st.put('tuft.0.ink', cx, cy + 0.15, 1.2 * big, alpha * 0.8, 0, ghost ? 0xff3020 : 0xffffff);
+      if (now === T.FOREST) { const { variant, scale } = treeAt(x, y); st.put(`tree.${variant}.ink`, cx, cy + TREE_FOOT, scale * big, a, 0, GHOST_ART); }
+      else if (now === T.MOUNTAIN) st.put(`mountain.${Math.floor(hash(x, y, 2) * 2)}.ink`, cx, cy + 0.35, 0.72 * big, a, 0, GHOST_ART);
+      else if (now === T.WATER && (x + y * 2) % 3 === 0) st.put('wave.1.ink', cx, cy, big, alpha * 0.9, 0, GHOST_LINE);
+      else if (now === T.GRASS && (x + y) % 2 === 0) st.put('tuft.0.ink', cx, cy + 0.15, 1.2 * big, alpha * 0.8, 0, GHOST_LINE);
     }
     const deck = this.art.get('bridge.ink');
-    for (const b of spans(terrain, tiles.filter(([, now]) => now === T.BRIDGE).map(([t]) => t), N)) st.put('bridge.ink', b.c.x, b.c.y, b.length / deck.w, a, b.angle, tint);
+    for (const b of spans(terrain, tiles.filter(([, now]) => now === T.BRIDGE).map(([t]) => t), N)) st.put('bridge.ink', b.c.x, b.c.y, b.length / deck.w, a, b.angle, GHOST_ART);
   }
 
   private arrow(from: Vec, to: Vec, color: number, edge: number, alpha: number, tilePx: number): void {
