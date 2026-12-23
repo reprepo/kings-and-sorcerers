@@ -354,8 +354,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* Kuninkaan yksi rakennus ja käytöstila jäävät samaan tilaan, jonka työläisten välilehti vie. --otsikko = otsikkorivi viivoineen ja väleineen */
 .kulma.rakentaja .vieritys { flex: none; height: calc(4px + var(--tiedot) + var(--vali) + var(--otsikko) + var(--ostot) + 5px + var(--selitys)); }
 .kulma.rakentaja .otsikkorivi { height: 28px; }
-.kulma.rakentaja > .paneeli > .kaskyt { min-height: var(--napit); align-content: flex-start; }
-.kulma.rakentaja > .paneeli > .kaskyt { flex-flow: row wrap; gap: 5px; }
+.kulma.rakentaja > .paneeli > .kaskyt { flex-flow: row wrap; align-content: flex-start; gap: 5px; min-height: var(--napit); }
 .kulma.rakentaja > .paneeli > .kaskyt button { padding-inline: 4px; font-size: 13px; }
 .kulma.rakentaja > .pikavalinnat button { padding: 2px; font-size: 12px; }
 .kulma.rakentaja > .pikavalinnat .maara { position: absolute; top: -8px; right: -3px; }
