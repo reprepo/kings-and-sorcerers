@@ -12,7 +12,7 @@ import { recordCorpses, skeletonStep, stepCorpses, witnessKings } from './corpse
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { GRIFFIN } from './data';
-import { ferryHold, shuttleStep, startShuttle, unloadHold } from './ferry';
+import { chaseLeader, ferryHold, shuttleStep, startShuttle, unloadHold } from './ferry';
 import { followUnitStep } from './follow';
 import { griffinStep, stepGriffins } from './griffins';
 import { castStep, release, stepMagic } from './magic';
@@ -110,6 +110,7 @@ export function stepScenario(s: Scenario): boolean {
     if (u.raised) { skeletonStep(w, u, crews, unitCrews); continue; }
     if ((u.autocast.repair || u.build?.auto) && !u.thrall) autoRepair(w, u);
     if (u.current?.patrol) patrolRepair(w, u); // partioiva työläinen korjaa reitin varrelta
+    if (u.current?.escort) chaseLeader(w, u); // lautan matkustajien seurattava voi vaihtaa saarta
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.current?.kind === 'promote') promoteStep(w, u);

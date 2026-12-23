@@ -19,7 +19,7 @@
 // - lähetti ja lentävät eivät nouse kyytiin, eikä hallittu (mind control) joukko nouse tai pura isännälleen.
 import { TRANSPORT_SLOTS, canBoard, cargoSize, isCarrier } from './data';
 import { iceRisky } from './climate';
-import { abandonFerry, ferryCall, ferryLate, ferryPending, ferryWaitsDawn, waitAshore } from './ferry';
+import { abandonFerry, ferryCall, ferryLate, ferryPending, ferryWaitsDawn, leaderPlace, waitAshore } from './ferry';
 import { follow, halt, lookAround, plan, regionsOf } from './movement';
 import { unaware } from './follow';
 import { drop, nextStep } from './orders';
@@ -110,6 +110,7 @@ export function boardStep(w: World, u: Unit): void {
   if (lift !== undefined && u.current!.ferryBy !== undefined && (w.tick + u.id) % TPS === 0 && ferryWaitsDawn(w, u.owner, lift)) {
     u.current = { ...u.current!, ferryBy: u.current!.ferryBy + TPS }; // vaihe voi olla yhteinen muiden kanssa
   }
+  if (lift !== undefined && (w.tick + u.id) % TPS === 0 && rideNeedless(w, u)) { endBoard(u); return; }
   // Lauttaa on odotettu määräaikaan asti, eikä se ole noutorannassa: jatketaan käskyä ilman sitä.
   if (ferryLate(w, u, c)) { abandonFerry(w, u); endBoard(u); return; }
   // Lautan käsky on yhä viejällään: odotetaan sen mukaan, mitä omistaja tietää, ei lautan todellisen tilan.
@@ -146,6 +147,17 @@ export function boardStep(w: World, u: Unit): void {
     if (u.restUntil === 0) u.restUntil = w.tick + GIVE_UP;
     else if (w.tick >= u.restUntil) { u.restUntil = 0; endBoard(u); }
   }
+}
+
+/** Lautta on kutsuttu seuraamiskäskylle, eikä sitä enää tarvita: seurattava on tulossa omalle saarelle tai jo siellä, tai sen
+ *  tiedetään kaatuneen. */
+function rideNeedless(w: World, u: Unit): boolean {
+  const next = u.queue[0];
+  if (next?.kind !== 'follow') return false;
+  const l = w.byId.get(next.targetId);
+  if (!l || l.dead || l.team !== u.team) return !unaware(w, u, next.targetId, next.points[0] ?? u);
+  const at = leaderPlace(l);
+  return !!at && sameIsland(w.regions, u, at);
 }
 
 /** Rannan kohta, josta laivaan yltää: oman saaren kuljettava ruutu, jonka sisäosa on lähimpänä laivaa. Pelkkä laivan paikka
