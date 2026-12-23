@@ -515,10 +515,12 @@ function berthOf(w: World, b: Belief, carrier: Ghost): Vec {
   return !u && returning(carrier.trip) ? vec(carrier.trip!.dest) : vec(carrier);
 }
 
+/** Joukon viimeisin liikekäsky, joka on vielä viejällä. */
+const lastMove = (b: Belief, id: number): Belief['pending'][number] | undefined => b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order)).at(-1);
+
 /** Onko joukon viimeisin matkalla oleva liikekäsky nousu lauttaan, jonka käskyn numero on seq. */
 function boards(b: Belief, id: number, seq: number): boolean {
-  const last = b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order)).at(-1);
-  return !!last && last.order.steps.some((s) => s.ferry === seq);
+  return lastMove(b, id)?.order.steps.some((s) => s.ferry === seq) ?? false;
 }
 
 /** Kutsuiko tämän klikkauksen edellinen käsky lautan juuri nyt samaan rantaan. */
@@ -641,7 +643,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost) continue;
     const u = g.live ? w.byId.get(g.id) : undefined;
     // Yhteyden ulkopuolella olevan lautan käsky on tämän klikkauksen kirjeessä, joka lähti juuri: liittyvät kirjataan siihen.
-    const letter = g.live ? undefined : b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order)).at(-1);
+    const letter = g.live ? undefined : lastMove(b, g.id);
     const leg = letter ? letter.order.steps.find((s) => s.riders?.call) : u && !u.dead && !u.ferry?.left ? [u.current, ...u.queue].find((s) => s?.riders?.call) : undefined, riders = leg?.riders, call = riders?.call;
     if (!leg || !riders || !call || !sameShore(map, call.goal, target) || (letter && w.tick - call.at > JOIN_TICKS)) continue;
     let room = (TRANSPORT_SLOTS[g.kind] ?? 0) - [...new Set([...(u ?? g).cargo, ...riders.ids])].reduce((n, id) => n + (w.byId.has(id) ? cargoSize(w.byId.get(id)!.kind) : 0), 0);
@@ -1363,6 +1365,11 @@ export function gearSeen(w: World, o: Building): { gear?: number } {
   const { upgrades, research } = w.players[o.owner], gear = o.progress >= 1 ? gearOf(o.kind, upgrades, research) : 0;
   return gear > 0 ? { gear } : {};
 }
+/** Rakennus niin kuin sivullinen sen näkee: ilman jonoa, rakentajia ja muuta omistajan tietoa. */
+export function outsideOf(w: World, o: Building): EnemyBuildingView {
+  const { id, kind, x, y, size, hp, maxHp, progress, dock, wet } = buildingView(o);
+  return { id, kind, x, y, size, hp, maxHp, progress, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}), ...gearSeen(w, o) };
+}
 export function buildingView(o: Building): BuildingView {
   const v: BuildingView = {
     id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
@@ -1659,13 +1666,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   b.enemyBuildings = [];
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
-    const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
     const owner = w.players[o.owner];
-    b.enemyBuildings.push({
-      id, kind, x, y, size, hp, maxHp, progress,
-      ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
-      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-    });
+    b.enemyBuildings.push({ ...outsideOf(w, o), ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}) });
   }
   seeTrails(w, b, lit);
   b.corpses = [];
@@ -1734,8 +1736,8 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
   for (const o of w.buildings) {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !grid.rect(o))) continue;
-    const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o) });
+    const owner = w.players[o.owner];
+    b.allyBuildings.push({ ...outsideOf(w, o), faction: owner.faction, ...(w.colored ? { color: owner.color } : {}) });
   }
 }
 

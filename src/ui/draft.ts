@@ -2,7 +2,7 @@
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
 import { isTrainable } from '../sim/units';
-import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
+import { idx, inMap, MAP_SIZE, mapSizeOf, overlaps, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
 import { KIND_ORDER } from './logic';
@@ -113,8 +113,8 @@ export const manaFail = (cost: number, mana: number | null): string | null =>
 
 /** Rakennuksen vasen yläruutu hiiren kohdalla ja syy, jos paikka ei kelpaa. */
 export function houseSpot(chart: Chart, kind: BuildingKind, mouse: Vec): { at: Vec; fail: string | null } {
-  const at = placementTile(kind, mouse, mapSizeOf(chart.terrain) || MAP_SIZE), { size } = BUILDINGS[kind];
-  const hit = [...chart.buildings.values()].some((b) => at.x < b.x + b.size && b.x < at.x + size && at.y < b.y + b.size && b.y < at.y + size);
+  const at = placementTile(kind, mouse, mapSizeOf(chart.terrain) || MAP_SIZE), spot = { ...at, size: BUILDINGS[kind].size };
+  const hit = [...chart.buildings.values()].some((b) => overlaps(spot, b));
   return { at, fail: hit ? tr('There is already a building here', 'Tässä on jo rakennus') : null };
 }
 /** Käykö miina tähän: vain piirroksen veteen. */

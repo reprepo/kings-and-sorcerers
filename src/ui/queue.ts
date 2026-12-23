@@ -1,7 +1,7 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
 import { BUILDINGS, isPointSpell } from '../sim/data';
-import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
+import { MAP_SIZE, overlaps, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
 import { buildingInline, KIND_NAMES, SPELL_NAMES } from './names';
@@ -131,11 +131,9 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
   return left;
 }
 
-const footprintsOverlap = (ax: number, ay: number, as: number, bx: number, by: number, bs: number): boolean =>
-  ax < bx + bs && bx < ax + as && ay < by + bs && by < ay + as;
 
 const planOverlaps = (p: { kind: BuildingKind; x: number; y: number }, kind: BuildingKind, at: Vec): boolean =>
-  footprintsOverlap(at.x, at.y, BUILDINGS[kind].size, p.x, p.y, BUILDINGS[p.kind].size);
+  overlaps({ x: at.x, y: at.y, size: BUILDINGS[kind].size }, { x: p.x, y: p.y, size: BUILDINGS[p.kind].size });
 
 /** Onko piste rakennuksen alalla. */
 const covers = (kind: BuildingKind, at: Vec, p: Vec): boolean =>

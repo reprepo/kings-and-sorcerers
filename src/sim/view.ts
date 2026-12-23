@@ -1,19 +1,19 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, plannedSites, unitOf, type Belief } from './belief';
+import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, outsideOf, plannedSites, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
 import { BUILDINGS, NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { dutyOf } from './ferry';
-import { idx, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, overlaps, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
 import { hitView, shotView } from './shots';
 import { areaView } from './weather';
-import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Building, type Order, type Player, type Step, type Trail, type World } from './world';
+import { alliesOf, dist, holdOf, isPlaying, jobOf, maxHpOf, resultFor, rivalsOf, stateOf, type Order, type Player, type Step, type Trail, type World } from './world';
 
 const allSeenCache = new Map<number, Int32Array>();
 function allSeenFor(size: number): Int32Array {
@@ -204,8 +204,8 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
       const key = `${kind}:${x},${y}`;
       let at = seen.get(key);
       if (at === undefined) {
-        const { size } = BUILDINGS[kind];
-        at = b.buildings.some((o) => x < o.x + o.size && o.x < x + size && y < o.y + o.size && o.y < y + size) ? null : { kind, x, y, by: [] };
+        const spot = { x, y, size: BUILDINGS[kind].size };
+        at = b.buildings.some((o) => overlaps(spot, o)) ? null : { kind, x, y, by: [] };
         seen.set(key, at);
         if (at) out.push(at);
       }
@@ -261,12 +261,6 @@ function areaOfGhost(w: World, b: Belief, g: Belief['ghosts'] extends Map<number
   const k = st.kind === 'move' && st.fight ? 'fight' : st.kind;
   if (k !== 'repair' && k !== 'assist' && k !== 'gather' && k !== 'attack' && k !== 'fight') return null;
   return { kind: k, at: { x: st.at.x, y: st.at.y }, radius: st.areaRadius, ...(st.resource ? { resource: st.resource } : {}) };
-}
-
-/** Rakennus niin kuin sivullinen sen näkee: ilman jonoa, rakentajia ja muuta omistajan tietoa. */
-function outsideOf(w: World, o: Building): EnemyBuildingView {
-  const { id, kind, x, y, size, hp, maxHp, progress, dock, wet } = buildingView(o);
-  return { id, kind, x, y, size, hp, maxHp, progress, ...(dock ? { dock } : {}), ...(wet ? { wet } : {}), ...gearSeen(w, o) };
 }
 
 /** Kaikkinäkevä live-näkymä alkuvalikon taustapeliin: koko maasto, molempien puolten elävät joukot, rakennukset ja iskut. */
