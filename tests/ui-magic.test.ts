@@ -176,7 +176,7 @@ describe('hallitut', () => {
     const was = held({ what: 'order' }, 100);
     expect([closeCause(was, { ...scout, thrall: was }, 50), closeCause(was, undefined, 99), closeCause(was, undefined, 50), closeCause(was, { ...scout, thrall: held(null, 100) }, 50)]).toEqual([null, 'time', 'gone', 'far']);
     expect(interruptText('time', 'messenger', 'ok')).toBe('Aika loppui. Väärennös meni läpi sellaisenaan.');
-    expect(interruptText('gone', 'scout', 'ok')).toBe('Velho kuoli. Väärennös meni läpi sellaisenaan.');
+    expect(interruptText('gone', 'scout', 'ok')).toBe('Loitsija kuoli. Väärennös meni läpi sellaisenaan.');
     expect(interruptText('far', 'messenger', 'ok')).toBe('Velho jäi liian kauas. Väärennös meni läpi sellaisenaan. Paina Vapauta, niin viestinviejä vie sen perille.');
     expect(interruptText('gone', 'scout', 'late')).toBe('Tiedustelija ei ole enää hallinnassasi. Väärennös ei mennyt läpi.');
     expect(interruptText('time', 'scout', { bad: 'mana ei riitä' })).toBe('Aika loppui. Väärennös ei mennyt läpi: mana ei riitä.');
