@@ -490,7 +490,7 @@ Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 
 
 Bugijahdissa osa Classicin otteluista ei ratkennut koskaan, tai toinen puoli ei hyökännyt kertaakaan. Syyt ja korjaukset (`defence.ts`, `mind.ts`, `scouting.ts`, `war.ts`, `economy.ts`):
 
-- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa eikä vapaassa ottelussa.
+- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa. Vapaassa ottelussa käytössä 23.12.2026 alkaen (alla, Kulta loppui kaikilta).
 - **Vihollinen siirsi tukikohtansa** (`foeLost`): kun kaikki tunnetut rakennukset ovat kadonneet, scoutit etsivät ensin sieltä, missä on käyty kauimmin sitten, eivätkä vanhan arvauksen suunnasta, ja kuninkaan etsintä alkaa aiemmin.
 - **Arvattuun tukikohtaan ei päässyt** (`reachableNear`): maaliksi valittiin lähin vapaa ruutu, vaikka se oli vuorten tai metsän sulkema, ja hyökkäys jäi lähtemättä. Nyt mennään lähimpään ruutuun, johon pääsee.
 - **Tyhjä nurkka pysyi arvauksena** (`foeHomesChecked`): ehdokas, josta on nähty vähintään 60 % eikä mitään löytynyt, on viimeisenä vuorossa.
@@ -981,3 +981,13 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 - **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
 - **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
 - **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
+
+## Kulta loppui kaikilta: vapaan ottelun jumi (23.12.2026)
+
+Osa pitkistä FFA-otteluista (Classic, 166 × 166) ei ratkennut koskaan: kaikilla oli kulta lopussa, eikä kukaan hyökännyt. Tekoälyn käsitystä verrattiin pelin todelliseen tilaan ottelussa h4-f30:
+
+- **Kartan kaikki 14 kaivosta olivat tyhjiä 45 minuutin kohdalla.** Kukaan ei saanut sen jälkeen uutta armeijaa. Työläisten kutsuminen töihin ei auttaisi, ja useimmat kultatyöläiset, joista ei kuulunut mitään, olivat kaatuneet.
+- **Viimeinen hyökkäys oli pois käytöstä.** `lastPush` (`defence.ts`) lähettää kuninkaan ja loput taistelijat liikkeelle juuri tässä tilanteessa, mutta se oli rajattu pois vapaasta ottelusta. Nyt se toimii siinäkin, kun kulta ei ole lisääntynyt 8 minuuttiin (kaksinpelissä 5).
+- **Maksamaton tuote piti armeijan kotona** (`producing`, `war.ts`): rahaton armeija odotti jonossa olevaa tuotetta, johon ei koskaan tullut kultaa. Nyt vain maksettua tuotetta odotetaan.
+
+Kokeiltu ja hylätty: kauas jääneiden sotilaiden kutsuminen kotiin kyyhkyllä, kun viestinviejään ei ole varaa. h4-f0 ei ratkennut sen kanssa 90 minuutissakaan.
