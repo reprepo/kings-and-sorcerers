@@ -359,6 +359,18 @@ describe('meren hallinta', () => {
     expect(repairs(410)).toBeLessThanOrEqual(3);
     expect(to(s, 410).filter((o) => o.kind === 'move')).toHaveLength(1);
   });
+
+  it('korjattu laiva, joka vaurioituu uudestaan kauas rannasta, ajetaan taas rantaan', () => {
+    const { s, m, nav } = port('normal', (v) => { v.own.push(ship(v, 410, 'transportShip', 51.5, 78.5, { hp: 100 })); });
+    const u = s.view.own.find((o) => o.id === 410)!, moves = (): number => to(s, 410).filter((o) => o.kind === 'move').length;
+    const until = (f: () => boolean, max: number): void => { for (let i = 0; i < max && !f(); i++) think(s, m, nav, 10); };
+    for (const round of [1, 2]) {
+      Object.assign(u, { x: 51.5, y: 78.5, hp: 100 });
+      until(() => moves() === round, 30);
+      expect(moves()).toBe(round);
+      u.hp = u.maxHp; think(s, m, nav, 10); // rannassa korjaus onnistui
+    }
+  });
 });
 
 describe('lyövät joukot rannassa', () => {
