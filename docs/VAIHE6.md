@@ -1031,7 +1031,7 @@ Peiliotteluiden keskiarvot pelaajaa kohti:
 
 - **Kulta kasautuu enemmän kuin ennen.** Laajentaminen tuo tuloja, joita botti ei ehdi käyttää. Rikas botti ei silti aina voita: vaikean saari43:n kaksintaistelun se hävisi, vaikka sillä oli 18 866 kultaa.
 - **saari11** (tavallinen, raja 60 min) ei ratkennut vanhalla eikä uudella versiolla. Uudessa oli mukana myös koulutustaukojen poisto (alla).
-- **Helppo taso:** @@HELPPO@@
+- **Helppo taso:** neljä kaksintaistelua uusi vastaan vanha (saari42–45, paikka ja kansa puoliksi): uusi voitti 2 (saari43 36,7 ja saari45 36,9 min), hävisi 1 (saari44 21,8 min) ja saari42 ei ratkennut. Uusi keräsi kultaa 645/min ja vanha 508/min. Helppo ei siis rikkoutunut eikä muuttunut selvästi vaikeammaksi, mutta neljä ottelua ei erota pientä muutosta. Peiliotteluita ei pelattu helpolla.
 
 ### Kokeiltu mutta jätetty pois: koulutus ilman taukoja
 
