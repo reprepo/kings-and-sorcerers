@@ -336,12 +336,9 @@ function shipGoal(m: Mind, nav: Naval): number {
   return Math.min(m.skill.ships, goal);
 }
 
-/** Valtausmatkat, joiden päärakennusta ei ole vielä aloitettu eikä siis maksettu. */
-const unpaid = (nav: Naval, m: Mind): number =>
-  nav.voyages.filter((v) => v.kind === 'settle' && v.site && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9)).length;
 /** Uuden saaren päärakennukseen sidotut varat (talous säästää ne). */
 function pledgeOf(nav: Naval, m: Mind): Cost {
-  const n = unpaid(nav, m) + (nav.saving ? 1 : 0);
+  const n = nav.voyages.filter((v) => v.kind === 'settle' && v.site && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9)).length + (nav.saving ? 1 : 0);
   return { gold: n * BUILDINGS.main.cost.gold, wood: n * BUILDINGS.main.cost.wood };
 }
 
@@ -754,9 +751,9 @@ function planSettle(m: Mind, nav: Naval): void {
   // Päärakennukseen säästetään: koulutus ei käytä näitä varoja.
   const { gold, wood } = m.v.resources, main = BUILDINGS.main.cost;
   nav.settler = gold > main.gold * 0.5;
-  // Jo matkalla oleva retki tarvitsee oman päärakennuksensa hinnan: sitä ei lasketa toisen retken varoiksi.
-  const mainsDue = unpaid(nav, m) + 1;
-  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold * mainsDue || wood - (m.reserve.wood - m.pledge.wood) < main.wood * mainsDue) { nav.saving = true; hold('money'); return; }
+  // Matkalla olevan retken päärakennusta ei vähennetä: kultaa kertyy purjehduksen aikana. Kummankin hinnan vaatiminen
+  // ei auttanut vaikeaa (docs/VAIHE6.md, Laajentuminen Saaristossa).
+  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold || wood - (m.reserve.wood - m.pledge.wood) < main.wood) { nav.saving = true; hold('money'); return; }
   const fleet = freeShips(m, nav, m.home);
   if (fleet.length === 0) { nav.saving = true; hold('ship'); return; }
   const workers = homeWorkers.sort((a, b) => Number(!!a.carrying) - Number(!!b.carrying) || gap(a, fleet[0]) - gap(b, fleet[0]) || a.id - b.id).slice(0, want);

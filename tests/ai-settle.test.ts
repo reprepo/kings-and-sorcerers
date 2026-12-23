@@ -125,18 +125,4 @@ describe('laivat', () => {
     expect(trips('hard')).toBe(1);
     expect(trips('normal')).toBe(0);
   });
-
-  it('toinen matka lähtee vasta, kun kultaa on kummankin päärakennukseen', () => {
-    const second = (gold: number): number => {
-      const s = stage((v) => { harbour(v, 20, { workers: 24 }); settled(v); v.resources = { ...v.resources, gold, wood: 2000 }; v.own.push(unit(v, 301, 'transportShip', { x: 54.5, y: 74.5, hp: 400, maxHp: 400, cargo: [] })); }), m = mind(s, 'hard'), nav = navy(m);
-      nav.voyages.push({ kind: 'settle', phase: 'sail', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: 99, goal: { x: 60, y: 5 }, site: { x: 62, y: 5 }, back: { x: 54.5, y: 78.5 }, at: m.tick, due: m.tick + 9999, idle: new Map(), touch: new Map(), tries: 0 });
-      nav.nextSettle = m.tick + 1; // ensimmäinen ajatus vain sitoo matkalla olevan retken varat
-      runNaval(m, nav, null);
-      m.reserve = { ...m.pledge }; m.tick = s.view.tick += 100;
-      const before = nav.stats.settles;
-      runNaval(m, nav, null);
-      return nav.stats.settles - before;
-    };
-    expect([400, 799, 800].map(second)).toEqual([0, 0, 1]);
-  });
 });
