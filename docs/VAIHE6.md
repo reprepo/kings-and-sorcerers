@@ -1099,7 +1099,7 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 Käyttäjän havainto: FPS tippuu Saaristossa, kun laivasto on massiivinen, varsinkin nopeutettuna. Yksinpelissä askel, botti, näkymä, paneelit ja piirto tehdään samassa säikeessä, joten kaikki näkyy kuvan ajassa.
 
-**Mittaus.** Oikea `Match` ja `Renderer` selaimessa, 1600 × 900, suuri kartta, vaikea botti. Omassa laivastossa on lippulaiva, sotalaivoja ja kolmasosa kuljetuksia, joissa kussakin 8 matkustajaa. Pohja on main ee5a5cd, ja main ja korjattu mitattiin peräkkäin samassa hiljaisessa hetkessä (kuorma 5–10, enimmäkseen mittauksen oma selain). Luvut ovat pääsäikeen työ kuvaa kohti, mediaani / hitain kymmenys (ms). Jokainen tapaus on yksi 160–200 kuvan ajo, joten noin yhden millisekunnin erot voivat olla kohinaa.
+**Mittaus.** Oikea `Match` ja `Renderer` selaimessa, 1600 × 900, suuri kartta, vaikea botti. Omassa laivastossa on lippulaiva, sotalaivoja ja kolmasosa kuljetuksia, joissa kussakin 8 matkustajaa. Pohja on main ee5a5cd, ja main ja korjattu mitattiin peräkkäin samassa hiljaisessa hetkessä (kuorma 5–10, enimmäkseen mittauksen oma selain). Luvut ovat pääsäikeen työ kuvaa kohti, mediaani / hitain kymmenys (ms). Jokainen tapaus on yksi 160–200 kuvan ajo, joten parin millisekunnin erot voivat olla kohinaa. Tapaus 150 laivaa nopeudella 1 toistettiin siksi vuorotellen kuormitetulla koneella: keskiarvot main 27,5 ja 21,5, korjattu 25,2, 24,4 ja 18,3 ms, eli hidastumista ei näy.
 
 | Tapaus | Nopeus | Main | Korjattu |
 |---|---|---|---|
