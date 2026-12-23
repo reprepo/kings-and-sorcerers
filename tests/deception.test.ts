@@ -906,6 +906,28 @@ describe('piirroksen väärentäminen', () => {
     expect(chart.buildings.has(7005)).toBe(false);
   });
 
+  it('pyyhkiminen ei vie havaintoa, joka on tehty vasta väärennöksen jälkeen', () => {
+    const { a, s } = ready(), chart = a.w.players[0].belief!.chart;
+    for (const id of [7001, 7002]) s.sketch!.marks.set(id, { id, kind: 'commander', x: 38.5, y: 41.5, tick: a.w.tick });
+    for (const id of [7005, 7006]) s.sketch!.buildings.set(id, { id, kind: 'farm', x: 38, y: id === 7005 ? 44 : 47, size: 2, tick: a.w.tick });
+    s.sketch!.terrain[idx(66, 70)] = T.GRASS; s.sketch!.seenAt[idx(66, 70)] = 1;
+    expect(forgeSketch(a.w, 1, s.id, [
+      { type: 'removeMark', id: 7001 }, { type: 'removeMark', id: 7002 }, { type: 'removeBuilding', id: 7005 }, { type: 'removeBuilding', id: 7006 },
+      { type: 'terrain', tile: idx(66, 70), value: T.UNKNOWN },
+    ])).toBe('ok');
+    const forged = a.w.tick;
+    s.thrall!.until = a.w.tick + 1;
+    a.run(5);
+    // Toinen tiedustelija ehti kotiin ensin: 7001, 7003 ja 7005 se näki väärennöksen jälkeen, 7002, 7004 ja 7006 ennen sitä.
+    const seen = (id: number, x: number, tick: number): void => { chart.marks.set(id, { id, kind: 'commander', x, y: 70.5, tick }); };
+    seen(7001, 60.5, forged + 3); seen(7002, 62.5, forged - 1); seen(7003, 66.5, forged + 3); seen(7004, 66.5, forged - 1);
+    for (const [id, tick] of [[7005, forged + 3], [7006, forged - 1]] as const) chart.buildings.set(id, { id, kind: 'farm', x: id === 7005 ? 60 : 64, y: 74, size: 2, tick });
+    s.x = a.me.king.x + 2; s.y = a.me.king.y + 2;
+    a.until(() => a.w.forgeries[0].delivered, 60 * TPS);
+    expect([7001, 7002, 7003, 7004].map((id) => chart.marks.has(id))).toEqual([true, false, true, false]);
+    expect([7005, 7006].map((id) => chart.buildings.has(id))).toEqual([true, false]);
+  });
+
   it('pyyhitty joukko katoaa myös liittolaisen kartalta eikä palaa sieltä', () => {
     const a = arena('blank', undefined, undefined, { seats: FOUR }), s = a.put(0, 'scout', 36.5, 41.5), charts = [0, 2].map((i) => a.w.players[i].belief!.chart);
     a.run(6);

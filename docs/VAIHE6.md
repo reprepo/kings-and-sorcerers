@@ -174,9 +174,9 @@ Tekoäly elää saarilla (SAARISTO_JA_ILMASOTA.md, luku 8, ensimmäinen vaihe: i
 
 | Taso | Saaristossa |
 |---|---|
-| Helppo | Telakka heti fortressin jälkeen, enintään 2 kuljetuslaivaa. Valtaa 1–2 uutta saarta (3 työläistä ja 1 vartija), lähimmän turvallisen; toisen aikaisintaan 15. minuutilla (Laajentuminen, 18.12.2026). Maihinnousu ilman saattajia. Kuningasta ei kuljeteta koskaan. |
+| Helppo | Telakka heti fortressin jälkeen, enintään 2 kuljetuslaivaa. Valtaa 1–2 uutta saarta (3 työläistä ja 1 vartija), lähimmän turvallisen; toisen aikaisintaan 12. minuutilla (Laajentuminen Saaristossa, 23.12.2026). Maihinnousu ilman saattajia. Kuningasta ei kuljeteta koskaan. |
 | Tavallinen | Enintään 4 laivaa. Valtaa 3–4 saarta (ennen 2–3; 4 työläistä, 2 vartijaa), kiistanalaiset (yhtä lähellä vihollista kuin kotia) vasta muiden jälkeen. Kuningas pakenee laivalla yksin, kun se on kotonaan häviämässä ja toisella saarella on oma päärakennus. |
-| Vaikea | Enintään 6 laivaa. Valtaa niin monta saarta kuin kannattaa, rikkaat (iso kaivos) ensin, myös kiistanalaiset (5 työläistä, 3 vartijaa). Kuningas pakenee vain saattajien kanssa (hätätilassa yksin). Maihinnousuun voi yhdistyä sen ilmamaihinlasku ja pommittajat (air.ts). |
+| Vaikea | Enintään 6 laivaa. Valtaa niin monta saarta kuin kannattaa, rikkaat (iso kaivos) ensin, myös kiistanalaiset, mutta ensimmäisen saaren aina kiistattomasta paikasta, jos sellainen on (5 työläistä, 3 vartijaa). Ensimmäisen saaren jälkeen kaksi valtausmatkaa voi olla käynnissä yhtä aikaa. Kuningas pakenee vain saattajien kanssa (hätätilassa yksin). Maihinnousuun voi yhdistyä sen ilmamaihinlasku ja pommittajat (air.ts). |
 
 - **Saaret omasta kartasta.** `islesOf` merkitsee saaret tekoälyn omasta kartasta (`Mind.land`). Tuntematon ruutu yli 3 ruudun päässä tunnetusta maasta on vettä (`Mind.walk`), joten kävelyreitit, tiedustelukentät ja huijauksen paikat eivät enää kulje tuntemattoman meren yli. Väärennetty saari tai salmi johtaa tekoälyn harhaan: se voi lähteä valtaamaan saarta, jota ei ole. Epäonnistunut purku kirjataan epäilyksi (`Mind.doubts`), ja laiva kokeilee toista rantaa (enintään 3 kertaa) ja tuo lopulta joukot takaisin.
 - **Kävelykäskyt vain omalla saarella.** Kultaa kaivetaan ja puuta hakataan omalla saarella, rakentaja on samalla saarella kuin työmaa, puolustus lähettää vain uhan saarella olevat joukot, minikomentajat seuraavat vain saman saaren joukkoa, eikä kuningasta käsketä kävellen kotiin toiselta saarelta. Testi seuraa oikeassa ottelussa jokaista kävelijän käskyä: tunnetun veden yli ei käsketä ketään.
@@ -981,6 +981,61 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 - **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
 - **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
 - **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
+
+## Laajentuminen Saaristossa (23.12.2026)
+
+Käyttäjän pyyntö: botti laajentaa Saaristossa uusille saarille aiemmin, useammin ja järkevämpiin paikkoihin. Koodi on tiedostoissa `naval.ts` (`planSettle`, `settleTarget`, `shipGoal`, `crossing`, `stepAshore`), `training.ts` ja `economy.ts`, testit tiedostossa `tests/ai-settle.test.ts`. Mantereen (Classic) otteluihin muutokset eivät vaikuta.
+
+Otteluiden minuuttijäljistä löytyi, mikä laajentumista jarrutti, ja jokaiseen syyhyn on oma sääntönsä:
+
+| Syy | Sääntö |
+|---|---|
+| Molemmat valitsivat ensin saman rikkaan keskussaaren, ja myöhempi seisoi siellä 3–4 min ilman päärakennusta | Ensimmäiselle saarelle 40 pisteen vähennys, jos vihollinen on lähempänä kuin 1,3 × oma matka. Vihollisen jo valtaama saari hylätään heti, ja väki haetaan pois. Epäonnistuneen saaren vähennys 12 → 45 pistettä |
+| Linnoitus aloitettiin vasta 4,5 minuutin jälkeen, vaikka Saaristossa kukaan ei pääse hyökkäämään ennen laivoja | Saaristossa jo 3 minuutin jälkeen ja pienemmällä armeijalla |
+| Valmis telakka odotti ensimmäistä laivaa jopa 0,9 min, koska kulta oli varattu tallille, viisaiden tornille ja lisäparakille | Ensimmäinen kuljetus tilataan varausten ohi, ja nuo rakennukset odottavat ensimmäistä saarta (enintään `expandAt` + 4 min) |
+| Hyökkäykset veivät kaikki laivat, eikä valtaus lähtenyt hyökkäyksen lastauksen aikana | Hyökkäys jättää yhden laivan valtaukselle, laivatavoite nousee yhdellä, ja valtaus saa lähteä lastauksen aikana |
+| Vihollinen minkä tahansa oman rakennuksen lähellä pysäytti valtaukset | Vain kotisaaren uhka pysäyttää (`homeThreat`) |
+| Vain yksi valtausmatka kerrallaan, ja seuraava odotti edellisen työmaan valmistumista | Tahti `expandEvery` × 0,75 → 0,5, ja vaikealla kaksi matkaa yhtä aikaa ensimmäisen saaren jälkeen |
+
+`Naval.stats.holds` laskee, mikä valtauksen esti kullakin ajatuksella (`inspect().naval`).
+
+### Mittaus
+
+Kartta 166, raja 45 min, parittomissa siemenissä Noble aloittaa, pohja main 2d1a3a2 molemmissa. Siemenet 42–48 eivät olleet mukana kehityksessä (esikarsinta 36–41). Ehto sovittiin ennen loppujen otteluiden tuloksia: uusi voittaa kaksintaisteluista vähintään yhtä monta kuin häviää, ja peiliotteluista ratkeaa enintään 2 vähemmän kuin ennen.
+
+**Kaksintaistelut, uusi vastaan vanha** (paikka ja kansa puoliksi, – = ei ratkennut): uusi voitti 7, hävisi 1, ratkeamatta 4.
+
+| Siemen | saari42 | saari43 | saari44 | saari45 | saari47 | saari48 |
+|---|---|---|---|---|---|---|
+| Vaikea | – | vanha 37,1 | uusi 24,6 | uusi 35,2 | uusi 41,4 | uusi 25,2 |
+| Tavallinen | – | uusi 32,8 | uusi 38,5 | uusi 22,8 | – | – |
+
+**Peiliottelut** (molemmat samaa versiota): ratkesi 9/12 → 12/12.
+
+| Siemen | saari42 | saari43 | saari44 | saari45 | saari46 | saari47 |
+|---|---|---|---|---|---|---|
+| Vaikea, ennen | 41,3 | 24,6 | 36,3 | 36,8 | 22,6 | – |
+| Vaikea, nyt | 40,4 | 27,1 | 24,8 | 19,4 | 23,7 | 21,5 |
+| Tavallinen, ennen | 29,8 | 24,5 | – | 32,5 | – | 27,0 |
+| Tavallinen, nyt | 17,9 | 38,0 | 25,9 | 43,3 | 31,1 | 26,8 |
+
+Peiliotteluiden keskiarvot pelaajaa kohti:
+
+| | Vaikea, ennen → nyt | Tavallinen, ennen → nyt |
+|---|---|---|
+| Ensimmäinen uusi päärakennus valmis, min | 9,7 → 7,9 | 9,8 → 9,2 |
+| Kaivoksia päärakennuksen luona, 15 min | 2,5 → 4,8 | 2,9 → 4,0 |
+| Kaivoksia päärakennuksen luona, 20 min (yli 20 min kestäneet parit) | 2,2 → 5,2 | 2,7 → 3,9 |
+| Tulot, kultaa minuutissa | 952 → 1 294 | 912 → 1 063 |
+| Käyttämätön kulta lopussa | 4 662 → 8 827 | 4 427 → 6 134 |
+
+- **Kulta kasautuu enemmän kuin ennen.** Laajentaminen tuo tuloja, joita botti ei ehdi käyttää. Rikas botti ei silti aina voita: vaikean saari43:n kaksintaistelun se hävisi, vaikka sillä oli 18 866 kultaa.
+- **saari11** (tavallinen, raja 60 min) ei ratkennut vanhalla eikä uudella versiolla. Uudessa oli mukana myös koulutustaukojen poisto (alla).
+- **Helppo taso:** neljä kaksintaistelua uusi vastaan vanha (saari42–45, paikka ja kansa puoliksi): uusi voitti 2 (saari43 36,7 ja saari45 36,9 min), hävisi 1 (saari44 21,8 min) ja saari42 ei ratkennut. Uusi keräsi kultaa 645/min ja vanha 508/min. Helppo ei siis rikkoutunut eikä muuttunut selvästi vaikeammaksi, mutta neljä ottelua ei erota pientä muutosta. Peiliotteluita ei pelattu helpolla.
+
+### Kokeiltu mutta jätetty pois: koulutus ilman taukoja
+
+Kun kultaa oli yli 1 500 varausten jälkeen, joukkoja koulutettiin ilman erien välisiä taukoja, ja parakkeja sai olla kaksi enemmän. Pelattiin vain muutama ottelu: saari42:n molemmat kaksintaistelut muuttuivat ratkeamattomista voitoiksi (vaikea 44,4 ja tavallinen 25,7 min), mutta vaikean saari42:n peiliottelu jäi ratkeamatta. Vaikean voittajalle jäi yhä 26 525 kultaa. Näyttöä ei ole kumpaankaan suuntaan riittävästi.
 
 ## Kulta loppui kaikilta: vapaan ottelun jumi (23.12.2026)
 
