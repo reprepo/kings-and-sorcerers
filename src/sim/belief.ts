@@ -18,7 +18,7 @@ import { halt } from './movement';
 import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
-import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
+import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, takesLoad, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
@@ -528,8 +528,13 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
-  // Kuorman palautus lähimpään varastoon: se, jonka omalla saarella on varasto tai sukkula, ei tarvitse lauttaa. Klikattuun varastoon lähtevät kaikki.
-  if (first.kind === 'deliver' && !first.buildingId) group = group.filter((g) => !g.carrying || !dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying));
+  // Kuorma, jota klikattu varasto ei ota (tai pelkkä palautusnappi): lautta haetaan vain, jos omalla saarella ei ole varastoa eikä sukkulaa
+  // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.
+  if (first.kind === 'deliver') {
+    const clicked = w.buildings.find((o) => o.id === first.buildingId);
+    group = group.filter((g) => !g.carrying || (clicked && takesLoad(clicked, g.carrying))
+      || (!dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying) && dropsHere(w, map, undefined, b.me, target, g.carrying)));
+  }
   const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids);

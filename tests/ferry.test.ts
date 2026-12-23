@@ -476,6 +476,18 @@ describe('autolautta', () => {
     expect(u.x).toBeLessThan(31);
   }, 240_000);
 
+  it('toisen saaren sahaa klikattu: puun kantaja lähtee lautalla, mutta kullan kantaja vie kuormansa kotisaaren päärakennukseen', () => {
+    const a = setup(), mill = a.raise('lumberMill', 50, 18), ship = a.put(0, 'transportShip', 33.5, 16.5), [gold, wood] = squad(a, 2, 'worker'), had = { gold: a.me.gold, wood: a.me.wood };
+    gold.carrying = 'gold'; wood.carrying = 'wood';
+    a.run(1);
+    a.command({ unitIds: [gold.id, wood.id], kind: 'deliver', buildingId: mill.id, points: [centreOf(mill)], ferry: true });
+    expect(wood.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    expect(gold.current?.kind).toBe('deliver');
+    a.until(() => a.me.gold > had.gold && a.me.wood > had.wood, 240 * TPS);
+    expect(gold.x).toBeLessThan(31);
+    expect(wood.x).toBeGreaterThan(45);
+  }, 240_000);
+
   it('kuorman palautusnappi ei tuo lauttaa, jos sukkula palvelee työläistä', () => {
     const a = forest(), ship = a.put(0, 'transportShip', 33.5, 16.5), [u] = squad(a, 1, 'worker'), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
     a.command({ unitIds: [u.id], kind: 'gather', points: [{ x: 62.5, y: 20.5 }], ferry: true });
