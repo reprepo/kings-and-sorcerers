@@ -187,6 +187,7 @@ export class Figure {
   gone = 0;                 // hetki, jolloin yksikkö katosi näkyvistä
   hp = 1;                   // viimeksi nähty kuntoprosentti (uppoava laiva)
   sinks = false;            // katoaminen näytetään uppoamisena
+  struck = -Infinity;       // milloin laivaan viimeksi osui
 
   /** Piirroksen leveys ruutuina. */
   get width(): number { return this.w; }
@@ -676,6 +677,9 @@ function edgeLights(f: Figure, discs: () => readonly Disc[], light: LightField):
   return discs().filter((l) => (l.x - x) ** 2 + (l.y - y) ** 2 < (l.r + half + 3) ** 2);
 }
 
+const STRUCK_MS = 400;     // näin tuore osuma tarkoittaa, että kadonnut laiva upposi
+const STRUCK_REACH = 1.5;  // näin läheltä laivan keskipistettä osuma kuuluu laivalle
+
 export class UnitLayer {
   /** Maan alla kulkevat M.O.L.E:t: puiden, vuorien ja rakennusten alla. Sillalla kuljetaan kantta pitkin (live). */
   readonly below = new Container({ sortableChildren: true });
@@ -786,7 +790,7 @@ export class UnitLayer {
         });
         f.clip(edgeLights(f, discs, light));
       }
-      f.hp = e.maxHp > 0 ? e.hp / e.maxHp : 1; f.sinks = f.ship && f.hp < 0.5; // pahasti vaurioitunut vihollislaiva upposi eikä purjehtinut pois
+      f.hp = e.maxHp > 0 ? e.hp / e.maxHp : 1; f.sinks = f.ship && f.hp < 0.5; // uppoaa, jos siihen myös juuri osui: muuten se purjehti tai sukelsi pois näkyvistä
     }
     for (const m of view.chart.marks.values()) {
       // Valossa näkyy todellisuus, joten merkintä väistyy.
@@ -808,6 +812,7 @@ export class UnitLayer {
     }
     for (const [key, f] of this.figures) {
       if (keep.has(key)) continue;
+      if (!f.gone && f.ship && (key[0] === 'e' || key[0] === 'a') && now - f.struck > STRUCK_MS) f.sinks = false;
       f.gone ||= now;
       if (f.sinks && key[0] !== 'm') {
         if (f.root.visible && f.sink(now, f.gone)) continue;
@@ -873,6 +878,7 @@ export class UnitLayer {
   }
 
   private hit(h: HitView, now: number): void {
+    if (h.kind !== 'heal' && h.kind !== 'magic') for (const f of this.figures.values()) if (f.ship && Math.hypot(f.pos.x - h.to.x, f.pos.y - h.to.y) <= h.splash + STRUCK_REACH) f.struck = now;
     if (h.kind === 'lightning') { // iskee ylhäältä: loitsijaa ei kerrota
       const at = this.nearest(h.to), land = this.effects.add(h, h.to, BODY + (at?.lift ?? 0), now);
       if (at) at.hurt = land;
