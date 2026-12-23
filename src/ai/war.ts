@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { combThrough, jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { combThrough, jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, knowsFoe, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -185,7 +185,12 @@ export function pickWave(troops: readonly OwnView[], cap: number, heavyFirst = f
   return out;
 }
 
-const SEEK_FIRST = 5 * MINUTE; // pyyhittyä tukikohtaa etsitään näin kauan tiedustelemalla ennen kuin armeija lähtee arvauksen varaan
+/**
+ * Kun vihollisen paikkaa ei tiedetä, sitä etsitään ensin tiedustelemalla: armeija ei lähde arvauksen varaan. Aika lasketaan ensimmäisen
+ * hyökkäyksen sallitusta hetkestä tai siitä, kun tieto katosi. Sen jälkeen armeija lähtee itse etsimään, jottei ottelu jää
+ * ratkeamatta, kun scoutit kaatuvat aina.
+ */
+const SEEK_FIRST = 5 * MINUTE;
 function consider(m: Mind, w: War): void {
   const { skill } = m;
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
@@ -205,7 +210,7 @@ function consider(m: Mind, w: War): void {
   if (m.beaten) {
     if (foeKing(m) || m.foeBuildings.size > 0) m.beaten = false; else { hunt(m, w, troops); return; }
   }
-  if (!stalled && foeForgotten(m) && m.tick - m.forgotAt < SEEK_FIRST && unitCount(m, 'scout') > 0) return;
+  if (!stalled && !knowsFoe(m) && m.tick - Math.max(m.blindSince, w.opening * MINUTE) < SEEK_FIRST) return;
   const squad = pickWave(troops, budget, skill.heavy && minute(m) >= 18 && budget >= 28);
   const readyBatch = (food >= cap && (w.launches === 0 || waited >= (skill.attackRest + 30) * SECOND)) || impatient;
   const full = armyFull || readyBatch;

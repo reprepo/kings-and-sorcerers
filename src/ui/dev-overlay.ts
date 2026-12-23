@@ -82,7 +82,8 @@ export class DevOverlay {
     for (const d of t.doubts) { this.ring(d.at, 16, OLD); this.label(d.at, '?', OLD, 4); }
     for (const p of t.building) { this.ring(p.at, 12, '#1c6b3a'); this.label(p.at, BUILDING_NAMES[p.kind], '#1c6b3a', 26); }
     if (t.expansion) { this.ring(t.expansion, 20, '#1c6b3a', 3); this.label(t.expansion, tr('expansion', 'laajennus'), '#1c6b3a', -24); }
-    this.ring(t.foeBase, 24, BOT, 3); this.label(t.foeBase, tr('enemy base (belief)', 'vihollisen tukikohta (uskomus)'), BOT, -28);
+    if (t.foeBase) { this.ring(t.foeBase, 24, BOT, 3); this.label(t.foeBase, tr('enemy base (belief)', 'vihollisen tukikohta (uskomus)'), BOT, -28); }
+    for (const p of t.guesses) { this.ring(p, 14, OLD, 1.5); this.label(p, tr('unexplored start position', 'tutkimaton aloituspaikka'), OLD, -18); }
     if (t.target) { this.line(t.home, t.target, FORGED); this.ring(t.target, 18, FORGED, 3); this.label(t.target, tr('attack target', 'hyökkäyksen kohde'), FORGED, 34); }
   }
 }

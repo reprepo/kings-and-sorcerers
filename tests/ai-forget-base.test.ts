@@ -1,8 +1,9 @@
 // Kartalta pyyhitty vihollistukikohta unohtuu tekoälyltä (docs/VAIHE6.md, Pyyhitty tukikohta). Väärennös tehdään oikealla
 // simulaatiolla: tekoälyn tiedustelija otetaan hallintaan vihollisen tukikohdassa, sen piirroksesta pyyhitään tukikohta, ja se palaa kotiin.
 import { describe, expect, it } from 'vitest';
+import { createAi } from '../src/ai/index';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, foeBase, foeKing, foeLost, look, type Mind } from '../src/ai/mind';
+import { createMind, foeBase, foeKing, foeLost, foeSite, knowsFoe, look, type Mind } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { createScouting, newsAge, runScouting } from '../src/ai/scouting';
 import { createWar, runWar, type War } from '../src/ai/war';
@@ -248,7 +249,7 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
   it('kuvasta jatkettu tekoäly etsii samassa järjestyksessä kuin alkuperäinen', () => {
     const f = field('classic');
     seeOthers(f); byScout(f); wipe(f, false);
-    const KEYS = ['foes', 'foeBuildings', 'guesses', 'homeSpots', 'foeHomes', 'foeHomesChecked', 'forgotAt', 'wiped', 'homesFrom', 'foeGone', 'clearedBuildings', 'landAt', 'foeSeenAt'] as const;
+    const KEYS = ['foes', 'foeBuildings', 'guesses', 'homeSpots', 'foeHomes', 'foeHomesChecked', 'forgotAt', 'blindSince', 'wiped', 'homesFrom', 'foeGone', 'clearedBuildings', 'landAt', 'foeSeenAt'] as const;
     const stateOf = (m: Mind): Record<string, unknown> => Object.fromEntries(KEYS.map((k) => [k, m[k]]));
     const copy: Record<string, unknown> = {};
     openImage(takeImage([stateOf(f.m)]), [copy]);
@@ -302,6 +303,48 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
   });
 });
 
+describe('tieto ja arvaus tukikohdasta', () => {
+  const THIRD: Seats = [{ team: 2, base: { x: 80.5, y: 15.5 } }];
+  const maps = [['Manner', 'classic', false], ['Saaristo', 'archipelago', false], ['Manner FFA', 'classic', true], ['Saaristo FFA', 'archipelago', true]] as const;
+
+  it.each(maps)('%s: tukikohta on tiedossa vasta löydettynä, ja pyyhittynä se on taas tuntematon', (_name, kind, ffa) => {
+    const f = field(kind, ffa ? THIRD : [], ffa);
+    expect([foeSite(f.m), knowsFoe(f.m), f.m.blindSince]).toEqual([null, false, 0]);
+    expect(f.m.foeHomes).toContain(foeBase(f.m)); // arvaus on silti olemassa: sieltä etsitään
+    byScout(f); f.look(1);
+    expect(isFoe(foeSite(f.m)!)).toBe(true);
+    expect([knowsFoe(f.m), f.m.blindSince]).toEqual([true, -1]);
+    wipe(f, false);
+    expect([foeSite(f.m), knowsFoe(f.m)]).toEqual([null, false]);
+    expect(f.m.blindSince).toBe(f.m.forgotAt);
+  });
+
+  it.each(maps)('%s: tukikohdasta nähtiin vain torni. Kun se pyyhitään, tukikohta unohtuu yhtä lailla', (_name, kind, ffa) => {
+    const f = field(kind, ffa ? THIRD : [], ffa);
+    seeOthers(f);
+    const spot = { x: 66.5, y: 78.5 }, first = f.a.put(0, 'scout', spot.x, spot.y);
+    f.look(1);
+    expect([...first.sketch!.buildings.values()].map((b) => b.kind)).toEqual(['archerTower']);
+    goHome(f, first);
+    expect([f.m.foeBuildings.size, knowsFoe(f.m)]).toEqual([1, true]);
+    const second = f.a.put(0, 'scout', spot.x, spot.y);
+    f.look(1);
+    wipe(f, false, FOE, second);
+    expect([f.m.foeBuildings.size, knowsFoe(f.m)]).toEqual([0, false]);
+    expect(f.m.forgotAt).toBeGreaterThan(0);
+    if (kind === 'classic') expect(isFoe(foeBase(f.m))).toBe(false); // Saaristossa muita paikkoja ei aina ole
+  });
+
+  it.each(['classic', 'archipelago'] as const)('%s: oikean ottelun alussa botti ei kerro devmodelle tukikohtaa vaan paikat, joista sitä etsitään', (mapKind) => {
+    const match = createMatch({ seed: 'alku', mapKind, mapSize: mapKind === 'classic' ? undefined : 166, players: [{ faction: 'noble', team: 0, control: 'seat' }, { faction: 'brute', team: 1, control: 'seat' }] });
+    const ai = createAi({ seed: 'alku', level: 'hard' }), seat = match.seat(1);
+    for (let i = 0; i < 30 * TPS; i++) { ai.step(seat); match.step(); }
+    const t = ai.think()!;
+    expect(t.foeBase).toBeNull();
+    expect(t.guesses.length).toBeGreaterThan(0);
+  });
+});
+
 describe('hyökkäys pyyhkimisen jälkeen', () => {
   const army = (f: Field, scouts: number): void => {
     f.a.me.gold = f.a.me.wood = 5000;
@@ -325,6 +368,29 @@ describe('hyökkäys pyyhkimisen jälkeen', () => {
     for (let i = 0; i < 5 && w.launches === 0; i++) { launched(f, w); f.look(1); }
     expect(w.launches).toBe(1);
     expect(isFoe(w.path.at(-1)!)).toBe(false);
+  });
+
+  it.each([['classic', 0], ['classic', 1], ['archipelago', 1]] as const)('%s, tiedustelijoita %i: löytämätöntä tukikohtaa ei lähdetä hyökkäämään ennen kuin sitä on ehditty etsiä', (kind, scouts) => {
+    const f = field(kind);
+    f.a.w.tick = 8 * 60 * TPS; // ensimmäinen hyökkäys saisi lähteä viimeistään 7,5 minuutin kohdalla
+    army(f, scouts); f.look(1);
+    const w = createWar(f.m), crossed: Vec[] = [];
+    w.sea = kind === 'classic' ? undefined : { parted: (_m, a, b) => gap(a, b) > 40, cross: (_m, _w, _t, goal) => { crossed.push(goal); return 'wait'; }, strand: () => false, hunt: () => false };
+    for (let i = 0; i < 5; i++) { launched(f, w); f.look(1); }
+    expect([w.launches, crossed.length]).toEqual([0, 0]);
+    clock(f, 5); // scoutit eivät löytäneet mitään: armeija lähtee itse etsimään, jotta ottelu ratkeaa
+    for (let i = 0; i < 5 && w.launches + crossed.length === 0; i++) { launched(f, w); f.look(1); }
+    expect(w.launches + crossed.length).toBe(1);
+  });
+
+  it('löydettyyn tukikohtaan hyökätään heti', () => {
+    const f = field('classic');
+    f.a.w.tick = 8 * 60 * TPS;
+    byScout(f); army(f, 0); f.look(1);
+    const w = createWar(f.m);
+    for (let i = 0; i < 5 && w.launches === 0; i++) { launched(f, w); f.look(1); }
+    expect(w.launches).toBe(1);
+    expect(isFoe(w.path.at(-1)!)).toBe(true);
   });
 
   it('FFA: matkalla oleva hyökkäys kääntyy, kun juuri sen kohde pyyhitään, vaikka toinen vihollinen tunnetaan yhä', () => {
