@@ -55,6 +55,8 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Rakentamisen jälkeen työläinen palaa aiempaan työhönsä. *(oletus)*
 - Rakentamisen, korjaamisen ja purkamisen jälkeen työläinen vie kantamansa kuorman itse varastoon. Liikekäskyn jälkeen se jää perille kuorma olalla.
 - Kun kaikki valitut työläiset kantavat kuormaa, **Hae kultaa** (G) tai **Hae puuta** (W) muuttuu palautusnapiksi. Jos osa on tyhjin käsin, nappi hakee, ja kantavat vievät ensin kuormansa. Myös oikea klikkaus päärakennukseen palauttaa kuorman, ja sahaan voi viedä puun. Vaurioitunut rakennus korjataan kuorman viennin jälkeen.
+- Kuorma viedään lähimpään varastoon, johon pääsee. Jos sellaista ei ole, työläinen jää paikalleen kuorma mukanaan, ja peli kertoo siitä.
+- Puuta hakeva ei itse valitse puuta, joka on kartalle piirretyn vihollistornin kantamalla. Jos torni ampuu hakkaajaa, se siirtyy puulle, johon torni ei yllä. Pelaajan osoittama metsä kelpaa silti tornin allakin.
 - Työläinen lyö kirveellä (3–5 vahinkoa) vain hyökkäyskäskystä. Itsestään se ei taistele.
 
 ## Rakennukset
