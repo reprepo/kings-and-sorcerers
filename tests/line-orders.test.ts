@@ -1,6 +1,6 @@
 // Annetun linjakäskyn viiva ja pallot näkyvät kartalla, kunnes joukot ovat perillä.
 import { describe, expect, it } from 'vitest';
-import { TPS, type CommandSpec, type Vec } from '../src/sim/types';
+import { T, TPS, idx, type CommandSpec, type Vec } from '../src/sim/types';
 import { LineOrders, type LineKind } from '../src/ui/line-orders';
 import { arena, type Arena } from './arena';
 
@@ -53,5 +53,24 @@ describe('linjakäskyn piirto', () => {
     const t = setup();
     give(t, t.spec);
     expect(t.show([])).toEqual([]);
+  });
+
+  it.each(['move', 'attack', 'fight'] as const)('järven yli vedetty linja näkyy koko matkan, vaikka keskikohta on vedessä (%s)', (kind) => {
+    const a = arena('true', (t) => { for (let y = 8; y < 60; y++) for (let x = 30; x < 44; x++) t[idx(x, y)] = T.WATER; }), lines = new LineOrders();
+    const ids = [0, 1, 2].map((i) => a.put(0, 'swordsman', 20, 17 + i).id), line = [{ x: 26, y: 34 }, { x: 48, y: 34 }], at = { x: 37, y: 34 };
+    const next: Vec = { x: 24, y: 34 }; // jonon seuraava käsky on linjan lähellä
+    lines.drawn(kind, line, line, at);
+    const spec: CommandSpec = { unitIds: ids, kind: kind === 'attack' ? 'attack' : 'move', points: [at], line, ...(kind === 'fight' ? { fight: true } : {}), then: [{ kind: kind === 'attack' ? 'attack' : 'move', points: [next], ...(kind === 'fight' ? { fight: true } : {}) }] };
+    lines.sent([spec], a.w.tick);
+    a.command(spec);
+    const show = (): number => { const v = a.view(); return lines.visible(v.routes, new Set(ids), [], v.tick).length; };
+    const stops = (): number => Math.max(0, ...a.view().routes.map((r) => r.stops.length));
+    a.run(2);
+    let shown = 0, hidden = 0;
+    for (let i = 0; i < 4000 && stops() > 1; i++) { a.run(1); if (stops() > 1) { if (show()) shown++; else hidden++; } }
+    expect(hidden).toBe(0);
+    expect(shown).toBeGreaterThan(TPS * 5);
+    expect(stops()).toBe(1); // matkalla jo jonon seuraavaan paikkaan
+    expect(show()).toBe(0);
   });
 });
