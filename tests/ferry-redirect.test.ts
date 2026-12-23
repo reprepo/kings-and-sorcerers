@@ -17,8 +17,8 @@ type Isle = keyof typeof ON;
 const isleOf = (u: Unit): Isle | 'meri' => (u.aboard ? 'meri' : u.x < 32 ? 'A' : u.x > 45 && u.y < 42 ? 'B' : u.x > 58 && u.y > 58 ? 'C' : 'meri');
 const ids = (us: Unit[]): number[] => us.map((u) => u.id);
 /** Laiva, jolla on kolme joukkoa kyydissä matkalla saarelle `to`. */
-function sailing(to: Isle, kind: UnitKind = 'swordsman', radio = false): { a: Arena; s: Unit; us: Unit[] } {
-  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
+function sailing(to: Isle, kind: UnitKind = 'swordsman', radio = false, fog?: (chart: Uint8Array) => void): { a: Arena; s: Unit; us: Unit[] } {
+  const a = arena('true', isles, fog, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
   k.x = 26.5; k.y = 16.5; k.post = { x: k.x, y: k.y };
   if (radio) a.raise('futuristicTech', 4, 4); // käskyt perille heti
   a.run(2);
@@ -55,6 +55,20 @@ describe('lautan uusi kohde matkan aikana', () => {
     click(a, picked, ON.B); a.run(Math.round(wait * TPS));
     click(a, picked, ON[last]);
     a.run(220 * TPS);
+    expect(us.map(isleOf)).toEqual([last, last, last]);
+  });
+  /** Saari B on omistajalle sumua: sen rantaa ei tunneta. */
+  const fog = (chart: Uint8Array): void => { for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) chart[idx(x, y)] = T.UNKNOWN; };
+  for (const radio of [true, false]) for (const [wait, last] of [[4, 'C'], [90, 'C'], [90, 'B']] as const) it(`tuntematonta rantaa kohti käynyt ${radio ? 'yhteydessä oleva' : 'kaukainen'} lautta purkaa joukot, kun se klikataan tunnetulle rannalle ${last} (${wait} s)`, () => {
+    const { a, s, us } = sailing('C', 'swordsman', radio, fog);
+    if (!radio) { a.until(() => !a.b.ghosts.get(s.id)!.live, 60 * TPS); couriers(a, 8); }
+    click(a, [s], ON.B);
+    a.until(() => s.current?.kind === 'move', 90 * TPS); a.run(wait * TPS);
+    expect(s.cargo.length).toBe(3); // sumuun ei pureta
+    if (last === 'B') for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) a.b.chart.terrain[idx(x, y)] = a.w.ground[0]![idx(x, y)]; // ranta löytyi
+    if (last === 'B') { a.b.chartVersion++; a.run(1); }
+    click(a, [s], ON[last]);
+    a.run(240 * TPS);
     expect(us.map(isleOf)).toEqual([last, last, last]);
   });
   for (const leg of ['dock', 'home'] as const) it(`sukkulaksi jäänyt kaukainen lautta ei pysähdy keskelle merta (${leg})`, () => {
