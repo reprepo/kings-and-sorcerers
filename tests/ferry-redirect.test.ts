@@ -169,6 +169,32 @@ describe('lautan uusi kohde matkan aikana', () => {
       expect(us.some((u) => a.b.ghosts.has(u.id))).toBe(false);
     }
   });
+  /** Laiva haki joukot jo takaisin ruumaan omistajan tietämättä. */
+  const reboard = (s: Unit, us: Unit[]): void => { for (const u of us) { u.aboard = s.id; u.x = s.x; u.y = s.y; s.cargo.push(u.id); } };
+  const kill = (us: Unit[]): void => { for (const u of us) { u.hp = 0; u.dead = true; } };
+  const ghosts = (a: Arena, us: Unit[]) => us.map((u) => a.b.ghosts.get(u.id));
+  it('laivan kertomus lastista löytää matkustajat, joita heidän oma viejänsä ei tavannut', () => {
+    const { a, s, us } = gone(false); reboard(s, us); couriers(a, 6);
+    a.command({ unitIds: ids(us), kind: 'none', points: [], stance: 'dontAttack' }); a.run(2);
+    a.command({ unitIds: [s.id], kind: 'none', points: [] });
+    a.until(() => ghosts(a, us).every((g) => g!.missing), 200 * TPS);
+    a.run(300 * TPS);
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost, g.aboard])).toEqual(us.map(() => [false, false, s.id]));
+    expect(died(a)).toBe(0);
+  });
+  for (const alive of [true, false]) it(`laivan viejä kaatuu matkalla: matkustajia ei julisteta kuolleiksi ennen kuin laivasta kuullaan (elossa ${alive})`, () => {
+    const { a, s, us } = gone(false); couriers(a, 4);
+    if (alive) reboard(s, us); else kill(us);
+    click(a, [s], ON.B); a.run(8 * TPS);
+    const e = a.b.expected.find((x) => x.unitIds.includes(s.id))!;
+    kill(a.w.units.filter((u) => u.id === e.courierId));
+    a.until(() => a.b.log.some((l) => l.msg?.k === 'courierLate'), 400 * TPS); a.run(150 * TPS);
+    expect(died(a)).toBe(0);
+    expect(ghosts(a, us).map((g) => g && [g.missing, g.lost])).toEqual(us.map(() => [false, true]));
+    couriers(a, 4); a.command({ unitIds: [s.id], kind: 'none', points: [] }); a.run(500 * TPS);
+    expect(died(a)).toBe(alive ? 0 : 3);
+    expect(ghosts(a, us).every((g) => (alive ? g && !g.missing && !g.lost : !g))).toBe(true);
+  });
   it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
     const { a, us } = gone(false), k = a.me.king;
     k.x = 78.5; k.y = 70.5; k.post = { x: k.x, y: k.y }; a.run(5);

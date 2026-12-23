@@ -87,10 +87,10 @@ export interface Ghost {
 export interface Light { x: number; y: number; px: number; py: number; r: number; scout?: boolean } // scout = scoutin tai vakoojan valo, jossa heikosti näkymätön ei näy
 
 /** Matkalla oleva lähetti ja askel, jolloin sen pitäisi viimeistään olla takaisin. */
-export interface Expected { courierId: number; sentAt: number; dueAt: number; unitIds: number[]; at: Vec; pigeon?: true; roost?: number } // roost = viestikyyhkyn koti lähtiessä
+export interface Expected { courierId: number; seq: number; sentAt: number; dueAt: number; unitIds: number[]; at: Vec; pigeon?: true; roost?: number } // seq = käskyn numero (Order), roost = viestikyyhkyn koti lähtiessä
 
-/** seq = pelaajan oma numero: käskyjen yhteisestä numeroinnista näkyisi, milloin toinen käskee. */
-export interface Pending { seq: number; order: Order; from: Vec; unitIds: number[] }
+/** seq = pelaajan oma numero: käskyjen yhteisestä numeroinnista näkyisi, milloin toinen käskee. late = milloin käskyn viejän todettiin jääneen matkalle. */
+export interface Pending { seq: number; order: Order; from: Vec; unitIds: number[]; late?: number }
 
 export interface Belief {
   readonly me: PlayerId;  // kenen käsitys tämä on
@@ -546,6 +546,8 @@ const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', '
 const ownCarrier = (g: Ghost): boolean => isCarrier(g.kind) && !g.thrall && !g.missing && !g.lost;
 /** Joukon liikekäskyt, jotka ovat vielä viejällä, vanhin ensin. */
 const movesTo = (b: Belief, id: number): Belief['pending'] => b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order));
+/** Samoin, mutta ilman käskyjä, joiden viejä jäi matkalle, kun joukosta on kuultu sen jälkeen: ne eivät ole enää tulossa. */
+const comingTo = (b: Belief, g: Ghost): Belief['pending'] => movesTo(b, g.id).filter((p) => p.late === undefined || g.seenAt <= p.late);
 /** Kuljetuksen kyydissä olevat pelaajan tiedon mukaan. Kaukaisen laivan lista vanhenee: maissa sen jälkeen nähty joukko ei ole enää kyydissä. */
 const cargoOf = (w: World, b: Belief, g: Ghost): readonly number[] => (g.live ? w.byId.get(g.id) : undefined)?.cargo
   ?? g.cargo.filter((id) => { const r = b.ghosts.get(id); return !r || r.aboard === g.id || r.seenAt <= g.seenAt; });
@@ -554,16 +556,22 @@ const ferrying = (w: World, b: Belief, g: Ghost): boolean =>
   ownCarrier(g) && cargoOf(w, b, g).length > 0 && (!!g.detour || legsOf(w, b, g).some(lifts) || lifting(b, g));
 /** Kaukaisen lautan meneillään oleva purku on viimeksi tiedetyssä matkassa (trip), ei jonossa. Matkalla oleva uusi käsky korvaa sen. */
 const lifting = (b: Belief, g: Ghost): boolean => !g.live && !!g.trip?.lift && movesTo(b, g.id).length === 0;
+/** Joukon oma kuljetus omistajan tiedon mukaan. Myös sellainen, jonka viejä ei palannut (lost): sen kohtaloa ei tiedetä. Kadonnut (missing) ei kelpaa. */
+function carrierOf(b: Belief, g: Ghost): Ghost | undefined {
+  const c = g.aboard !== 0 ? b.ghosts.get(g.aboard) : undefined;
+  return c && isCarrier(c.kind) && !c.thrall && !c.missing ? c : undefined;
+}
 /**
  * Onko joukko omistajan tiedon mukaan yhä oman kuljetuksensa matkassa: kyydissä, tai kuljetus on hakemassa sitä takaisin (trip.lift) tai
  * saa siihen käskyn (mates). Joukon omaa viejää ei silloin tarvita, ja kuljetuksen kohtalo ratkaisee. since = milloin viejä lähti:
  * kuljetuksesta pitää olla kuultu sen jälkeen, tai sen oman käskyn pitää olla vielä matkalla. Muuten vanha tieto peittäisi katoamisen.
  */
 function withCarrier(w: World, b: Belief, g: Ghost, since: number): boolean {
-  const c = g.aboard !== 0 ? b.ghosts.get(g.aboard) : undefined;
-  if (!c || !ownCarrier(c)) return false;
-  if (legsOf(w, b, c).some((s) => s.riders?.ids.includes(g.id) || s.mates?.some((m) => m.ship === c.id && m.ids.includes(g.id)))) return true;
-  return (c.live || c.seenAt > since || movesTo(b, c.id).length > 0) && (cargoOf(w, b, c).includes(g.id) || (!c.live && !!c.trip?.lift));
+  const c = carrierOf(b, g);
+  if (!c) return false;
+  const coming = comingTo(b, c), legs = c.live ? legsOf(w, b, c) : [...coming.flatMap((p) => p.order.steps), ...c.queue];
+  if (legs.some((s) => s.riders?.ids.includes(g.id) || s.mates?.some((m) => m.ship === c.id && m.ids.includes(g.id)))) return true;
+  return (c.live || c.seenAt > since || coming.length > 0) && (cargoOf(w, b, c).includes(g.id) || (!c.live && !!c.trip?.lift));
 }
 /** Hakeeko laiva maihin ehtineet matkustajansa takaisin (transport.ts, refetch): tyhjäkin laiva on silloin yhä heidän lauttansa. */
 const refetches = (steps: readonly (Step | null)[]): boolean => steps.some((s) => !!(s?.mates || s?.riders));
@@ -977,7 +985,7 @@ export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: O
     return g ? { x: g.x, y: g.y, route: g.route, rings: b.mapKind === 'archipelago' && g.kind === 'worker' } : { x: t.at.x, y: t.at.y, route: t.route };
   });
   b.expected.push({
-    courierId: courier.id, sentAt: w.tick,
+    courierId: courier.id, seq: order.seq, sentAt: w.tick,
     dueAt: w.tick + (courier.kind === 'pigeon' ? flightLimit(courier, tripTargets) : tripLimit(b, courier, tripTargets)),
     unitIds: targets.map((t) => t.id), at: vec(targets[0]!.at), ...(courier.kind === 'pigeon' ? { pigeon: true as const, roost: courier.roost } : {}),
   });
@@ -1536,7 +1544,10 @@ const giveUpFerries = (w: World, b: Belief, ids: readonly number[]): void => { f
 function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
   for (const u of w.fallen) {
     if (!contact.has(u.id)) continue;
-    if (u.kind === 'pigeon') for (const e of b.expected) if (e.courierId === u.id) giveUpFerries(w, b, e.unitIds);
+    if (u.kind === 'pigeon') for (const e of b.expected) if (e.courierId === u.id) {
+      giveUpFerries(w, b, e.unitIds);
+      for (const p of b.pending) if (p.order.seq === e.seq) p.late ??= w.tick;
+    }
     if (u.kind === 'pigeon') b.expected = b.expected.filter((e) => e.courierId !== u.id); // kuolema nähtiin, joten paluuta ei enää odoteta
     b.ghosts.delete(u.id);
     if (u.raised) continue; // luurangon hajoaminen ei ole uutinen
@@ -2114,6 +2125,7 @@ function checkMissing(w: World, b: Belief): void {
     if (g.live) { delete g.sought; continue; }
     if (g.sought !== undefined) {
       if (g.missing || g.seenAt > g.sought) delete g.sought;
+      else if (carrierOf(b, g)?.lost) g.lost = true; // kuljetuksen viejä ei palannut: matkustajien kohtalo on yhtä auki kuin kuljetuksen
       else if (!withCarrier(w, b, g, g.sought)) unfound.push(g); // kuljetuksesta on kuultu, eikä joukko ole sen mukana
     }
     if (g.raised && w.tick >= g.raised.until) { b.ghosts.delete(g.id); continue; } // aika loppui: se on varmasti hajonnut
@@ -2144,6 +2156,7 @@ function noticeLate(w: World, b: Belief): void {
   b.expected = b.expected.filter((e) => w.tick < e.dueAt);
   for (const e of late) {
     giveUpFerries(w, b, e.unitIds);
+    for (const p of b.pending) if (p.order.seq === e.seq) p.late ??= w.tick;
     // Muuten kaukana kaatuneen armeijan ruoka jäisi varatuksi, jos lähetitkin kaatuvat samaan paikkaan.
     // Viestikyyhky on voitu ampua alas, joten sen katoaminen ei kerro joukoista mitään.
     if (!e.pigeon) for (const id of e.unitIds) { const g = b.ghosts.get(id); if (g && !g.live && g.seenAt <= e.sentAt) g.lost = true; }
@@ -2192,6 +2205,13 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }
+    // Kuljetuksen lastissa nähty joukko on löytynyt, vaikka sen oma viejä ei tavannut sitä.
+    for (const id of r.cargo) {
+      const p = b.ghosts.get(id);
+      if (!p || p.live || p.seenAt >= r.tick) continue;
+      p.aboard = g.id; p.missing = false; p.missingAt = 0; p.lost = false;
+      delete p.sought;
+    }
     const returning = Boolean(g.trip?.id.startsWith('h')) || (g.returnHome && g.job !== 'gold' && g.job !== 'wood' && (g.route.length > 0 || g.trip !== null || g.queue.length > 0));
     g.returnDueAt = returning ? r.tick + estimateReturnTicks(w, b, g) : 0;
   }
@@ -2202,9 +2222,11 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     const g = b.ghosts.get(id), waited = b.pending.some((p) => p.order.seq === seq && p.unitIds.includes(id));
     dropPending(b, id, (o) => o.seq === seq);
     if (!g || g.live) continue;
-    if (withCarrier(w, b, g, c.sentAt)) { // käsky tulee perille kuljetuksen mukana, tai kuljetuksen viejä kertoo, ettei sitä löytynyt
+    const adrift = !!carrierOf(b, g)?.lost;
+    if (withCarrier(w, b, g, c.sentAt) || (adrift && g.sought !== undefined)) { // käsky tulee perille kuljetuksen mukana, tai kuljetuksen viejä kertoo, ettei sitä löytynyt
       g.route = g.route.filter((leg) => leg.seq !== seq);
       if (g.seenAt <= c.sentAt) g.sought = c.sentAt;
+      if (adrift) { g.lost = true; lost++; lostAt ??= g; } // kuljetuksestakaan ei kuultu: joukkoja ei löytynyt, mutta niitä ei julisteta kuolleiksi
       continue;
     }
     if (g.seenAt > c.sentAt) {
