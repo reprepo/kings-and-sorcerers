@@ -531,6 +531,23 @@ describe('autolautta', () => {
     a.until(() => a.me.wood >= before + 20 && us.every((u) => u.y > 55 && u.aboard === 0), 300 * TPS);
   }, 240_000);
 
+  it.each([false, true])('kullan ja puun kantajat klikataan kotiin ja sitten kolmannen saaren sahaan: puu pääsee perille (tyhjä mukana: %s)', (idle) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
+    const [gold, wood, empty] = [0, 1, 2].map((i) => a.put(0, 'worker', 58.5 + i, 18.5)), before = a.me.wood;
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    gold.carrying = 'gold'; wood.carrying = 'wood';
+    const click = (b: typeof main): void => {
+      a.command({ unitIds: [gold.id, wood.id], kind: 'deliver', buildingId: b.id, points: [centreOf(b)], ferry: true, ...(idle ? { party: [empty.id] } : {}) });
+      if (idle) a.command({ unitIds: [empty.id], kind: 'move', points: [centreOf(b)], ferry: true, party: [gold.id, wood.id] });
+    };
+    a.run(1); click(main); a.run(10); click(mill);
+    expect(noCarrier(a)).toBe(false);
+    a.until(() => a.me.wood >= before + 10 && (!idle || (empty.y > 55 && empty.aboard === 0)), 300 * TPS);
+    expect(gold.carrying).toBe('gold');
+    expect(a.b.log.some((l) => l.msg?.k === 'pathBlocked')).toBe(true); // kullalle ei ole siellä varastoa
+  }, 240_000);
+
   it('lautta ei lähde liittyneiden luota, kun vain sen kutsuja lähetetään toiselle saarelle', () => {
     const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
     const [full, empty] = [0, 1].map((i) => a.put(0, 'worker', 58.5 + i, 18.5));
