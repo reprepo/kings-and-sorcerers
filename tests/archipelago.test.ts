@@ -35,7 +35,9 @@ describe('Saariston asetelma', () => {
       expect(w.whirlpools).toEqual([]);
       expect(s.scripts).toEqual([]);
       expect(s.envoys).toHaveLength(setup.players.length);
-      expect(w.islands.filter((i) => i.kind === 'start')).toHaveLength(setup.players.length);
+      const starts = w.islands.filter((i) => i.kind === 'start'); // kaksi enemmän kuin pelaajia: loput ovat vapaita saaria
+      expect(starts).toHaveLength(setup.players.length + 2);
+      expect(starts.filter((i) => i.player !== null).map((i) => i.player)).toEqual(w.players.map((p) => p.id));
       const own = w.players.map((p) => w.regions.island[tileOf(p.base, w.mapSize)]);
       expect(new Set(own).size).toBe(setup.players.length);
       for (const p of w.players) {
