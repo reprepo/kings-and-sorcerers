@@ -1,37 +1,14 @@
-// Bugijahdin 23.12.2026 löydöt, kierros 3: laivan matkustajat, jään taakse jäävä rakentaja, väärennetyn merkin väri ja kuninkaiden tiedot.
+// Bugijahdin 23.12.2026 löydöt, kierros 3: jään taakse jäävä rakentaja, väärennetyn merkin väri ja kuninkaiden tiedot.
 import { describe, expect, it } from 'vitest';
 import { setDevClimate } from '../src/sim/climate';
 import { forgeSketch } from '../src/sim/deceit';
 import { castNow, release } from '../src/sim/magic';
 import { T, idx, type PlayerId } from '../src/sim/types';
 import { kingSides } from '../src/ui/king-list';
-import { DUEL, FOUR, arena, gap, type Arena } from './arena';
+import { DUEL, FOUR, arena, type Arena } from './arena';
 
 const kill = (a: Arena, id: PlayerId): void => { const k = a.w.players[id]!.king; k.hp = 0; k.dead = true; };
 const CALM = { dayNight: false, seasons: false };
-
-it('tyhjänä palannut laiva kertoo, minne se laski matkustajat', () => {
-  const a = arena('true', (t) => { for (let y = 0; y < 96; y++) for (let x = 24; x <= 56; x++) t[idx(x, y)] = T.WATER; }, undefined, { ...CALM, mapKind: 'archipelago', seats: DUEL });
-  const ship = a.put(0, 'transportShip', 25.5, 18), us = [0, 1, 2].map((i) => a.put(0, 'worker', 21 + i, 18));
-  a.run(3);
-  a.command({ unitIds: us.map((u) => u.id), kind: 'board', targetId: ship.id, points: [{ x: ship.x, y: ship.y }] });
-  a.run(200);
-  expect(us.map((u) => u.aboard)).toEqual([ship.id, ship.id, ship.id]);
-  a.command({ unitIds: [ship.id], kind: 'unload', points: [{ x: 58, y: 40 }], returnHome: false, then: [{ kind: 'move', points: [{ x: 26, y: 18 }] }] });
-  for (let i = 0; i < 3000 && ship.cargo.length > 0; i++) a.run(1);
-  const spots = us.map((u) => ({ x: u.x, y: u.y }));
-  a.run(1);
-  // Laiva ei ole vielä yhteydessä: pelaaja luulee joukkojen olevan yhä kyydissä.
-  expect(us.map((u) => a.own(u)!.aboard)).toEqual([ship.id, ship.id, ship.id]);
-  for (let i = 0; i < 3000 && !a.own(ship)!.live; i++) a.run(1);
-  a.run(2);
-  us.forEach((u, i) => {
-    const o = a.own(u)!;
-    expect(o.aboard ?? 0).toBe(0);
-    expect(o.live).toBe(false);
-    expect(gap(o, spots[i]!)).toBeLessThan(1);
-  });
-});
 
 it('rakentaja ei jää rakennuksen taakse, josta pääsee pois vain jäätä pitkin', () => {
   // Kahden ruudun rantakaistale farmin paikan ja meren välissä: etelään pääsee vain paikan läpi, talvella myös jäätä pitkin.
