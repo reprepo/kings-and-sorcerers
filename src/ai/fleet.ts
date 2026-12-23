@@ -25,9 +25,9 @@ import { T, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { foeAir } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, sum } from './geo';
 import { foeBase, isGone, minute, order, ready, unitCount, type Foe, type Mind } from './mind';
-import { isleNear, isleOf, navalOf, survey, type Naval, type Voyage } from './naval';
+import { busyIds, isleNear, isleOf, navalOf, survey, type Naval, type Voyage } from './naval';
 import { newsAge } from './scouting';
-import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, isRaider, seaValueOf } from './stats';
+import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, isRaider, seaValueOf, wadesToShips } from './stats';
 
 export type WarKind = 'fighterShip' | 'antiAirShip' | 'battleship' | 'flagship' | 'fireShip' | 'submarine';
 const WAR_KINDS: readonly WarKind[] = ['fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine'];
@@ -208,6 +208,7 @@ export function runFleet(m: Mind, nav: Naval): void {
     f.stanced.add(u.id);
   }
   retreat(m, f, all, port);
+  offShore(m, nav, f);
   if (m.tick - f.sweepAt > 30 * SECOND) endSweep(m, nav); // maihinnousu ei enää kysy
   stepConvoys(m, nav, f, all, port);
   stepClearing(m, nav, f, all, port);
@@ -230,6 +231,28 @@ function retreat(m: Mind, f: Fleet, all: readonly OwnView[], port: Vec | null): 
     f.duty.set(u.id, 'repair');
     f.stats.retreats++;
     if (gap(u, port) > 6) tell(m, f, [u], 'port', 0, (us) => order(m, us, 'move', [port]));
+  }
+}
+const STRIKER_NEAR = 3.5, STRIKER_CLEAR = 5; // lyövä joukko käy laivan kimppuun 3 ruudun päästä (sim/combat.ts)
+/**
+ * Joutilas laiva ei jää rantaan vihollisen lyövien joukkojen viereen: ne kahlaavat sen kimppuun. Se siirtyy lähimpään veteen, joka
+ * on niistä tarpeeksi kaukana. Matkalla olevaan, lastaavaan, purkavaan tai ampuvaan laivaan ei kosketa: ne hoitaa niiden tehtävä.
+ */
+function offShore(m: Mind, nav: Naval, f: Fleet): void {
+  const near = [...m.foes.values()].filter((o) => o.seen && m.tick - o.tick <= 3 * SECOND && wadesToShips(o.kind));
+  if (near.length === 0) return;
+  const busy = busyIds(nav), N = m.mapSize;
+  for (const u of m.v.own) {
+    if (!isShip(u.kind) || u.thrall || !u.live || u.state !== 'idle' || busy.has(u.id) || (u.cargo?.length ?? 0) > 0) continue;
+    const foes = near.filter((o) => gap(o, u) < STRIKER_NEAR + STRIKER_CLEAR);
+    if (!foes.some((o) => gap(o, u) < STRIKER_NEAR)) continue;
+    let best: Vec | null = null, far = Infinity;
+    for (let y = Math.max(0, Math.floor(u.y) - 7); y <= Math.min(N - 1, Math.floor(u.y) + 7); y++) for (let x = Math.max(0, Math.floor(u.x) - 7); x <= Math.min(N - 1, Math.floor(u.x) + 7); x++) {
+      if (m.land[y * N + x] !== T.WATER) continue;
+      const p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, u);
+      if (d < far && foes.every((o) => gap(o, p) >= STRIKER_CLEAR)) { best = p; far = d; }
+    }
+    if (best) { const to = best; tell(m, f, [u], 'offshore', 4, (us) => order(m, us, 'move', [to])); }
   }
 }
 /** Laiva pois saattueesta ja rannan tyhjennyksestä. */

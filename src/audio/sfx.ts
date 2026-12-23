@@ -101,7 +101,7 @@ export type SfxName =
   | 'buildingLost';  // oma rakennus tuhoutui
 
 /** Varoitukset ja niiden kesto sekunteina. Ne soivat omaa reittiään, ja muut äänet vaimenevat niiden ajaksi. */
-export const ALERTS: Partial<Record<SfxName, number>> = { underAttack: 1, baseAttacked: 1.4, kingAttacked: 1.5, enemySpotted: 0.7, buildingLost: 1.1 };
+export const ALERTS: Partial<Record<SfxName, number>> = { underAttack: 0.8, baseAttacked: 1.4, kingAttacked: 1.5, enemySpotted: 0.7, buildingLost: 1.1 };
 /** Muiden äänten voimakkuus varoituksen aikana. */
 const ALERT_DUCK = 0.4;
 
@@ -117,6 +117,7 @@ export class SfxSynth {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private world: GainNode | null = null; // kaikki muut äänet kuin varoitukset
+  private alert: { name: SfxName; until: number } | null = null; // viimeksi soitettu varoitus ja sen loppu
   private noiseBuf: AudioBuffer | null = null;
   private pinkBuf: AudioBuffer | null = null;
   private volume = 0.75;
@@ -136,6 +137,13 @@ export class SfxSynth {
   /** Tehosteet on mykistetty tai säädetty nollaan. */
   get silent(): boolean { return this.muted || this.volume <= 0.001; }
 
+  /** Montako sekuntia varoitus odottaa edellisen loppua. Matala sotatorvi ei soi muiden varoitusten kanssa päällekkäin; vain kuninkaan varoitus alkaa aina heti. */
+  alertDelay(name: SfxName): number {
+    const last = this.alert;
+    if (!this.ctx || !last || name === 'kingAttacked' || (name !== 'underAttack' && last.name !== 'underAttack')) return 0;
+    return Math.max(0, last.until - this.ctx.currentTime);
+  }
+
   play(name: SfxName, opts: PlayOptions = {}): void {
     if (this.silent) return;
     const ctx = this.ensureContext();
@@ -150,10 +158,12 @@ export class SfxSynth {
 
     const now = ctx.currentTime;
     const alert = ALERTS[name], out = alert ? this.master : this.world;
+    const start = alert ? now + this.alertDelay(name) : now;
     if (alert) {
+      this.alert = { name, until: start + alert };
       this.world.gain.cancelScheduledValues(now);
       this.world.gain.setTargetAtTime(ALERT_DUCK, now, 0.03);
-      this.world.gain.setTargetAtTime(1, now + alert, 0.25);
+      this.world.gain.setTargetAtTime(1, start + alert, 0.25);
     }
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(Math.min(1.4, gainMul), now);
@@ -168,7 +178,7 @@ export class SfxSynth {
     }
 
     const p = opts.pitch ?? 1;
-    this.render(ctx, bus, name, now, p);
+    this.render(ctx, bus, name, start, p);
   }
 
   destroy(): void {
@@ -177,6 +187,7 @@ export class SfxSynth {
       this.ctx = null;
       this.master = null;
       this.world = null;
+      this.alert = null;
       this.noiseBuf = null;
       this.pinkBuf = null;
     }
@@ -1076,11 +1087,15 @@ export class SfxSynth {
         break;
       }
       case 'underAttack': {
-        // Sotatorven nopea hälytyskutsu (kaksi lyhyttä, yksi pitkä) ja sotarumpu
-        for (const [f, dt, d] of [[440, 0, 0.13], [440, 0.17, 0.13], [587.33, 0.34, 0.5]] as const) this.brassNote(ctx, dest, f * pitch, t + dt, d, 0.3);
-        this.brassNote(ctx, dest, 440 * pitch, t + 0.34, 0.5, 0.14);
-        this.osc(ctx, dest, 'sine', 112 * pitch, 44 * pitch, t, 0.2, 0.34, 0.004);
-        this.osc(ctx, dest, 'sine', 102 * pitch, 40 * pitch, t + 0.34, 0.3, 0.38, 0.004);
+        // Vakava, selvästi erottuva hyökkäysvaroitus: matala sotatorven kvintti/mollikutsu + syvä sotarumpu
+        this.osc(ctx, dest, 'sine', 112 * pitch, 44 * pitch, t, 0.24, 0.42, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 380 * pitch, 110 * pitch, 1.0, t, 0.2, 0.26, 0.004);
+        this.osc(ctx, dest, 'sine', 102 * pitch, 40 * pitch, t + 0.22, 0.34, 0.46, 0.004);
+        this.noise(ctx, dest, true, 'lowpass', 360 * pitch, 95 * pitch, 1.0, t + 0.22, 0.28, 0.28, 0.004);
+        this.hornNote(ctx, dest, 220.0 * pitch, t + 0.02, 0.24, 0.26);   // A3
+        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.02, 0.26, 0.22);  // D3
+        this.hornNote(ctx, dest, 174.61 * pitch, t + 0.24, 0.48, 0.28);  // F3
+        this.hornNote(ctx, dest, 146.83 * pitch, t + 0.24, 0.52, 0.24);  // D3
         break;
       }
       case 'baseAttacked': {

@@ -15,8 +15,8 @@ export const ALARM_AGAIN: Record<Alarm, number> = { underAttack: 30 * TPS, baseA
 export const ALARM_GAP = 5 * TPS;
 /** Näin lähellä oleva hyökkäys on samaa taistelua (ruutuina). */
 export const ALARM_NEAR = 14;
-/** Ruudulla näkyvä taistelu tarvitsee vain hillityn varoituksen, kuningas aina täyden. */
-const SEEN_GAIN: Record<Alarm, number> = { underAttack: 0.55, baseAttacked: 0.75, kingAttacked: 1 };
+/** Ruudulla näkyvä taistelu tarvitsee vain hillityn kellon. Kuningas soi aina täytenä, samoin joukkojen matala torvi, joka peittyisi muuten taisteluun. */
+const SEEN_GAIN: Record<Alarm, number> = { underAttack: 1, baseAttacked: 0.75, kingAttacked: 1 };
 
 /** Samaa taistelua, myös silloin, kun jommankumman paikkaa ei tiedetä. */
 const samePlace = (a: Vec | undefined, b: Vec | undefined): boolean => !a || !b || Math.hypot(a.x - b.x, a.y - b.y) <= ALARM_NEAR;
