@@ -380,7 +380,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.revittu > .pergamentti { background: none; border-color: transparent; box-shadow: none; }
 .kulma.revittu > .paneeli:not([hidden]) ~ .pikavalinnat { background: no-repeat center top / calc(100% - 20px) 3px var(--viiva-vaaka); }
 .paneeli header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.paneeli header h2 { white-space: nowrap; font: 600 18px/1.2 var(--teksti); }
+.paneeli header h2 { min-width: 0; font: 600 18px/1.2 var(--teksti); }
 .yhteydet { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .merkki { font-size: 13px; padding: 1px 7px; border: 1.5px solid; border-radius: 3px; white-space: nowrap; }
 .merkki.yhteys { background: var(--vihrea); border-color: var(--vihrea); color: #fdf6e2; }
