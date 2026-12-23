@@ -242,6 +242,35 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     }
   });
 
+  it('Saaristo: pyyhitty vihollinen löytyy muulta saarelta, ja kun sekin tukikohta tuhotaan, etsintä jatkuu', () => {
+    const f = field('archipelago');
+    seeOthers(f); byScout(f); wipe(f, false);
+    f.a.w.buildings = f.a.w.buildings.filter((b) => b.owner === 0); f.a.foe.king.x = 79.5; f.a.foe.king.y = 14.5;
+    f.look(2);
+    for (const p of f.m.guesses) drawDisc(f.a.b.chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick); // aloituspaikka on tyhjä
+    f.a.b.chartVersion++; f.look(1); f.look(1);
+    expect(f.m.foeHomes.some((p) => f.m.guesses.includes(p))).toBe(false); // jäljellä on vain muita saaria
+    const main = f.a.raise('main', 78, 16, 1);
+    f.a.put(0, 'minicommander', 76.5, 19.5); f.look(2);
+    expect([f.m.foeBuildings.size, f.m.forgotAt]).toEqual([1, -1]); // löytyi: tavalliset säännöt palaavat
+    f.a.w.buildings = f.a.w.buildings.filter((b) => b !== main);
+    f.look(2);
+    expect(f.m.foeBuildings.size).toBe(0);
+    expect(f.m.foeHomes).toEqual(f.m.guesses);
+    expect(foeBase(f.m)).toEqual(f.m.guesses[0]);
+  });
+
+  it('kun jokaisen arvauksen vieressä on liittolaisen rakennus, arvauksia jää silti', () => {
+    const f = field('classic', [{ team: 0, base: { x: 15.5, y: 80.5 } }]);
+    f.look(); byScout(f); wipe(f, false);
+    const v = f.m.game.view();
+    (f.m as { game: Game }).game = { ...f.m.game, view: () => ({ ...v, tick: f.a.w.tick, allyBuildings: f.m.guesses.map((p, i) => ({ id: 900 + i, kind: 'farm', x: p.x - 1, y: p.y - 1, size: 2, hp: 1, maxHp: 1, progress: 1, faction: 'noble' })) }) };
+    f.m.foeBuildings.set(999, { id: 999, kind: 'main', x: FOE.x - 1.5, y: FOE.y - 1.5, size: 3, tick: 0, hp: 1, ready: true, sketch: true, charted: 0 });
+    f.look();
+    expect(f.m.foeBuildings.size).toBe(0);
+    expect(f.m.foeHomes.length).toBeGreaterThan(0);
+  });
+
   it('jos tukikohtaa ei löydy mistään arvauksesta, vihollisen uskotaan siirtyneen, ja sitä etsitään koko kartalta', () => {
     const f = field('classic');
     seeOthers(f); byScout(f); wipe(f, false);
