@@ -94,13 +94,16 @@ function bruteLumberMill(c: Ctx, st: Style, stage: Stage): void {
   // Raskas teräskirves pölkyssä
   bar(p, look, [130, 158], [164, 126], 4.6, LOG_END);
   p.shape([[114, 164], [128, 144], [146, 152], [134, 168]], tone(look, IRON_LIGHT), 3, INK, 0.15);
-  // Suuri rautahampainen tukkisaha oikealla
-  { // tukki, jota saha viiltää edestakaisin
-    const q = partPen(c, 706), dx = st.pose === undefined ? 0 : 7 * Math.sin(st.pose * Math.PI * 2), dy = st.pose === undefined ? 0 : 2 * Math.cos(st.pose * Math.PI * 4);
-    const at = (pts: Pt[]): Pt[] => pts.map(([x, y]): Pt => [x + dx, y + dy]);
+  // Karkea rautainen pyörösaha oikealla: isot epätasaiset koukkuhampaat, puinen akseli ja takana tukki, jota terä viiltää
+  {
+    const q = partPen(c, 706), turn = ((st.pose ?? 0) * Math.PI * 2) / 3, X = 180, Y = 150.5, teeth: Pt[] = []; // kuvio toistuu kolmanneskierroksen välein
+    const on = (r: number, a: number): Pt => [X + Math.cos(a + turn) * r, Y + Math.sin(a + turn) * r];
+    bar(q, look, [X, Y], [X, 116], 5, LOG_DARK);
     q.shape([[160, 158], [200, 154], [200, 176], [160, 181]], tone(look, LOG), 2.8, INK, 0.06); q.oval(161, 170, 7, 11, tone(look, LOG_END), 2.6); q.oval(161, 170, 3, 5, null, 1.3);
-    q.shape(at([[158, 142], [200, 138], [202, 154], [194, 150], [188, 156], [182, 150], [176, 157], [170, 151], [164, 157], [156, 151]]), tone(look, IRON_LIGHT), 2.6, INK, 0.04);
-    bar(q, look, at([[154, 146]])[0]!, at([[154, 134]])[0]!, 3.4, LOG_DARK); bar(q, look, at([[202, 142]])[0]!, at([[202, 130]])[0]!, 3.4, LOG_DARK);
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; teeth.push(on(17.5, a), on([26, 22.5, 24.5][i % 3]!, a + 0.5), on(17, a + 0.6)); }
+    q.shape(teeth, tone(look, '#b4babd'), 2.8, INK, 0);
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; q.line([on(8.5, a + 0.3), on(13.5, a + 0.75)], 2.2, ink ? INK : '#5d6468'); q.oval(...on(12.5, a + 1.4), 1.6, 1.6, INK); } // lovet ja niitit
+    q.oval(X, Y, 5.5, 5.5, tone(look, LOG_END), 2.6);
   }
   // Tukipylväät
   for (const x of [88, 206]) bar(p, look, [x, 196], [x, 112], 6.5, LOG);
