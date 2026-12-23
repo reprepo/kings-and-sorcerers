@@ -2056,12 +2056,15 @@ export class Match {
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
     const step: Step = { intent, ...(othersMove ? { othersMove } : {}) }, given: Step[] = after ? [step, { intent: after, othersMove: true }] : [step];
-    const front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
+    let front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
     if (this.input.front) this.input.useFront();
-    if (front && (isEndless([step]) || intent.type === 'patrol') && this.units().some((u) => this.hasQueue(u))) {
-      this.audio.play('uiError');
-      this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
-      return;
+    if (front && (isEndless([step]) || intent.type === 'patrol')) {
+      if (this.units().some((u) => this.hasQueue(u))) {
+        this.audio.play('uiError');
+        this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
+        return;
+      }
+      front = false; // ei jonoa, vain liike tai keruu: tavallinen käsky korvaa sen heti. Edelle otettuna keruu alkaisi vasta vanhan matkan jälkeen
     }
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');

@@ -82,3 +82,17 @@ describe('portti kesken rakennettavaan muuriin', () => {
     expect(g.planned('wall', a.y)).toEqual([]);
   });
 });
+
+describe('välilyönti ja käsky, joka ei lopu itse', () => {
+  it('haku kesken pelkän liikkeen alkaa heti eikä vasta vanhan matkan jälkeen', () => {
+    const g = start(), id = [...g.m.selected][0] as number, u = () => g.m.view.own.find((o: { id: number }) => o.id === id);
+    g.m.issue({ type: 'move', at: { x: u().x + 14, y: u().y + 2 } }, false);
+    g.step(5);
+    g.input.front = true;
+    g.m.gatherNearest('wood');
+    g.input.front = false;
+    g.step(5);
+    expect(u().job).toBe('wood');
+    expect(u().queue).toEqual([]);
+  });
+});
