@@ -1014,7 +1014,28 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 
 ## Tekoäly ja jousien, nuolien ja katapulttien kehitykset (23.12.2026)
 
-Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`): sahalta vuorotellen nuolia ja jousia, kun jousimiehiä ja kentaureja on vähintään 8 ruoan verran (+5 jokaista valmista tasoa kohti), ja sepältä katapulttien vahinkoa, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.
+Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`):
+
+- **Nuolet** ensin, kun jousimiehiä ja kentaureja on vähintään 10 ruoan verran (+8 valmista nuolitasoa kohti).
+- **Jouset** vasta, kun nuolia ei voi enää kehittää, ja vain, kun kultaa jää yli 1 000 ja ampujia on samalla rajalla jousien tason mukaan.
+- **Katapulttien vahinko** sepältä, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Se ei varaa seppää, kun armeija riittää jo aseiden tai haarniskojen seuraavaan tasoon.
+
+Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.
+
+### Mitä kehitykset antavat taistelussa
+
+Ensimmäinen versio osti nuolia ja jousia vuorotellen (raja 8 ruokaa, +5 tasoa kohti). Kun se hävisi Saaristossa, kehitykset mitattiin erikseen: kaksi samanlaista armeijaa (10 miekkamiestä, 8 keihäsmiestä, 4 kilpimiestä, 3 ratsumiestä, 3 jättiä, 10 jousimiestä ja 3 kentauria, toisessa sarjassa myös 3 katapulttia) avoimella kentällä, aseet ja haarniskat 2 kummallakin, ja vain toisella mitattava kehitys. 40 taistelua riviä kohti, puolet vaihdettiin joka toisessa. Luku on jäljelle jääneen voiman ero osuutena alkuperäisestä armeijasta (keskivirhe 0,01–0,02).
+
+| Kehitys | Katapulttien kanssa | Ilman katapultteja |
+|---|---|---|
+| Nuolet 2 | +0,13 (33/40 voittoa) | +0,19 (40/40) |
+| Jouset 2 | +0,04 (28/40) | −0,03 (17/40) |
+| Katapultit 2 | +0,05 (30/40) | – |
+| Kaikki 2 | +0,18 (37/40) | +0,19 (40/40) |
+
+Yksikään kehitys ei heikennä joukkoja, eikä tekoälyn arvio omasta voimastaan (`upgradesOf`) laske näitä. Jousien kantama vei kuitenkin noin puolet sahan rahoista lähes ilman hyötyä, joten järjestys vaihdettiin.
+
+### Ensimmäisen version mittaukset
 
 Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vastaan, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Classic, raja 45 min, siemenet kehitys-0…5, 12 ottelua riviä kohti.
 

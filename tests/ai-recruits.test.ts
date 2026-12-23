@@ -447,10 +447,22 @@ describe('jousien, nuolien ja katapulttien kehitykset', () => {
   };
   const all = (v: GameView, kind: UnitKind): void => { for (const u of v.own) if (u.id >= 200) u.kind = kind; };
 
-  it('jousimiehiä käyttävä tekoäly ostaa sahalta vuorotellen nuolia ja jousia', () => {
-    for (const level of LEVELS) expect(started(level, (v) => all(v, 'archer'))).toContainEqual({ id: 56, kind: 'arrows' });
-    expect(started('hard', (v) => { all(v, 'archer'); v.upgrades.arrows = 1; })).toContainEqual({ id: 56, kind: 'bows' });
-    expect(started('hard', (v) => all(v, 'centaur'))).toContainEqual({ id: 56, kind: 'arrows' });
+  const mill = (level: Level, levels: Partial<typeof UP>, gold = 3000, kind: UnitKind = 'archer') =>
+    started(level, (v) => { all(v, kind); Object.assign(v.upgrades, levels); v.resources.gold = gold; }).filter((t) => t.id === 56).map((t) => t.kind);
+  it('jousimiehiä käyttävä tekoäly ostaa sahalta ensin nuolet', () => {
+    for (const level of LEVELS) expect(mill(level, {}), level).toEqual(['arrows']);
+    expect(mill('hard', { arrows: 1 })).toEqual(['arrows']);
+    expect(mill('hard', {}, 3000, 'centaur')).toEqual(['arrows']);
+  });
+  it('jouset ostetaan nuolien jälkeen ja vain ylimääräisellä kullalla', () => {
+    expect(mill('normal', { arrows: 2 })).toEqual(['bows']);
+    expect(mill('normal', { arrows: 2 }, 1000)).toEqual([]);
+    expect(mill('normal', {}, 1000)).toEqual(['arrows']);
+  });
+  it('katapulttien kehitys ei vie seppää, kun armeija riittää jo haarniskojen seuraavaan tasoon', () => {
+    const smith = (armor: number) => started('hard', (v) => { all(v, 'catapult'); Object.assign(v.upgrades, { weapons: 3, armor }); }).filter((t) => t.id === 55).map((t) => t.kind);
+    expect(smith(2)).toEqual(['armor']);
+    expect(smith(3)).toEqual(['siege']);
   });
   it('ilman jousimiehiä ja katapultteja niiden kehityksiä ei osteta', () => {
     expect(started('hard', (v) => all(v, 'swordsman')).filter((t) => t.kind !== 'weapons' && t.kind !== 'armor')).toEqual([]);
