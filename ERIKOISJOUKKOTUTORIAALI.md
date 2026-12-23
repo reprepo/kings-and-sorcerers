@@ -83,7 +83,7 @@ Vaiheita on 19 (nyt 20). Lihavoidut ovat uusia tai muuttuneita.
 
 * **Tapahtuma:** vihollisen tiedustelija on piirtänyt pelaajan tukikohdan ja on lähdössä kotiin.
 * **Tehtävä:** hallitse se, muokkaa piirrosta ja vapauta se.
-* Vaihe vaatii 45 manaa (25 + 20), ja edellinen vaihe tyhjensi oppilaan. Tutoriaali nopeuttaa manan palautumista, jottei pelaaja odota puoltatoista minuuttia.
+* Vaihe vaatii 25 manaa (hallinta; kartan väärennys ei maksa mitään), ja edellinen vaihe tyhjensi oppilaan. Tutoriaali nopeuttaa manan palautumista, jottei pelaaja odota puoltatoista minuuttia.
 
 ### 14. Taian pyhäkkö ja oppilaan ylennys
 

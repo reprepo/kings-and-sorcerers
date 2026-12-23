@@ -28,6 +28,14 @@ Tarkennukset *(oletus)*:
 - Joukot tottelevat heti myös liittolaisen elävän kuninkaan käskyalueella. Viestinviejä voi hakea käskyn liittolaisen kuninkaalta ja palata hänen luokseen. Kuningas ei kävele vastaan, joten sinne lähtee vain viestinviejä, johon on yhteys. Niin kauan kuin oma kuningas elää, tämä ei muuta mitään.
 - Kummallekin kerrotaan, mitä tapahtui. Puoli häviää, kun sen viimeinenkin kuningas kaatuu.
 
+## Tieto kuninkaista
+
+- Yläpalkin kruunun vieressä on kaksi lukua: elossa olevat oman puolen kuninkaat (sininen) ja viholliskuninkaat (punainen). Lukujen päältä aukeaa lista kuninkaista. Tutoriaalissa lukuja ei ole.
+- Vihollisista näytetään vain se, minkä pelaaja itse tietää: näkyykö kuningas nyt, milloin siitä on viimeksi saatu tieto ja tietääkö pelaaja sen kaatuneen. Kuninkaalta näyttävä valejoukko käy kuninkaasta.
+- Vihollisen kuninkaan kaatumisesta kerrotaan, kun pelaaja näkee sen. Kaukainen joukko, joka näki kaatumisen, kertoo siitä vasta, kun siihen on taas yhteys. Yhteydessä olevat liittolaiset jakavat nämä tiedot. Kuljetuksen kyydissä kaatuneesta kuninkaasta ei tule tietoa.
+- FFA:ssa pelaajan putoamisesta kerrotaan kaikille heti.
+- Vihollisen rakennuksen tuhoutumisesta ei tule ilmoitusta.
+
 ## Lähteminen
 
 - Kun pelaaja luovuttaa tai ei palaa katkoksesta ajoissa, hänen kuninkaansa kuolee, ja joukot, rakennukset ja resurssit siirtyvät heti liittolaiselle, jonka kuningas elää. Näin käy myös, jos oma kuningas oli jo kuollut. Kaukana olleista joukoista liittolainen saa tiedon siitä, missä lähtenyt pelaaja luuli niiden olevan.
