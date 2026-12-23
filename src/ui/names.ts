@@ -54,7 +54,7 @@ const BUILDING_HELP_EN: Record<BuildingKind, string> = {
   shipyard: 'Builds ships.',
   knowledgeTower: 'Research here unlocks stronger troops. Finished research is kept even if the tower falls.',
   wall: 'Blocks the way. Drag with the mouse for a long wall.',
-  gate: 'Only your own units can pass through. Leave a 1-tile gap in the wall for it.',
+  gate: 'Only your own units can pass through. Goes in a 1-tile gap in the wall, or where its builders have not started yet.',
 };
 
 const BUILDING_HELP_FI: Record<BuildingKind, string> = {
@@ -77,7 +77,7 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
   shipyard: 'Rakentaa laivoja.',
   knowledgeTower: 'Täällä kehitetään taitoja, jotka avaavat uusia joukkoja. Valmis kehitys säilyy, vaikka torni tuhoutuisi.',
   wall: 'Estää kulun. Vedä hiirellä pitkä muuri.',
-  gate: 'Vain omat joukkosi pääsevät läpi. Jätä sille muuriin yhden ruudun aukko.',
+  gate: 'Vain omat joukkosi pääsevät läpi. Tulee muurin yhden ruudun aukkoon tai kohtaan, jota muurin rakentajat eivät ole vielä aloittaneet.',
 };
 
 export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI), (text, k) => text + seaExtra(k));
