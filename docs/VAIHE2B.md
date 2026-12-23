@@ -64,17 +64,17 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 
 ## Rakennukset
 
-- **Lumber mill:** puun voi tuoda myös sinne. Se kehittää jousimiesten ja kentaurien jousia ja nuolia.
+- **Lumber mill:** puun voi tuoda myös sinne. Se kehittää jousimiesten, kentaurien ja luurankojousimiesten jousia ja nuolia.
 - **Blacksmith:** kehittää aseita, haarniskoja ja katapultteja. Aseet ja haarniskat koskevat kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
-- **Tasoittain kehitettävät:** jokaisessa on kolme tasoa. Taso 2 vaatii fortressin ja taso 3 castlen. Vahinkolisät lasketaan yhteen: nuolet ja katapultit tulevat aseiden tasojen lisäksi. Jouset ja nuolet eivät paranna archer toweria.
+- **Tasoittain kehitettävät:** jokaisessa on kolme tasoa. Taso 2 vaatii fortressin ja taso 3 castlen. Vahinkolisät lasketaan yhteen: nuolet ja katapultit tulevat aseiden tasojen lisäksi. Jouset ja nuolet eivät paranna archer toweria. Luurankojousimies käyttää nostajansa jousia ja nuolia, ei kaatuneen (`UUDET_JOUKOT.md`, Manaaja). *(päätetty 23.12.2026)*
 
   | Kehitys (näppäin) | Missä | Vaikutus tasolta | Kulta / puu tasoilla 1, 2 ja 3 | Aika s |
   |---|---|---|---|---|
   | Aseet (W) | Blacksmith | +10 % vahinkoa | 120 / 60, 220 / 120, 350 / 200 | 40, 55, 70 |
   | Haarniskat (A) | Blacksmith | +1,5 panssaria | 120 / 60, 220 / 120, 350 / 200 | 40, 55, 70 |
   | Katapultit (C) | Blacksmith | +15 % vahinkoa katapultille | 120 / 100, 200 / 160, 320 / 240 | 40, 55, 70 |
-  | Jouset (B) | Lumber mill | +0,5 ruutua kantamaa jousimiehelle ja kentaurille | 80 / 80, 140 / 140, 220 / 220 | 35, 50, 65 |
-  | Nuolet (A) | Lumber mill | +10 % vahinkoa jousimiehelle ja kentaurille | 80 / 60, 150 / 110, 240 / 170 | 35, 50, 65 |
+  | Jouset (B) | Lumber mill | +0,5 ruutua kantamaa jousimiehelle, kentaurille ja luurankojousimiehelle | 80 / 80, 140 / 140, 220 / 220 | 35, 50, 65 |
+  | Nuolet (A) | Lumber mill | +10 % vahinkoa jousimiehelle, kentaurille ja luurankojousimiehelle | 80 / 60, 150 / 110, 240 / 170 | 35, 50, 65 |
 
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
 - **Kehitykset näkyvät ulospäin:** sepän, lumber millin ja viisaiden tornin valmiit kehitykset näkyvät esineinä valmiin rakennuksen pihalla, sepän ja lumber millin myös tasoittain. Vihollinen näkee ne vain, kun rakennus on juuri nyt hänen näkökentässään. Kartalle jäänyt merkintä ei kerro niitä.
