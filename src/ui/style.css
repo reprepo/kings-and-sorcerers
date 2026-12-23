@@ -343,7 +343,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
    peräkkäin ilman välejä, ja pienemmän sisällön ylijäämä on paneelin alareunassa. Tietojen ja selityksen tila on aina varattu (--tiedot,
    --selitys), jottei käsky tai osoitettu rakennus siirrä nappeja. Nappi on samankorkuinen koko pelin ajan: puuttuva vaatimus näkyy hinnan
    paikalla, ja vajaa hinta punaisena. */
-.kulma.rakentaja { width: 440px; --korkeus: 716px; --tiedot: 102px; --rivi: 64px; --rako: 5px; --selitys: 35px; }
+.kulma.rakentaja { width: 440px; --korkeus: 720px; --tiedot: 102px; --rivi: 64px; --rako: 5px; --selitys: 35px; }
 .kulma.rakentaja > .paneeli { min-height: var(--korkeus); }
 .kulma.rakentaja > .paneeli > header { align-items: center; height: 28px; }
 .kulma.rakentaja > .paneeli > header h2 { white-space: nowrap; }
@@ -394,7 +394,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-1 > .paneeli > .kaskyt { gap: 4px; }
 .kulma.tiivein-1 > .paneeli > .kaskyt button { min-height: 34px; padding: 3px 4px 7px; font-size: 13px; }
 /* Matalin ikkuna: neljä saraketta, nimi koko napin levyisenä, ja arvot otsikon rivillä */
-.kulma.tiivein-2 { --korkeus: 400px; --tiedot: 43px; --rivi: 51px; --selitys: 26px; }
+.kulma.tiivein-2 { --korkeus: 397px; --tiedot: 43px; --rivi: 51px; --selitys: 26px; }
 .kulma.tiivein-2 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto { grid-template: 24px 19px / minmax(0, 16px) minmax(max-content, 1fr); padding: 1px 3px 3px; gap: 0 2px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto > .nimi { grid-area: 1 / 1 / 2 / 3; width: 0; min-width: 100%; align-self: center; font-size: 11.5px; line-height: 12px; }
