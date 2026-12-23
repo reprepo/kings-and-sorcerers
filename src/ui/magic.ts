@@ -1,6 +1,6 @@
 // Loitsujen, hallittujen yksiköiden ja valejoukkojen puhdas logiikka. Ei DOMia.
 import { getLang, localizedRecord, tr } from '../i18n';
-import { FORGE, HEAL_AMOUNT, LIGHTNING, MANA, RAISED, MUD_SPEED_MUL, SPELLS, TRAINING, WEATHER, canCast, isCarrierOfNews, isCaster, isForger, isPointSpell, manaMaxOf, spellInfo } from '../sim/data';
+import { FORGE, HEAL_AMOUNT, LIGHTNING, MANA, PUPIL_FORGE, RAISED, MUD_SPEED_MUL, SPELLS, TRAINING, WEATHER, canCast, isCarrierOfNews, isCaster, isForger, isPointSpell, manaMaxOf, spellInfo } from '../sim/data';
 import { canHealPassively, flies, isTrainable, sketches } from '../sim/units';
 import { TPS } from '../sim/types';
 import type { Faction, OwnView, SpellKind, ThrallView, UnitKind, Vec } from '../sim/types';
@@ -226,35 +226,39 @@ const carriesSketch = sketches;
 const near = (u: OwnView, own: readonly OwnView[], ok: (k: UnitKind) => boolean): boolean =>
   own.some((o) => !o.thrall && o.live && ok(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
 
-/** Väärentämisen manahinta. */
-export const forgeCost = (what: 'sketch' | 'order'): number => (what === 'order' ? FORGE.letterMana : FORGE.sketchMana);
 /** Kantamalla olevan sorcererin suurin mana, tai null jos yhtään ei ole näkyvissä. */
 export function forgeCasterMana(u: Vec, own: readonly OwnView[], tick: number): number | null {
   const all = own.filter((o) => isForger(o.kind) && !o.thrall && o.live && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius).map((o) => manaNow(o, tick));
   return all.length ? Math.max(...all) : null;
 }
 
+/** Oppilaan hallinnan rajat kartan väärennyksessä. */
+export const pupilLimit = (): string => (getLang() === 'fi'
+  ? ` Oppilaan hallinnassa siitä näkyy ${PUPIL_FORGE.see} ruutua ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruutua kaappauspaikan ympäriltä (vihreä raja).`
+  : ` Under an apprentice you see ${PUPIL_FORGE.see} tiles and can change ${PUPIL_FORGE.edit} tiles around the place of capture (green line).`);
+
 /** Mitä hallitulla voi tehdä juuri nyt: kenen luo se pitää viedä, jos väärentäminen ei vielä onnistu. */
 export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   const fi = getLang() === 'fi';
   const who = cap(KIND_NAMES[u.kind][0]), edit = u.thrall?.edit;
   if (edit) {
+    const near = u.thrall?.limit ? pupilLimit() : '';
     if (fi) {
       return edit.what === 'order'
         ? `Velho voi muuttaa käskyn, jota ${KIND_NAMES[u.kind][0]} vie (${FORGE.letterMana} manaa).`
-        : `Velho voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin (${FORGE.sketchMana} manaa).`;
+        : `Velho voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin. Se ei maksa lisää manaa.${near}`;
     }
     return edit.what === 'order'
       ? `Sorcerer can alter the order this ${KIND_NAMES[u.kind][0]} is carrying (${FORGE.letterMana} mana).`
-      : `Sorcerer can alter the map this ${KIND_NAMES[u.kind][0]} is bringing home (${FORGE.sketchMana} mana).`;
+      : `Sorcerer can alter the map this ${KIND_NAMES[u.kind][0]} is bringing home. It costs no extra mana.${near}`;
   }
   if (carriesSketch(u.kind)) {
     if (fi) {
       return near(u, own, isForger) ? 'Tätä karttaa ei voi muuttaa juuri nyt.'
-        : `Vie ${KIND_NAMES[u.kind][0]} velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen kartan manalla.`;
+        : `Vie ${KIND_NAMES[u.kind][0]} velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen kartan.`;
     }
     return near(u, own, isForger) ? 'This map cannot be altered right now.'
-      : `Bring the ${KIND_NAMES[u.kind][0]} near a sorcerer (within ${FORGE.radius} tiles) to forge its map using mana.`;
+      : `Bring the ${KIND_NAMES[u.kind][0]} near a sorcerer (within ${FORGE.radius} tiles) to forge its map.`;
   }
   if (isCarrierOfNews(u.kind) && !carriesSketch(u.kind)) {
     if (fi) {

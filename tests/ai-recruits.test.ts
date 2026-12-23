@@ -383,6 +383,23 @@ describe('velhon automaattitila ja oppilaat', () => {
     };
     expect(LEVELS.map(on)).toEqual([[], ['heal'], ['heal', 'mindControl']]);
   });
+  it('kartan väärennys on ilmainen, mutta tekoäly pitää vanhan tahdin: 20 manaa ja 40 sekunnin väli velhoa kohti', () => {
+    const o = camp('hard', 0, (v, h) => {
+      v.own.push(unit(v, 300, 'sorcerer', { x: h.x, y: h.y - 3, mana: 15 }));
+      for (const id of [400, 401]) v.own.push(unit(v, id, 'scout', { x: h.x + 2, y: h.y - 3, thrall: { until: v.tick + 200 * TPS, total: 200 * TPS, edit: { what: 'sketch' } } }));
+    });
+    const forged: number[] = [], d = createDeceit(), chart = structuredClone(o.s.view.chart), run = (seconds: number): void => { later(o, seconds); runDeceit(o.m, d, o.w); };
+    Object.assign(o.m.game, { openSketch: () => chart, forgeSketch: (id: number) => { forged.push(id); return 'ok'; }, release: (id: number) => { o.s.view.own = o.s.view.own.filter((u) => u.id !== id); } });
+    run(1);
+    expect(forged).toEqual([]); // manaa on alle 20
+    o.s.view.own.find((u) => u.id === 300)!.mana = 60;
+    run(1); run(1);
+    expect(forged).toEqual([400]);
+    run(30);
+    expect(forged).toEqual([400]);
+    run(10);
+    expect(forged).toEqual([400, 401]);
+  });
   it('oppilas hallitsee viestinviejän, tiedustelijan ja viestikyyhkyn 25 manalla, muttei sotilasta', () => {
     const casts = (kind: UnitKind, away: number): boolean => {
       const o = camp('hard', 0, (v, h) => { v.own.push(unit(v, 300, 'apprentice', { x: h.x, y: h.y - 5, mana: 30 })); v.enemies = [enemy(900, kind, h.x, h.y - 5 - away)]; });

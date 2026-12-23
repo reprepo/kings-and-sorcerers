@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createAi, type Level } from '../src/ai/index';
 import { barracksCap, createEconomy, runEconomy } from '../src/ai/economy';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, foeBase, look } from '../src/ai/mind';
+import { createMind, foeBase, foeKing, look } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { createTraining, machineFor, runTraining } from '../src/ai/training';
 import { attackBudget, createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
@@ -31,6 +31,47 @@ const building = (id: number, kind: BuildingKind, x: number, y: number, more: Pa
   return { id, kind, x, y, size: info.size, hp: info.hp, maxHp: info.hp, progress: 1, builders: 0, queue: [], ...more };
 };
 const marks = (n: number, x: number, y: number, tick: number): [number, Mark][] => Array.from({ length: n }, (_, i) => [900 + i, { id: 900 + i, kind: 'swordsman', x: x + (i % 5), y: y + Math.floor(i / 5), tick }]);
+
+describe('kartalta pyyhitty vihollinen', () => {
+  const king = { id: 901, kind: 'commander' as const, x: 60.5, y: 60.5, tick: 100 }, farm = { id: 902, kind: 'farm' as const, x: 64, y: 60, size: 2, tick: 100 };
+  const seen = (): { m: ReturnType<typeof createMind>; view: GameView } => {
+    const { game, view } = stage((v) => { v.tick = 200; v.chart.marks = new Map([[king.id, king]]); v.chart.buildings = new Map([[farm.id, farm]]); v.chartVersion++; });
+    return { m: createMind(game, SKILLS.hard, new Dice('pyyhitty')), view };
+  };
+  it('unohtuu, vaikka paikkaa ei ole nähty tyhjänä, eikä rakennusta luulla tuhotuksi', () => {
+    const { m, view } = seen();
+    expect([foeKing(m)?.x, m.foeBuildings.size]).toEqual([60.5, 1]);
+    view.tick += 20; view.chart.marks.clear(); view.chart.buildings.clear(); view.chartVersion++;
+    look(m);
+    expect([foeKing(m), m.foeBuildings.size, m.clearedBuildings.size]).toEqual([null, 0, 0]);
+    // Uusi havainto palauttaa tiedon.
+    view.tick += 20; view.chart.marks.set(king.id, { ...king, x: 50.5, tick: view.tick }); view.chartVersion++;
+    look(m);
+    expect(foeKing(m)?.x).toBe(50.5);
+  });
+  it('merkintä pysyy, kun se on yhä kartalla', () => {
+    const { m, view } = seen();
+    view.tick += 60 * TPS;
+    look(m);
+    expect([foeKing(m)?.x, m.foeBuildings.size]).toEqual([60.5, 1]);
+  });
+});
+
+it('aloituspaikan arvaus karsitaan vasta, kun lähes koko ympäristö on nähty tyhjänä, ei pelkkä keskusta', () => {
+  // Oikea päärakennus voi olla noin 8 ruudun päässä arvauksesta. Ennen ±4 ruudun näkeminen riitti, ja oikea koti karsittiin (FFA h4-f1).
+  const { game, view } = stage((v) => { v.tick = 200; }), m = createMind(game, SKILLS.hard, new Dice('arvaus'));
+  const p = { x: 60.5, y: 60.5 };
+  m.foeHomes.splice(0, m.foeHomes.length, p, { x: 110.5, y: 110.5 });
+  const see = (r: number): void => {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) view.chart.seenAt[(60 + y) * m.mapSize + 60 + x] = view.tick;
+    view.tick += TPS; view.chartVersion++;
+    look(m);
+  };
+  see(5);
+  expect(m.foeHomes).toContain(p);
+  see(9);
+  expect(m.foeHomes).not.toContain(p);
+});
 
 describe('rajat', () => {
   it('tuo simistä vain tyypit, luvut ja rajapinnan, eikä käytä kelloa, satunnaisuutta tai paljastusta', () => {
