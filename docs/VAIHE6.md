@@ -1094,3 +1094,15 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 - **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
+
+## Laivasto odottaa lippulaivaa (23.12.2026)
+
+Käyttäjän päätös: samalla käskyllä lähtevät laivat kulkevat lippulaivan vauhtia, ja se on keskellä myös matkalla. Mittaus avomerellä, 60 ruudun matka, neljä muuta laivaa ja lippulaiva:
+
+| Muut laivat | Muut perillä ennen | Jälkeen | Bonuksen piirissä matkalla ennen | Jälkeen |
+|---|---|---|---|---|
+| 4 hävittäjää | 25 s | 87 s | 0,5/4 | 3,8/4 |
+| 2 taistelulaivaa, hävittäjä, ilmatorjunta | 55 s | 89 s | 0,7/4 | 3,8/4 |
+| 4 taistelulaivaa | 56 s | 89 s | 0,8/4 | 3,5/4 |
+
+Ennen-luvuissa aika on laskettu lippulaivan matkan loppuun (90 s). Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.

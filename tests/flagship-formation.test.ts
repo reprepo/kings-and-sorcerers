@@ -1,10 +1,11 @@
-// Lippulaiva on laivaston keskellä sekä vedetyllä viivalla että yhteen kohtaan käskettäessä (käyttäjän pyyntö 23.12.2026).
+// Lippulaiva on laivaston keskellä sekä vedetyllä viivalla että yhteen kohtaan käskettäessä (käyttäjän pyyntö 23.12.2026),
+// ja laivasto kulkee sen vauhtia.
 import { describe, expect, it } from 'vitest';
 import { FLAGSHIP } from '../src/sim/data';
 import { formationTargets, type FormationUnit } from '../src/sim/formation';
 import { orderTargets, shipsApart } from '../src/sim/orders';
 import { MAP_SIZE, T, TPS, idx, type UnitKind, type Vec } from '../src/sim/types';
-import { arena, gap } from './arena';
+import { arena, gap, type Arena } from './arena';
 
 const p = (x: number, y: number): Vec => ({ x, y });
 /** Merta kaikkialla, paitsi maata sarakkeissa x < land. */
@@ -100,5 +101,78 @@ describe('lippulaiva yhteen kohtaan käsketyssä laivastossa', () => {
     a.until(() => [...ships, flag].every((u) => u.active === null), 120 * TPS);
     expect(gap(flag, p(50.5, 50.5))).toBeLessThan(1);
     for (const s of ships) expect(gap(s, flag)).toBeLessThanOrEqual(FLAGSHIP.aura + 0.5);
+  });
+});
+
+describe('laivasto kulkee lippulaivan vauhtia (käyttäjän päätös 23.12.2026)', () => {
+  const SEA = { mapKind: 'archipelago', seasons: false, dayNight: false } as const;
+  /** Merta x = 25..75, muu maata. Radio vie käskyt heti. */
+  const open = (): Arena => {
+    const a = arena('true', (t) => { for (let y = 0; y < 96; y++) for (let x = 25; x <= 75; x++) t[idx(x, y)] = T.WATER; }, undefined, SEA);
+    a.raise('futuristicTech', 4, 4, 0);
+    return a;
+  };
+  const KINDS = ['fighterShip', 'battleship', 'fighterShip', 'antiAirShip', 'transportShip', 'battleship'] as const;
+
+  it('lippulaiva on keskellä koko matkan, ja muut pysyvät bonuksen piirissä', () => {
+    const a = open(), ships = KINDS.map((k, i) => a.put(0, k, 44.5 + (i % 3) * 4, i < 3 ? 12.5 : 18.5)), flag = a.put(0, 'flagship', 48.5, 15.5);
+    a.run(2);
+    a.command({ unitIds: [...ships, flag].map((u) => u.id), kind: 'move', points: [p(48.5, 75.5)] });
+    a.run(15 * TPS); // muodostelma järjestyy
+    let steps = 0;
+    while (flag.active && steps++ < 120 * TPS) {
+      a.run(1);
+      const mid = { x: ships.reduce((q, u) => q + u.x, 0) / ships.length, y: ships.reduce((q, u) => q + u.y, 0) / ships.length };
+      expect(gap(flag, mid)).toBeLessThan(2.5);
+      for (const u of ships) expect(gap(u, flag)).toBeLessThanOrEqual(FLAGSHIP.aura + 1);
+    }
+    expect(steps).toBeGreaterThan(50 * TPS);
+    expect(gap(flag, p(48.5, 75.5))).toBeLessThan(1);
+  });
+
+  it('edellä oleva odottaa ja jäänyt ottaa paikkansa kiinni', () => {
+    const a = open(), ahead = a.put(0, 'fighterShip', 48.5, 25.5), behind = a.put(0, 'fighterShip', 48.5, 5.5), flag = a.put(0, 'flagship', 48.5, 15.5);
+    a.run(2);
+    a.command({ unitIds: [ahead.id, behind.id, flag.id], kind: 'move', points: [p(48.5, 75.5)] });
+    a.run(5 * TPS);
+    expect(ahead.y).toBeLessThan(26); // odottaa paikallaan
+    a.run(25 * TPS);
+    expect(gap(ahead, flag)).toBeLessThan(6);
+    expect(gap(behind, flag)).toBeLessThan(6);
+  });
+
+  it('omalla käskyllä lähtenyt laiva, maajoukot ja lentävät eivät odota', () => {
+    const a = open(), flag = a.put(0, 'flagship', 48.5, 15.5), own = a.put(0, 'fighterShip', 44.5, 15.5), mate = a.put(0, 'fighterShip', 52.5, 15.5);
+    const flier = a.put(0, 'fighter', 50.5, 12.5), sword = a.put(0, 'swordsman', 20.5, 15.5), other = a.put(0, 'swordsman', 15.5, 15.5);
+    a.run(2);
+    a.command({ unitIds: [flag.id, mate.id, flier.id, sword.id], kind: 'move', points: [p(48.5, 70.5)] });
+    a.command({ unitIds: [own.id], kind: 'move', points: [p(40.5, 70.5)] });
+    a.command({ unitIds: [other.id], kind: 'move', points: [p(15.5, 70.5)] });
+    a.run(15 * TPS);
+    expect(own.y - mate.y).toBeGreaterThan(20);
+    expect(flier.y - mate.y).toBeGreaterThan(5);
+    expect(Math.abs(mate.y - flag.y)).toBeLessThan(4);
+    expect(sword.y - 15.5).toBeGreaterThan((other.y - 15.5) * 0.6);
+  });
+
+  it('muut jatkavat omaa vauhtiaan, kun lippulaiva uppoaa kesken matkan', () => {
+    const a = open(), ship = a.put(0, 'fighterShip', 45.5, 15.5), mate = a.put(0, 'fighterShip', 51.5, 15.5), flag = a.put(0, 'flagship', 48.5, 15.5);
+    a.run(2);
+    a.command({ unitIds: [ship.id, mate.id, flag.id], kind: 'move', points: [p(48.5, 75.5)] });
+    a.run(10 * TPS);
+    const slow = ship.y;
+    flag.hp = 0; flag.dead = true;
+    a.run(10 * TPS);
+    expect(ship.y - slow).toBeGreaterThan(2 * (slow - 15.5));
+    a.until(() => ship.active === null && mate.active === null, 60 * TPS);
+  });
+
+  it('saaren kiertävä laivasto pääsee perille', () => {
+    const a = arena('true', (t) => { for (let y = 0; y < 96; y++) for (let x = 25; x <= 75; x++) if (!(x >= 38 && x <= 60 && y >= 35 && y <= 50)) t[idx(x, y)] = T.WATER; }, undefined, SEA);
+    a.raise('futuristicTech', 4, 4, 0);
+    const ships = KINDS.map((k, i) => a.put(0, k, 44.5 + (i % 3) * 4, i < 3 ? 12.5 : 18.5)), flag = a.put(0, 'flagship', 48.5, 15.5);
+    a.run(2);
+    a.command({ unitIds: [...ships, flag].map((u) => u.id), kind: 'attack', points: [p(48.5, 72.5)] });
+    a.until(() => gap(flag, p(48.5, 72.5)) < 2 && ships.every((u) => gap(u, flag) < FLAGSHIP.aura + 1), 180 * TPS);
   });
 });
