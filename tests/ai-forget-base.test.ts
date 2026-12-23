@@ -8,6 +8,7 @@ import { createScouting, newsAge, runScouting } from '../src/ai/scouting';
 import { createWar, runWar, type War } from '../src/ai/war';
 import { drawDisc } from '../src/sim/chart';
 import { forgeSketch, openSketch } from '../src/sim/deceit';
+import { createMatch } from '../src/sim/game';
 import { release } from '../src/sim/magic';
 import { openImage, takeImage } from '../src/sim/image';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
@@ -24,7 +25,7 @@ function field(mapKind: MapKind, more: Seats = [], ffa = false): Field {
   const a = arena('blank', mapKind === 'archipelago' ? islands : undefined, undefined, { seats: [...DUEL, ...more], mapKind, seasons: false, dayNight: false }), orders: CommandSpec[] = [];
   if (ffa) (a.w as { colored: boolean }).colored = true;
   a.raise('barracks', 86, 80, 1); a.raise('farm', 80, 86, 1); a.raise('archerTower', 74, 78, 1);
-  const game = { seed: 'unohdus', view: () => ({ ...a.view(0), ...(ffa ? { ffa: true } : {}) }), command: (o: CommandSpec) => { orders.push(o); }, train: () => 'ok', canTrain: () => 'ok', missingFor: () => null, canPlace: () => 'ok' } as unknown as Game;
+  const game = { seed: 'unohdus', view: () => ({ ...a.view(0), ...(ffa ? { ffa: true } : {}) }), remembered: () => a.b.sighted, command: (o: CommandSpec) => { orders.push(o); }, train: () => 'ok', canTrain: () => 'ok', missingFor: () => null, canPlace: () => 'ok' } as unknown as Game;
   const m = createMind(game, SKILLS.hard, new Dice('unohdus'));
   return { a, m, orders, look: (seconds = 1) => { a.run(Math.round(seconds * TPS)); look(m); } };
 }
@@ -78,7 +79,7 @@ const isFoe = (p: Vec): boolean => gap(p, FOE) < 20;
 const LEARN = { scoutilla: [byScout], 'omin silmin': [byEyes], molemmilla: [byScout, byEyes] } as const;
 const cases = (['classic', 'archipelago'] as const).flatMap((kind) => (Object.keys(LEARN) as (keyof typeof LEARN)[]).flatMap((how) => [false, true].map((terrain) => ({
   kind, how, terrain, name: `${kind === 'classic' ? 'Manner' : 'Saaristo'}, löydetty ${how}, ${terrain ? 'myös maasto pyyhitään' : 'vain merkinnät pyyhitään'}`,
-})))).filter((c) => !(c.how === 'omin silmin' && c.terrain)); // silloin kartta ei muutu mitenkään (docs/VAIHE6.md)
+}))));
 
 describe('kartalta pyyhitty vihollistukikohta', () => {
   it.each(cases)('$name: tukikohta unohtuu, ja kaikki aloituspaikat ovat taas arvauksia', ({ kind, how, terrain }) => {
@@ -126,6 +127,20 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(f.m.foeBuildings.size).toBe(0);
     expect(f.m.foeHomes.length).toBeGreaterThan(1);
     expect(isFoe(foeBase(f.m))).toBe(false);
+  });
+
+  it('oma muisti ei näy pelaajan näkymässä, eikä aito tiedustelija muuta sitä', () => {
+    const f = field('classic');
+    seeOthers(f); byEyes(f);
+    const before = [...f.a.b.sighted.keys()];
+    expect(before.length).toBe(4);
+    goHome(f, visit(f, { x: 50.5, y: 50.5 })); // ei käynyt tukikohdassa: alue on sen piirroksessa tuntematon
+    expect([...f.a.b.sighted.keys()]).toEqual(before);
+    expect(f.m.foeBuildings.size).toBe(4);
+    const seat = createMatch({ seed: 'muisti', players: [{ faction: 'noble', team: 0, control: 'seat' }, { faction: 'brute', team: 1, control: 'seat' }] }).seat(0);
+    expect(seat.remembered!().has(1)).toBe(false);
+    expect(Object.keys(seat.view()).filter((k) => /sighted|remembered/.test(k))).toEqual([]);
+    expect(f.a.b.chart.buildings.size).toBe(0); // ihmisen kartalle ei tule mitään uutta
   });
 
   it('ilman väärennöstä tukikohta ei unohdu: tiedustelija näkee siitä vain osan, tai yksi rakennus on oikeasti tuhoutunut', () => {
