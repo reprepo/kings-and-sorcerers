@@ -2,14 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { createEconomy, runEconomy } from '../src/ai/economy';
 import type { Level } from '../src/ai/index';
-import { isleAt } from '../src/ai/isles';
+import { isleAt, islesOf } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
 import { createMind, type FoeBuilding, type Mind } from '../src/ai/mind';
 import { createNaval, runNaval, type Naval } from '../src/ai/naval';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
 import { createWar } from '../src/ai/war';
-import type { CommandSpec, GameView } from '../src/sim/types';
+import { T, type CommandSpec, type GameView } from '../src/sim/types';
 import { MIN, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
 
 const FAR = { x: 90.5, y: 5.5 }; // vihollisen koti: rikas saari C on siitä 74 ja kotoa 80 ruudun päässä
@@ -52,6 +52,40 @@ describe('minne', () => {
     };
     expect(lands(true)).toEqual({ again: false, waiting: false, freed: true });
     expect(lands(false).waiting).toBe(true);
+  });
+});
+
+describe('saarten numerot', () => {
+  // Tiedustelija löytää pienen saaren pohjoisesta: se saa numeron 1, ja muiden saarten numerot siirtyvät.
+  const discover = (m: Mind): void => {
+    for (let y = 2; y < 8; y++) for (let x = 45; x < 52; x++) m.land[y * m.mapSize + x] = T.GRASS;
+    m.isles = islesOf(m.land, m.mapSize, m.isles!.landVersion, m.tick, m.isles);
+  };
+  it('uuden saaren löytyminen ei unohda, minne äsken lähdettiin', () => {
+    for (const found of [false, true]) {
+      const s = stage((v) => harbour(v, 11)), m = mind(s, 'normal'), nav = navy(m);
+      runNaval(m, nav, null);
+      const first = sites(s)[0], before = isleAtSite(m, first);
+      nav.voyages.length = 0; s.orders.length = 0; m.held.clear();
+      if (found) discover(m);
+      expect(isleAtSite(m, first) !== before).toBe(found);
+      m.tick = s.view.tick += MIN; nav.nextSettle = 0;
+      runNaval(m, nav, null);
+      expect(sites(s).some((p) => isleAtSite(m, p) === isleAtSite(m, first)), `uusi saari ${found}`).toBe(false);
+    }
+  });
+
+  it('epäonnistunut valtaus kirjataan oikealle saarelle ja uusi rakennuspaikka haetaan sieltä', () => {
+    const s = stage((v) => { harbour(v, 11); Object.assign(v.own.find((u) => u.id === 100)!, { x: 30.5, y: 72.5 }); }), m = mind(s, 'normal'), nav = navy(m), b = isleAt(m.isles!, B);
+    nav.failed.set(b, 1); nav.spots.set(b, { x: 21, y: 75 });
+    nav.voyages.push({ kind: 'settle', phase: 'ashore', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: b, goal: { x: 21, y: 75 }, site: { x: 24, y: 73 }, back: { x: 54.5, y: 78.5 }, at: m.tick - 2 * MIN, due: m.tick, idle: new Map(), touch: new Map(), tries: 0 });
+    discover(m);
+    const now = isleAt(m.isles!, B);
+    expect(now).not.toBe(b);
+    runNaval(m, nav, null);
+    expect([...nav.failed]).toEqual([[now, 1]]);
+    const again = s.orders.filter((o) => o.kind === 'build' && o.building === 'main').map((o) => isleAtSite(m, o.points[0]));
+    expect(again).toEqual([now]);
   });
 });
 

@@ -197,6 +197,8 @@ export interface Naval {
   claimed: Map<number, number>;  // saari → milloin sinne lähdettiin viimeksi
   tries: Map<number, number>;    // yksikkö → monestiko sitä on yritetty hakea kotiin
   failed: Map<number, number>;   // saari → montako valtausta siellä on epäonnistunut (päärakennusta ei syntynyt)
+  spots: Map<number, Vec>;       // saari → kaivos, jonka vuoksi se on claimed- tai failed-muistissa (renumber)
+  numbered: number;              // Isles.version, jonka saarinumeroita muisti käyttää
   nextSettle: number; nextRescue: number; watchAt: number; repairAt: number; askedAt: number;
   recalled: Map<number, number>; // pimeässä seisova laiva → milloin se kutsuttiin kotiin (recallShips)
   shipGoal: number;
@@ -213,7 +215,7 @@ const fleets = new WeakMap<Mind, Naval>();
 export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
-    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), recalled: new Map(),
+    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), spots: new Map(), numbered: m.isles?.version ?? 0, recalled: new Map(),
     nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, settler: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {}, holds: {} },
   };
@@ -342,10 +344,34 @@ function pledgeOf(nav: Naval, m: Mind): Cost {
   return { gold: n * BUILDINGS.main.cost.gold, wood: n * BUILDINGS.main.cost.wood };
 }
 
+/**
+ * Saaret numeroidaan alusta aina, kun kartta muuttuu (isles.ts), joten uuden saaren löytyminen siirtää vanhojen numeroita.
+ * Valtausten muisti ja matkojen kohteet haetaan silloin uusille numeroille paikan perusteella. Muuten retki lähti heti
+ * uudestaan samaan paikkaan, ja epäonnistuminen kirjattiin väärälle saarelle.
+ */
+function renumber(m: Mind, nav: Naval): void {
+  if (nav.numbered === m.isles!.version) return;
+  nav.numbered = m.isles!.version;
+  const moved = (memory: Map<number, number>): Map<number, number> => {
+    const out = new Map<number, number>();
+    for (const [old, value] of memory) {
+      const at = nav.spots.get(old), now = at ? isleOf(m, at) : old;
+      if (now !== 0) out.set(now, Math.max(out.get(now) ?? -Infinity, value));
+    }
+    return out;
+  };
+  nav.claimed = moved(nav.claimed); nav.failed = moved(nav.failed);
+  nav.spots = new Map([...nav.spots.values()].map((at) => [isleOf(m, at), at]));
+  for (const v of nav.voyages) { const at = v.site ? v.goal : v.drop[0]; if (at) v.isle = isleOf(m, at) || v.isle; }
+  const c = nav.fleet.clearing;
+  if (c) c.isle = isleOf(m, c.drop) || c.isle;
+}
+
 // ---- Joka taisteluajatuksella ----
 
 export function runNaval(m: Mind, nav: Naval, threat: Threat | null): void {
   if (!m.isles) return;
+  renumber(m, nav);
   nav.shipGoal = shipGoal(m, nav);
   for (const v of [...nav.voyages]) stepVoyage(m, nav, v);
   if (m.tick >= nav.nextSettle) planSettle(m, nav);
@@ -645,6 +671,7 @@ function stepAshore(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): 
       m.game.command({ unitIds: workers.map((u) => u.id), kind: 'build', building: 'main', points: [site] });
       return;
     }
+    nav.spots.set(v.isle, v.goal);
     nav.failed.set(v.isle, (nav.failed.get(v.isle) ?? 0) + 1); // ensi kerralla muualle
   }
   if (v.kind === 'flee') nav.stats.flights++;
@@ -764,6 +791,7 @@ function planSettle(m: Mind, nav: Naval): void {
   const site = target.site;
   const v = embark(m, nav, 'settle', [...workers, ...guards], fleet.slice(0, 1), { isle: target.isle, goal: target.mine.at, drop, site },
     (u) => (u.kind === 'worker' ? [{ kind: 'build', building: 'main', points: [site] }] : []));
+  nav.spots.set(target.isle, target.mine.at);
   if (!v) { nav.claimed.set(target.isle, m.tick - 3 * MINUTE); hold('noDrop'); return; }
   nav.claimed.set(target.isle, m.tick);
   nav.stats.settles++;
