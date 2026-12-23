@@ -35,7 +35,7 @@ import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from 
 import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
 import { stepWeather } from './weather';
-import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
+import { canAssignMine, fleeStep, haulStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
 import { addUnit, alliesOf, dist, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
@@ -113,6 +113,7 @@ export function stepScenario(s: Scenario): boolean {
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.current?.kind === 'promote') promoteStep(w, u);
+    else if (u.current?.kind === 'deliver') haulStep(w, u);
     else if (u.current?.kind === 'mine') layStep(w, u);
     else if (u.current?.riders && ferryHold(w, u)) { /* autolautta odottaa matkustajia noutorannassa */ }
     else if (u.active !== null) followOrder(w, u);

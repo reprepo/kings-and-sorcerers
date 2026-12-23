@@ -169,7 +169,7 @@ describe('opastuskortin vapaaehtoinen kohta', () => {
     setLang('fi');
     panel.update(state, false);
     panel.update({ ...state, bodyFi: 'Paina Muta [N].' }, false);
-    expect(text()).toContain('Paina Muta [N].');
+    expect(text()).toContain('Paina Muta (n).'); // näppäin samassa muodossa kuin napissa
     panel.update({ ...state, bodyFi: 'Paina Muta [N].', tipFi: 'Uusi vinkki.' }, false);
     expect(text()).toContain('Uusi vinkki.');
   });

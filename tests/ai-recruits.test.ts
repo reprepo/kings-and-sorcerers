@@ -276,6 +276,14 @@ describe('griippiratsastaja (Noble)', () => {
       return o.s.orders.some((c) => c.targetId === 900);
     }), kind).toEqual([false, false, true]);
   });
+  it('tiedustelukonetta ja tiedustelulaivaa ei jahdata: griippi ei osu niihin', () => {
+    for (const kind of ['scoutPlane', 'scoutShip'] as const) {
+      const o = riders('hard', (v, h) => { v.enemies = [enemy(900, kind, h.x + 8, h.y - 8)]; }), g = createGriffins();
+      runGriffins(o.m, g);
+      expect(o.s.orders.some((c) => c.targetId === 900), kind).toBe(false);
+      expect(g.caught, kind).toBe(0);
+    }
+  });
   it('haavoittunut laskeutuu kotona lepäämään', () => {
     const o = riders('normal', (v) => { v.own.at(-1)!.hp = 30; });
     runGriffins(o.m, createGriffins());

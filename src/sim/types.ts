@@ -174,6 +174,8 @@ export interface Chart {
 }
 
 // ---- Käsky, jonka pelaaja antaa ----
+/** Jonosta poistettava rakennus: laji ja vasen yläruutu. */
+export interface Unqueue { building: BuildingKind; x: number; y: number }
 export interface CommandSpec {
   unitIds: number[];
   /** move = mene, attack = hyökkää alueelle, stop = seis, none = pelkkä asetusten muutos tai tilannekysely,
@@ -183,8 +185,9 @@ export interface CommandSpec {
    *  follow = seuraa omaa tai liittolaisen yksikköä (targetId), vartioi sitä ja auta sen toimissa.
    *  board = nouse oman kuljetuksen (targetId) kyytiin, unload = kuljetus lentää tai ajaa pisteeseen ja purkaa kaikki kyydissä olevat.
    *  mine = miinalaiva laskee merimiinat pisteisiin järjestyksessä.
-   *  gather koskee vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
-  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
+   *  deliver = työläinen vie kantamansa kuorman varastoon: rakennukseen buildingId tai lähimpään. points[0] ja resource kertovat, mistä lähin haetaan näytettäväksi.
+   *  gather ja deliver koskevat vain työläisiä, build ja assist työläisiä ja kuningasta, unload vain kuljetuksia. Muut yksiköt jätetään pois. */
+  kind: 'move' | 'attack' | 'stop' | 'none' | 'gather' | 'deliver' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine';
   /** Reittipisteet järjestyksessä, viimeinen on määränpää. Tyhjä, kun kind on stop, none, assist, repair, dismantle, follow, board tai yksikköloitsu.
    *  cast + pisteloitsu (POINT_SPELLS): yksi kohdepiste. gather: yksi piste kaivoksessa tai metsäruudussa. build: rakennuksen vasen yläruutu kokonaislukuina;
    *  muurille ja portille voi antaa monta ruutua, jotka rakennetaan järjestyksessä. */
@@ -205,26 +208,30 @@ export interface CommandSpec {
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
   building?: BuildingKind; // build
-  buildingId?: number;     // assist, repair, dismantle ja promote
+  buildingId?: number;     // assist, repair, dismantle, promote ja deliver
   spell?: SpellKind;       // cast
   looks?: UnitKind;        // jos annettu, valejoukot alkavat näyttää tältä taistelujoukolta
   /** Vaiheet, jotka tehdään tämän käskyn jälkeen järjestyksessä. Koko lista kulkee saman lähetin mukana. */
   then?: QueueStep[];
   /** true (Shift pohjassa) = käsky ja sen then-vaiheet lisätään joukon nykyisten käskyjen perään eivätkä korvaa niitä. */
   append?: boolean;
+  /** true (välilyönti pohjassa) = käsky ja sen then-vaiheet tehdään heti, ja keskeytynyt vaihe ja muu jono jatkuvat niiden jälkeen. Voittaa appendin. */
+  first?: boolean;
+  /** none: poistaa jonosta rakennuksen, jota ei ole vielä aloitettu. Muu jono jää. */
+  unqueue?: Unqueue;
   targetId?: number;  // cast: loitsun kohde. follow: seurattava yksikkö. board: kuljetus. attack: ensisijainen kohde (yksikkö tai rakennus), jos se on näkyvissä perillä
   own?: boolean;      // attack: targetId on oman puolen joukko tai rakennus, joka tuhotaan (ei kuningas eikä viimeinen päärakennus)
   /** Vedetty muodostelmaviiva (väh. 2 pistettä) move- tai attack-käskyssä: joukot sijoittuvat riveihin tätä viivaa pitkin. */
   line?: Vec[];
   /** Aluekäskyn säde ruutuina (BAR-tyyli: keskipiste on points[0]). */
   areaRadius?: number;
-  /** Resurssilaji aluekeruussa (gather + areaRadius). */
+  /** Resurssilaji aluekeruussa (gather + areaRadius) ja kuorman viennissä (deliver). */
   resource?: 'gold' | 'wood';
 }
 
 /** Jonon vaihe: käsky, joka alkaa, kun edellinen on valmis. Kentät kuten CommandSpecissä. */
 export type QueueStep = Pick<CommandSpec, 'points' | 'fight' | 'patrol' | 'ground' | 'own' | 'building' | 'buildingId' | 'targetId' | 'spell' | 'line' | 'areaRadius' | 'resource'>
-  & { kind: 'move' | 'attack' | 'gather' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
+  & { kind: 'move' | 'attack' | 'gather' | 'deliver' | 'build' | 'assist' | 'repair' | 'dismantle' | 'cast' | 'follow' | 'board' | 'unload' | 'promote' | 'mine' };
 
 /** Aktiivinen dynaaminen aluekäsky yksiköllä (BAR-tyyli). */
 export interface AreaOrderView {
@@ -418,7 +425,7 @@ export interface Resources { gold: number; wood: number; foodUsed: number; foodC
 /** Lähetetty käsky, jonka perillemenosta ei vielä tiedetä. seq = pelaajan oma juokseva numero. */
 export interface PendingView { seq: number; kind: CommandSpec['kind']; from: Vec; points: Vec[]; unitIds: number[] }
 /** Pelaajan omassa jonossa oleva, vielä aloittamaton rakennus (ei näy liittolaisille). */
-export interface PlannedBuildView { kind: BuildingKind; x: number; y: number }
+export interface PlannedBuildView { kind: BuildingKind; x: number; y: number; by: number[] } // by = työläiset, joiden jonossa se on
 /** Reitti, jota pelaaja uskoo joukkonsa kulkevan. Laskettu pelaajan kartasta, joten se voi kulkea väärän sillan yli. */
 export interface RouteView {
   kind: 'move' | 'attack';
