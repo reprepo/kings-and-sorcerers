@@ -1,6 +1,6 @@
 // Pelin julkinen rajapinta. Käyttöliittymä tuo säännöistä vain tämän, types.ts:n ja data.ts:n.
 import { formatLieMsg } from '../i18n';
-import { buildingView, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
+import { buildingView, gearSeen, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
 import { canTrain, cancelBuild, cancelTrain, cancelTrainKind, missingFor, setProdMode, setQuota, setRally, setRepeat, train } from './buildings';
 import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
 import { lieEntriesOf } from './envoy';
@@ -361,7 +361,7 @@ export function revealOf(s: Scenario, me: PlayerId): RevealView {
     buildings: w.buildings.map((o) => {
       const owner = w.players[o.owner];
       return {
-        ...buildingView(o), team: sideOf(team, o),
+        ...buildingView(o), ...gearSeen(w, o), team: sideOf(team, o),
         ...(w.colored ? { faction: owner.faction, color: owner.color } : {}),
       };
     }),
