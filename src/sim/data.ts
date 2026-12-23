@@ -391,6 +391,8 @@ export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Co
   return { cost: { gold: cost.gold * REPAIR.cost, wood: cost.wood * REPAIR.cost }, seconds: seconds * REPAIR.time };
 }
 export const MINI_RADIUS = 8; // minikomentajan käskyalue ruutuina
+/** Näin lähellä omaa rakennusta (ruutuina sen keskeltä) vihollinen tai osuma on tukikohdassa: ilmoitus lokiin ja hätäkello. */
+export const NEAR_BASE = 14;
 /** Aluevahinkoa ampuvien yksiköiden räjähdyssäde ruutuina (voivat ampua maapisteeseen a-komennolla). */
 export const GROUND_SPLASH: Partial<Record<UnitKind, number>> = {
   catapult: SPLASH.radius, flyingWagon: SPLASH.radius, bomber: SPLASH.radius, battleship: SPLASH.radius,

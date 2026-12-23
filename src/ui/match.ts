@@ -38,7 +38,7 @@ import {
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
 import { canForge, castGuide, spellsFor, type SpellTarget, thrallHelp } from './magic';
-import { allShips, beyondWading, boardWarning, cannotHitReason, nearestSea, ordersIntoWater, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from './sea';
+import { allShips, beyondWading, boardWarning, cannotDig, cannotHitReason, nearestSea, ordersIntoWater, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -1731,7 +1731,13 @@ export class Match {
   toggleBurrow(): void {
     const tut = this.tutorialPerms();
     if (tut && !tut.commands.burrow) { this.denyLocked(); return; }
-    this.order({ type: 'burrow', on: nextBurrow(this.units(), this.requested) });
+    const on = nextBurrow(this.units(), this.requested);
+    if (on && cannotDig(this.knownAt, this.units())) {
+      this.audio.play('uiError');
+      this.hud.say(tr('M.O.L.E cannot burrow in water or on ice', 'M.O.L.E ei voi kaivautua vedessä eikä jäällä'));
+      return;
+    }
+    this.order({ type: 'burrow', on });
   }
   /** Kilpimuuri (X): kilpimiehet suojaavat takanaan olevia nuolilta ja kulkevat hitaammin. */
   toggleShieldWall(): void {

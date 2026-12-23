@@ -6,7 +6,7 @@ import { canPlaceOn, dropInherited, foodCap, missingFor, queuedFood } from './bu
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, TRANSPORT_SLOTS, canAutocast, gearOf, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
+import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, NEAR_BASE, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, TRANSPORT_SLOTS, canAutocast, gearOf, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf, type Forgery } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -43,7 +43,6 @@ const MERGE_EVERY = 10;
 const WORTHWHILE_TILES = 12;  // näin monesta uudesta ruudusta kannattaa kertoa
 const ALARM_GAP = 30 * TPS;
 const REPEAT_GAP = 2 * TPS;   // sama rakentamisen ongelma kerrotaan vain kerran, vaikka rakentajia olisi monta
-const NEAR_BASE = 14;
 const WALL_MAX = 200;         // muuriruutuja yhdessä käskyssä
 const LATE_FACTOR = 1.5;      // lähetin matka-arvion vara
 const LATE_EXTRA = 20 * TPS;
@@ -410,15 +409,16 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, own: steps[0].own, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
   const target = given.ferry && !given.append && !rest ? ferryTarget(w, b, steps[0]) : null;
+  const ashore = target && !isSea(planningMap(b)[tileOf(target, w.mapSize)]) ? target : null; // käsky maalle
   // Valittu autolautta, jolla on jo matkustajia kyydissä: käsky maalle koskee heitä, ja lautta purkaa heidät sinne. Pelkkä liikekäsky
   // jättäisi heidät ruumaan. Ne, jotka ovat jo menossa samaan paikkaan töihin, jatkavat käskyään.
   const picked = new Set([...group.map((g) => g.id), ...(given.party ?? [])]);
   const ships = given.append || (wanted.length === 0 && given.kind !== 'stop') ? [] : group.filter((g) => isCarrier(g.kind)); // näiden matka vaihtuu
   for (const one of steps) if (one.kind === 'board') { const g = b.ghosts.get(one.targetId ?? 0); if (g?.cargo.length === 0) delete g.detour; } // tyhjä laiva lastataan käsin
   let mates: readonly number[] = given.party ?? [], detour: Ghost[] = [];
-  if (target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
+  if (ashore) {
     // Jos kohteen rantaan ei pääse tai sitä ei tunneta (sumu), laiva menee itse sinne päin lasteineen.
-    const laden = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g)), full = laden.filter((g) => ferryDrop(planningMap(b), target, g));
+    const laden = [...picked].flatMap((id) => b.ghosts.get(id) ?? []).filter((g) => ferrying(w, b, g)), full = laden.filter((g) => ferryDrop(planningMap(b), ashore, g));
     detour = laden.filter((g) => !full.includes(g));
     if (full.length > 0) {
       const riders = full.map((g) => cargoOf(w, b, g));
@@ -426,7 +426,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
       group = group.flatMap((g) => {
         const i = full.indexOf(g);
         if (i < 0) return [g];
-        return riders[i].flatMap((id) => b.ghosts.get(id) ?? []).filter((r) => steps.some((one) => willDo(r.kind, r.thrall, one) && one.targetId !== r.id) && !bound(w, b, r, steps[0], target));
+        return riders[i].flatMap((id) => b.ghosts.get(id) ?? []).filter((r) => steps.some((one) => willDo(r.kind, r.thrall, one) && one.targetId !== r.id) && !bound(w, b, r, steps[0], ashore));
       });
       group = [...new Set(group)]; // sekä laiva että sen matkustajat voivat olla valittuna
       if (group.length === 0) return;
@@ -456,7 +456,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   // Lautta lähtee lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee matkustajat takaisin ruumaan. Heillä
   // itsellään ei ole käskyä.
   const go = main?.steps[0];
-  if (main && go && (go.kind === 'unload' || ((go.kind === 'move' || go.kind === 'follow') && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])))) {
+  if (main && go && (go.kind === 'unload' || ((go.kind === 'move' || go.kind === 'follow') && ashore))) {
     if (go.kind === 'unload' && loaded.length > 0 && group.every((g) => loaded.includes(g))) go.ferried = true; // seuraava käsky maalle vie heidät sinne
     const full = loaded.filter((g) => !g.live);
     if (full.length > 0) go.mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, b, g)], order: { ...main, steps: [] } }));

@@ -1,6 +1,6 @@
 // Autolautan kohtaamispaikka: joukko ja kuljetus lähtevät toisiaan vastaan, ja paikka lasketaan vain omistajan tiedoista.
 import { describe, expect, it } from 'vitest';
-import { planFerry, type Carrier, type Rider } from '../src/sim/ferry';
+import { ferryDrop, planFerry, type Carrier, type Rider } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
@@ -60,6 +60,26 @@ describe('lautta ja joukko kohtaavat', () => {
     const to = { x: 62.5, y: 70.5 }, us = [rider(1, 29.5, 30.5)];
     const now = planFerry(map(), to, us, [ship(33.5, 70.5)])!.trips[0], later = planFerry(map(), to, us, [ship(33.5, 70.5, { delay: 10 * TPS })])!.trips[0];
     expect(later.board.y).toBeGreaterThan(now.board.y);
+  });
+
+  describe('laiva tutkimattomassa ruudussa lähellä maata', () => {
+    // Salmen keskellä on tuntematon laikku, ja laivan vieressä yksi tunnettu maaruutu: laikku lasketaan silloin mahdolliseksi maaksi.
+    const fog = (t: Uint8Array): void => { isles(t); for (let y = 36; y <= 44; y++) for (let x = 35; x <= 41; x++) t[idx(x, y)] = T.UNKNOWN; t[idx(38, 40)] = T.GRASS; };
+    const c = ship(37.5, 40.5), to = { x: 62.5, y: 40.5 };
+    it('purkuranta löytyy', () => {
+      expect(ferryDrop(map(fog), to, c)).toEqual(ferryDrop(map(), to, c));
+    });
+    it('laiva kelpaa lautaksi ja noutaa joukon rannasta', () => {
+      const plan = planFerry(map(fog), to, [rider(1, 29.5, 40.5)], [c])!;
+      expect(plan.stranded).toEqual([]);
+      expect(plan.trips[0].pickup.x).toBeLessThan(33);
+      expect(plan.trips[0].drop.x).toBeGreaterThan(44);
+      expect(plan.trips[0].carrier).toEqual(c);
+    });
+    it('maan ympäröimä tuntematon lampi ei kelpaa mereksi', () => {
+      const pond = (t: Uint8Array): void => { isles(t); for (let y = 38; y <= 42; y++) for (let x = 10; x <= 14; x++) t[idx(x, y)] = T.UNKNOWN; };
+      expect(ferryDrop(map(pond), to, ship(12.5, 40.5))).toBeNull();
+    });
   });
 
   it('ilmakuljetusta vastaan kävellään kohteen suuntaan', () => {

@@ -57,9 +57,11 @@ const FIRST = {
   pura: (o: ReturnType<typeof voyage>): Partial<CommandSpec> => ({ kind: 'unload', points: [o.C] }),
 };
 describe('kaukainen lautta: klikkaus C ja sitten koti', () => {
+  // Siemenillä testi16, testi33 ja testi36 laiva on käskyn hetkellä pelaajalle tutkimattomassa ruudussa lähellä maata. Se sai ennen kotiin
+  // pelkän siirtokäskyn, koska sen merta ei tunnistettu: joukot jäivät kotirannassa kyytiin (ferry.ts, afloat).
   // Pitkä väli vain kahdella siemenellä: muilla toinen viejä ei aina löydä tiedustelijaa seurannutta laivaa tuntemattomalta mereltä
   // (pelaaja saa siitä ilmoituksen).
-  for (const [seed, waits] of [['testi0', [1, 3, 20]], ['testi1', [1, 3, 20]], ['testi2', [1, 3]], ['testi3', [1, 3]]] as const) for (const first of ['seuraa', 'liiku', 'pura'] as const) for (const wait of waits) it(`${seed}, ensin ${first}, väli ${wait} s: joukot ovat kotona`, () => {
+  for (const [seed, waits] of [['testi0', [1, 3, 20]], ['testi1', [1, 3, 20]], ['testi2', [1, 3]], ['testi3', [1, 3]], ['testi16', [3]], ['testi33', [3]], ['testi36', [3]]] as const) for (const first of ['seuraa', 'liiku', 'pura'] as const) for (const wait of waits) it(`${seed}, ensin ${first}, väli ${wait} s: joukot ovat kotona`, () => {
     const o = voyage(seed);
     expect(o.where()).toEqual(Array(4).fill('laivassa'));
     o.send(FIRST[first](o)); o.run(wait * TPS);
