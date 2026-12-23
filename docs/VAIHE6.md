@@ -961,6 +961,23 @@ Kolmas mittaus, pohja 2d1a3a2, raja 60 min. Siemeniä ei ollut käytetty aiemmin
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f0 → h4-f35. h4-f0 jumittuu eri vikaan (kohta T). h4-f35:ssä p0 etsii viimeisen vihollisen kuningasta raunioilta 33,7–42,9 minuutissa, ja testi vaatii nyt, että etsintä alkoi raunioilta.
 - **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.
 
+## Raunioiden jälkeen tutkimattomiin aloituspaikkoihin (23.12.2026)
+
+Vika: kun vihollisen laajennus oli tyhjän aloituspaikan vieressä eikä oikeaa kotia ollut nähty, laajennus kirjautui sen kodiksi. Sen tuhouduttua botti etsi kuningasta raunioilta ja hajaantui sitten haravoimaan pienin ryhmin, vaikka oikea koti oli yhä karsimattomien arvausten listalla (`foeHomes`). Tornikorjauksen haarassa h4-f57:n molemmat viimeiset botit tekivät tämän noin 20 minuutista loppuun.
+
+Sääntö nyt (`src/ai/mind.ts`: `foeBase`, `nextGuess`, `combThrough`; `src/ai/war.ts`: `siege`): kun rauniot on tutkittu tyhjin toimin, armeija jatkaa koossa tutkimattomiin aloituspaikkoihin, raunioita lähin ensin. Vasta niiden jälkeen se haravoi. Vuorten sulkemaan paikkaan ei yritetä, ja uudet rauniot aloittavat etsinnän alusta. Sääntö koskee vain vapaan ottelun kahta viimeistä pelaajaa, ei Saaristoa.
+
+Mittaus: FFA, kolme vaikeaa, kartta 166, raja 60 min, 20 siementä (h4-f50…f57, f64…f75), pohja 496d9cf.
+
+| | Ratkesi | Kesto keskimäärin |
+| --- | --- | --- |
+| pohja | 20/20 | 40,2 min |
+| korjaus | 20/20 | 41,0 min |
+
+13 ottelussa voittaja, kesto ja tornimäärät pysyivät samoina. h4-f71 hidastui 29,3 → 48,9 minuuttiin, ja h4-f57 nopeutui 39,1 → 36,6. Otteluissa ei siis näy keskimääräistä hyötyä. Hyöty näkyy tornikorjauksen haarassa: h4-f57:ssä botti löysi vihollisen kodin 36. minuutilla, kun sitä ei ennen löytynyt lainkaan. Se ottelu jäi silti ratkeamatta, koska molemmilta loppui kulta.
+
+Testit: `tests/ai-ffa-ruins.test.ts`.
+
 ## Pyyhitty tukikohta (23.12.2026)
 
 Käyttäjän havainto: tekoäly ei unohda vihollistukikohdan paikkaa, vaikka sen tiedustelijan kartasta pyyhkii tukikohdan kaikki merkinnät. Syitä oli kolme (`src/ai/mind.ts`):
