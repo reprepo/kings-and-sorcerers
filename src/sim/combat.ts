@@ -4,12 +4,12 @@ import { buildingLight, lightTo, sightTo, unitSight } from './climate';
 import { BUILDINGS, RAISED, canAimTower, isBuildingUpgrade } from './data';
 import { followLeader } from './follow';
 import { diveOf, snatches } from './griffins';
-import { findPath, lineClear, walkable } from './path';
+import { findPath, lineClear, strikeSpot, walkable, type Way } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, idx, inMap, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
-import { STATS, TOWERS, canKite, groundGun, hitsBuildings, shootsRunning, strikesOnOrder, wayOf, type Weapon } from './units';
+import { STATS, TOWERS, SPOT_SLACK, canKite, flies, groundGun, hitsBuildings, layerOf, shootsRunning, strikeRange, strikesOnOrder, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
 import { isShip } from './data';
-import { follow, halt, plan, roughFor, steer } from './movement';
+import { follow, halt, mayWade, plan, roughFor, steer } from './movement';
 import { isSea } from './regions';
 import { centreOf, rectDist, ringSpot, seaSpot, type Rect } from './places';
 import { detonate } from './powder';
@@ -121,7 +121,7 @@ export function fightStep(w: World, u: Unit): boolean {
   const leader = u.followId !== 0 ? followLeader(w, u) : undefined;
   let target = u.target !== 0 ? w.byId.get(u.target) : undefined;
   if (target) {
-    const bad = !hostile(u.team, target) || spared(u.team, target) || !(noticeable(w, target) || namedTree(u, target)) || !aimsAt(u, weapon, target) || dist(u, target) < weapon.minRange;
+    const bad = !hostile(u.team, target) || spared(u.team, target) || !(noticeable(w, target) || namedTree(u, target)) || !aimsAt(u, weapon, target) || dist(u, target) < weapon.minRange || shipTooFar(u, weapon, target);
     if (bad) {
       target = undefined;
     } else if (!(canSee(w, u, target) || (leader !== undefined && dist(u, leader) <= leashOf(u) && canSee(w, leader, target)))) {
@@ -138,7 +138,7 @@ export function fightStep(w: World, u: Unit): boolean {
     }
   }
   // Paikkansa pitävä ei lähde kantamalta poistuneen perään, paitsi hyökkäysalueella.
-  if (target && holding(u) && dist(u, target) > weapon.range && !inArea(u, target, 1.5)) target = undefined;
+  if (target && holding(u) && dist(u, target) > strikeRange(weapon, target) && !inArea(u, target, 1.5)) target = undefined;
   if (u.target !== 0 && !target) u.target = 0;
 
   // Takaa-ajon raja. Vartija pysyy suojeltavansa lähellä; hyökkäysalueella taistellaan niin kauan kuin kohde on alueella.
@@ -181,6 +181,18 @@ export function fightStep(w: World, u: Unit): boolean {
   approachAndStrike(w, u, target);
   return u.target !== 0;
 }
+
+const SHIP_GRAB = 3; // näin läheltä lyövä joukko käy itsestään laivan kimppuun, eikä se seuraa laivaa tätä kauemmas paikastaan
+
+/** Onko kohde merellä ja ase lyömäase: silloin kohteeseen yltää vain rannasta tai rantavedestä. */
+const fromShore = (u: Unit, weapon: Weapon, t: Unit): boolean => weapon.look === 'melee' && layerOf(t) === 'sea' && !snatches(u, t);
+
+/** Käskikö pelaaja tämän laivan kimppuun: klikattu kohde tai laiva hyökkäysalueella. */
+const sentAt = (u: Unit, t: Unit): boolean => u.active !== null && (u.active.targetId === t.id || inArea(u, t, 1.5));
+
+/** Onko laiva lyövälle joukolle liian kaukana: itsestään ei lähdetä sen perään rantaa pitkin. Käskystä lähdetään. */
+const shipTooFar = (u: Unit, weapon: Weapon, t: Unit): boolean =>
+  fromShore(u, weapon, t) && !sentAt(u, t) && (dist(u, t) > SHIP_GRAB || (u.engageFrom !== null && dist(u.engageFrom, t) > SHIP_GRAB + 1));
 
 /** Voiko yksikkö tähdätä kohteeseen. Tulilaiva tähtää vain laivoihin, ei soutuveneisiin. Lentävä griippi yltää myös soutajaan ja viestikyyhkyyn. */
 const aimsAt = (u: Unit, weapon: Weapon, t: Unit): boolean => (canAim(weapon, t) && (u.kind !== 'fireShip' || isShip(t.kind))) || (u.kind === 'griffinRider' && snatches(u, t));
@@ -363,9 +375,12 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
       (mode === 'any' && (inAcquire || provoked || guardCall || guardNear || helped)) ||
       (mode === 'retaliate' && (provoked || guardCall || helped || (t === current && (d <= range || (defends && d <= ASSIST_REACH && w.tick - t.foughtAt <= DEFEND_TICKS)))));
     if (!allowed) continue;
+    const ship = fromShore(u, weapon, t);
+    if (ship && (shipTooFar(u, weapon, t) || (!flies(u.kind) && !strikeSpot(u.nav, u, t, strikeRange(weapon, t) - SPOT_SLACK)))) continue;
     const until = u.rejected.get(t.id);
     if (until !== undefined && d > range) { if (until > w.tick) continue; u.rejected.delete(t.id); }
     let score = d;
+    if (ship) score += 200; // maalla olevat viholliset ensin
     if (!looksArmed(t) && !hunted) {
       // Rakennus, jota jo lyödään, kiinnostaa enemmän kuin kauempana juokseva aseeton.
       if (u.siege && d > range + 1) continue;
@@ -389,10 +404,10 @@ function chooseTarget(w: World, u: Unit, current: Unit | undefined, mode = engag
 
 /** Pääseekö kohteen luo järkevää reittiä (ei esimerkiksi joen yli kaukaa kiertäen). */
 function reachable(w: World, u: Unit, t: Unit): boolean {
-  const range = rangeOf(w, u);
+  const range = strikeRange(weaponOf(w, u)!, t);
   if (dist(u, t) <= range) return true;
   if (u.rooted) return false;
-  const way = wayOf(u), N = mapSizeOf(u.nav);
+  const way = chaseWay(u, t), N = mapSizeOf(u.nav);
   const avoidIce = u.nav[tileOf(u, N)] !== T.ICE && u.nav[tileOf(t, N)] !== T.ICE;
   if (lineClear(u.nav, u, t, way, avoidIce)) return true;
   const path = findPath(u.nav, u, t, way);
@@ -402,10 +417,12 @@ function reachable(w: World, u: Unit, t: Unit): boolean {
   }
   return false;
 }
+/** Kulkutapa kohteen luo: laivan luo saa kahlata. */
+const chaseWay = (u: Unit, t: Unit): Way => (layerOf(t) === 'sea' && wayOf(u) === 'walk' && mayWade(u) ? 'wade' : wayOf(u));
 const tileCentre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 
 function approachAndStrike(w: World, u: Unit, t: Unit): void {
-  const range = rangeOf(w, u);
+  const gun = weaponOf(w, u)!, range = strikeRange(gun, t);
   if (dist(u, t) <= range) {
     if (u.goal) halt(u);
     u.spot = null;
@@ -417,16 +434,25 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
   if (u.rooted || u.landed) return;
   if (shootsRunning(u.kind)) passingShot(w, u); // matkalla kohteen luo ammutaan muita kantamalla olevia
   const N = w.mapSize, avoidIce = u.nav[tileOf(u, N)] !== T.ICE && u.nav[tileOf(t, N)] !== T.ICE;
-  if (lineClear(u.nav, u, t, wayOf(u), avoidIce, isShip(u.kind) ? roughFor(w, u) : null)) {
+  const way = chaseWay(u, t);
+  if (lineClear(u.nav, u, t, way, avoidIce, isShip(u.kind) ? roughFor(w, u) : null)) {
     if (u.goal) halt(u);
+    if (way === 'wade') u.wade = true;
     steer(w, u, t);
     return;
   }
-  const aiming = u.goal !== null && u.goal === u.spot && dist(u.spot, t) <= range; // kävelee jo ampumapaikalle
-  if (!aiming && (!u.goal || dist(u.goal, t) > 1.5)) {
+  if (way === 'wade' || (u.wading && fromShore(u, gun, t))) { // laivan luona on tietty paikka, josta siihen yltää
     u.spot = null;
-    plan(w, u, vec(t));
-    if (roundabout(u, dist(u, t)) && (u.spot = shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
+    const at = strikeSpot(u.nav, u, t, range - SPOT_SLACK);
+    if (at && (!u.goal || dist(u.goal, t) > range)) plan(w, u, at);
+    else if (!u.goal) plan(w, u, vec(t));
+  } else {
+    const aiming = u.goal !== null && u.goal === u.spot && dist(u.spot, t) <= range; // kävelee jo ampumapaikalle
+    if (!aiming && (!u.goal || dist(u.goal, t) > 1.5)) {
+      u.spot = null;
+      plan(w, u, vec(t));
+      if (roundabout(u, dist(u, t)) && (u.spot = shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
+    }
   }
   if (follow(w, u)) { // polku loppui, mutta kohde ei ole kantamalla
     u.rejected.set(t.id, w.tick + REJECT_TICKS);

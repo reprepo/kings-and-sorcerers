@@ -11,10 +11,10 @@ import { minedFor, sailToSpot } from './mines';
 import { fakeTreeUnit } from './powder';
 import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
-import { slotsAround } from './path';
+import { shallow, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, takesLoad, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Unqueue, type Vec } from './types';
-import { canAttack, canAttackGround, fellsTrees, flies, isShip } from './units';
+import { canAttack, canAttackGround, canWade, fellsTrees, flies, isShip, layerOf, strikesFromShore } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, reachableDrop, siteGone, skipSite } from './workers';
@@ -103,11 +103,12 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
       ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at }
       : isLine
         ? formationTargets(one.line!, at, chart)
-        : orderTargets(one.points, at, chart, iceRisky(w));
+        : orderTargets(one.points, at, chart, iceRisky(w), one.kind === 'attack');
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
       targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' || one.kind === 'deliver' ? one.buildingId ?? 0 : 0, chart, from,
       ...(mined ? { mined } : {}),
+      ...(t.wet ? { wet: true } : {}),
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -138,7 +139,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   return order;
 }
 
-interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
+interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec; wet?: true }
 
 /** Partion viimeinen vaihe: jokainen palaa omaan lähtöpaikkaansa, ja kierros alkaa alusta (BAR Patrol). */
 function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: Vec): Step {
@@ -152,8 +153,9 @@ function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: V
   };
 }
 
-/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja. */
-export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false): Targets {
+/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja,
+ *  attack = hyökkäyskäsky: rantaveteen menevät vain lyövät, ja ampujat jäävät maalle. */
+export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false, attack = false): Targets {
   const N = mapSizeOf(chart);
   // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun ryhmän puolelle.
   let from: Vec | undefined;
@@ -179,8 +181,14 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const end = points[points.length - 1]!;
   const fliers = group.filter((g) => flies(g.kind)), ships = group.filter((g) => isShip(g.kind));
   const walkers = fliers.length > 0 || ships.length > 0 ? group.filter((g) => !flies(g.kind) && !isShip(g.kind)) : group;
-  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce) : [];
-  const slots = assignSlots(points, spots, walkers);
+  // Rantaveteen käsketyt kahlaavat sinne. Muuten paikat ovat aina maalla, ja pyörillä kulkevat jäävät rannalle.
+  const waders = inMap(Math.floor(end.x), Math.floor(end.y), N) && shallow(chart, tileOf(end, N), N) ? walkers.filter((g) => (attack ? strikesFromShore : canWade)(g.kind)) : [];
+  const wet = waders.length > 0 ? slotsAround(chart, end, waders.length, prev, avoidIce, 'wade') : [];
+  const dry = waders.length > 0 ? walkers.filter((g) => !waders.includes(g)) : walkers;
+  const land = dry.length > 0 || (walkers.length === 0 && ships.length === 0) ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce).filter((p) => wet.every((o) => dist(o, p) > 0.4)).slice(0, Math.max(1, dry.length)) : [];
+  const spots = [...wet, ...land];
+  const slots = assignSlots(points, wet.length > 0 ? land : spots, dry);
+  if (wet.length > 0) for (const [id, at] of assignSlots(points, wet, waders)) slots.set(id, at);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
   // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lippulaiva valitsee ensin ja jää laivaston keskelle, ja muista
@@ -189,7 +197,7 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const fleetOrder = ships.slice().sort((a, b) => turn(a) - turn(b) || dist(a, end) - dist(b, end) || a.id - b.id);
   const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
   fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
-  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
+  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end), ...(wet.length > 0 ? { wet: true as const } : {}) };
 }
 
 export { SHIP_LENGTH };
@@ -629,7 +637,9 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     ...(step.patrol && step.kind === 'move' ? { patrol: true } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
-  if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {
+  // Laivaa se lyö vain pinnalta.
+  const prey = targetId ? w.byId.get(targetId) : undefined;
+  if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && !(prey && layerOf(prey) === 'sea') && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {
     u.wantBurrow = true; u.autoDig = true;
   }
   return true;

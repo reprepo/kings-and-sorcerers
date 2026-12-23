@@ -2,9 +2,9 @@
 // vierittämisen sijaan. Rakentajan paneeli ei levene: rakennusvalikko on aina käskyjen yläpuolella, ja matalassa ikkunassa napit tiivistyvät.
 
 /** Kokeillaan järjestyksessä: yksi palsta, kaksi kapeaa (näytön keskikohta jää näkyviin), kaksi, kolme, ja kolme ilman yksittäisten lajien omia osia. */
-const LEVELS = ['', 'leveys-2 kapeat', 'leveys-2', 'leveys-3', 'leveys-3 karsittu'];
+const LEVELS = [[], ['leveys-2', 'kapeat'], ['leveys-2'], ['leveys-3'], ['leveys-3', 'karsittu']];
 /** Rakennusvalikon kanssa yksi palsta, jonka jokaisella tasolla on oma vakiokorkeutensa (style.css): napit kahdessa, kolmessa tai neljässä sarakkeessa. */
-const BUILDER_LEVELS = ['rakentaja', 'rakentaja tiivein-1', 'rakentaja tiivein-1 tiivein-2'];
+const BUILDER_LEVELS = [['rakentaja'], ['rakentaja', 'tiivein-1'], ['rakentaja', 'tiivein-1', 'tiivein-2']];
 const CHECK_MS = 250; // saman valinnan sisältö tarkistetaan enintään näin usein, jotta iso taistelu ei hidastu
 
 type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
@@ -47,7 +47,7 @@ export class PanelFit {
     // Paneelin oma koko muuttuu myös mittauksesta, mutta saman valinnan aikana paneeli vain levenee, joten ketju päättyy.
     if (!this.boxes.has(box)) { this.boxes.add(box); this.watch.observe(box); }
     this.last = { box, selection };
-    const key = `${selection}|${innerWidth}x${innerHeight}|${box.querySelector('.rakenna:not([hidden])') ? 'rakentaja' : ''}`, now = performance.now();
+    const builder = !!box.querySelector('.rakenna:not([hidden])'), key = `${selection}|${innerWidth}x${innerHeight}|${builder}`, now = performance.now();
     if (key === this.key && now - this.checked < CHECK_MS) {
       this.later ||= window.setTimeout(() => { this.later = 0; if (this.last) this.update(this.last.box, this.last.selection); }, CHECK_MS);
       return;
@@ -60,7 +60,7 @@ export class PanelFit {
     if (!box.offsetHeight) return;
     let level = key === this.key ? this.level : 0;
     this.key = key; this.content = content;
-    this.levels = key.endsWith('rakentaja') ? BUILDER_LEVELS : LEVELS;
+    this.levels = builder ? BUILDER_LEVELS : LEVELS;
     this.set(level);
     while (level < this.levels.length - 1 && this.overflows(box)) this.set(++level);
     this.level = level;
@@ -72,8 +72,8 @@ export class PanelFit {
     if (this.last) this.update(this.last.box, this.last.selection);
   }
   private set(level: number): void {
-    this.corner.classList.remove(...[...LEVELS, ...BUILDER_LEVELS].flatMap((l) => l.split(' ')).filter(Boolean));
-    this.corner.classList.add(...this.levels[level]!.split(' ').filter(Boolean));
+    this.corner.classList.remove(...LEVELS.flat(), ...BUILDER_LEVELS.flat());
+    this.corner.classList.add(...this.levels[level]!);
   }
   private overflows(box: HTMLElement): boolean {
     // Kapeissa palstoissa myös leveys voi loppua kesken.
