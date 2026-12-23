@@ -204,4 +204,19 @@ describe('jää', () => {
     expect(gap(near, p(36.5, 30.5))).toBeLessThan(1);
     expect(near.wading).toBe(false);
   });
+  it('kun jää sulaa, sinne ei kahlata: joukon paikka tai käskyn maali oli jäällä, mutta joukko itse muualla', async () => {
+    const { drownAt, forgetIce } = await import('../src/sim/climate');
+    const { changeTerrain } = await import('../src/sim/movement');
+    const a = beach((t) => { strait(t); for (const y of [30, 40]) t[idx(40, y)] = T.ICE; });
+    const away = a.put(0, 'swordsman', 37.5, 30.5), going = a.put(0, 'archer', 25.5, 40.5), tiles = [idx(40, 30), idx(40, 40)];
+    away.post = p(40.5, 30.5);
+    a.command({ unitIds: [going.id], points: [p(40.5, 40.5)], returnHome: false });
+    a.run(2 * TPS);
+    expect(going.x).toBeLessThan(39);
+    changeTerrain(a.w, tiles, T.WATER, null);
+    drownAt(a.w, new Set(tiles));
+    forgetIce(a.w, tiles, new Set(tiles));
+    a.run(12 * TPS);
+    for (const u of [away, going]) { expect(u.dead).toBe(false); expect(wet(a, u)).toBe(false); }
+  });
 });

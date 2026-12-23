@@ -355,9 +355,10 @@ export function stampBuildings(w: World, u: Unit): void {
 
 /** Saako yksikkö lähteä kahlaamaan laivan luo. Työläinen ja vakooja lyövät vain hyökkäyskäskystä. */
 export const mayWade = (u: Unit): boolean => strikesFromShore(u.kind) && !u.burrowed && (!strikesOnOrder(u.kind) || u.active?.kind === 'attack');
-/** Onko maali rantavedessä, johon yksikkö on käsketty: käskyn oma paikka tai paikka, johon se jäi käskyn jälkeen. Työ, kyytiin nousu ja seuraaminen hoituvat maalta. */
+/** Onko maali rantavedessä, johon yksikkö on käsketty: käskyn oma paikka tai paikka, johon se jäi käskyn jälkeen. Jäälle annettu
+ *  käsky ei vie veteen, kun jää on sulanut (Step.wet). Työ, kyytiin nousu ja seuraaminen hoituvat maalta. */
 const sentToWater = (u: Unit, goal: Vec): boolean => canWade(u.kind) && !u.burrowed && !u.oars
-  && (goal === u.post || (u.active !== null && (u.current === null || u.current.kind === 'move' || u.current.kind === 'attack') && goal === u.active.points[u.active.points.length - 1]));
+  && (goal === u.post || (u.active !== null && u.current?.wet === true && goal === u.active.points[u.active.points.length - 1]));
 
 /** Laskee reitin maaliin. */
 export function plan(w: World, u: Unit, goal: Vec): void {

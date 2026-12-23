@@ -1233,3 +1233,21 @@ Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löyt
 Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Uusi sääntö tekoälylle: joutilas laiva siirtyy vähintään 5 ruudun päähän vihollisen lyövästä joukosta, joka on alle 3,5 ruudun päässä (`offShore`, `src/ai/fleet.ts`). Matkalla olevaan, lastaavaan tai purkavaan laivaan se ei koske.
 
 Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, siemenet saari21–saari26, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Kahlaamisen kanssa ratkeaa vähintään yhtä monta ottelua kuin ennen, miinus yksi, ja ratkenneiden keskikesto pitenee enintään 20 %.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| saari21 | ei ratkennut | 22,8 |
+| saari22 | 20,6 | 20,6 |
+| saari23 | ei ratkennut | 29,5 |
+| saari24 | 38,7 | 35,8 |
+| saari25 | 41,9 | 31,1 |
+| saari26 | 23,6 | 25,5 |
+| **Ratkesi** | **4/6** | **6/6** |
+| **Ratkenneiden keskiarvo** | **31,2** | **27,6** |
+
+Raja täyttyy. Kuusi ottelua ei riitä osoittamaan, että ottelut lyhenivät. Ottelut paljastivat kaksi vikaa, jotka korjattiin ennen näitä lukuja:
+
+- **Tekoälyn siirtokäsky osui rantaveteen**, ja jousimiehet jäivät sinne seisomaan (saari21: yli 3 000 yksikkösekuntia). Nyt tekoäly siirtää maalin viereiseen maaruutuun (`ashore`, `src/ai/mind.ts`).
+- **Jään sulaminen jätti joutilaat veteen**, koska niiden oma paikka oli ollut jäällä. Nyt ne nousevat itse (`staysAfloat`, `src/sim/climate.ts`).
+
+**Merikampanja (Noble), sama testipelaaja, kahdeksan aloitusviivettä (0, 1, 3, 7, 11, 20, 37 ja 60 askelta):** main voittaa 8, kahlaaminen 7. Seitsemän viivettä päättyy samaan tulokseen 0,1 minuutin tarkkuudella. Viiveellä 0 main voittaa niukasti (26,2 min) ja kahlaamisen kanssa hävitään (28,6 min). `tests/tutorial-sea-play.test.ts` alkaa siksi viiveellä 1.

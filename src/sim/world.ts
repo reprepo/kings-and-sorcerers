@@ -21,6 +21,7 @@ export interface FerryJoin { at: number; goal: Vec; board: Vec; by: number }
 
 /** Käskyn yksi vaihe. Sama olio on kaikilla käskyn saajilla, joten sitä ei saa muuttaa. */
 export interface Step {
+  wet?: true;          // käskettiin rantaveteen: kahlaajien paikat ovat vedessä (orderTargets)
   id: string;              // järjestysnumero ja vaiheen paikka käskyssä
   seq: number;
   kind: QueueStep['kind'];

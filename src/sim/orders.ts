@@ -108,6 +108,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
       targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' || one.kind === 'deliver' ? one.buildingId ?? 0 : 0, chart, from,
       ...(mined ? { mined } : {}),
+      ...(t.wet ? { wet: true } : {}),
       ...(isLine ? { line: true } : {}),
       ...(isArea ? { area: { center: clampToMap(one.points[0]!, w.mapSize), radius: clampAreaRadius(one.areaRadius!, w.mapSize), ...(one.kind === 'gather' && one.resource ? { resource: one.resource } : {}) } } : {}),
     };
@@ -138,7 +139,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
   return order;
 }
 
-interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec }
+interface Targets { points: Vec[]; slots: Map<number, Vec>; dest: Vec; wet?: true }
 
 /** Partion viimeinen vaihe: jokainen palaa omaan lähtöpaikkaansa, ja kierros alkaa alusta (BAR Patrol). */
 function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: Vec): Step {
@@ -196,7 +197,7 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const fleetOrder = ships.slice().sort((a, b) => turn(a) - turn(b) || dist(a, end) - dist(b, end) || a.id - b.id);
   const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
   fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
-  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
+  return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end), ...(wet.length > 0 ? { wet: true as const } : {}) };
 }
 
 export { SHIP_LENGTH };
