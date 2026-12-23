@@ -504,6 +504,8 @@ export class Runner {
     }
     this.markEliminated(s, reason, s.id);
     this.checkEliminations();
+    // Tauon saa päättää vain pelaava ihminen. Kun heitä ei enää ole, peli jatkuu boteilla eikä seiso ikuisesti.
+    if (!this.seats.some((o) => o.human && !o.gone)) this.pausedBy = null;
     for (const o of this.seats) if (o !== s) this.sendView(o);
     if (this.restoring === null) this.stepped?.(); // luovutus talteen heti, myös tauolla
     this.restart();
