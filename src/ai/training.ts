@@ -125,7 +125,7 @@ export function runTraining(m: Mind, t: Training): void {
     const { cost } = trainInfo(first, v.faction), why = game.canTrain(dock.id, first);
     const spare = v.resources.gold - cost.gold >= m.pledge.gold && v.resources.wood - cost.wood >= m.pledge.wood;
     if (why === 'ok' && spare && game.train(dock.id, first) === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought.add(dock.id); }
-    else if (why === 'food') fleetKeep = Math.max(fleetKeep, foodOf(first));
+    else if (why === 'food' && spare) fleetKeep = Math.max(fleetKeep, foodOf(first));
   }
   if (m.isles && glutted(m) && shipsWanted(m) > 0) {
     const yard = ready(m, 'shipyard').find((b) => b.queue.length === 0 && !bought.has(b.id)), { cost } = trainInfo('transportShip', v.faction);

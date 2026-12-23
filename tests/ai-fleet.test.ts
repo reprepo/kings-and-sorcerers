@@ -134,6 +134,25 @@ describe('laivaston koostumus', () => {
   });
 });
 
+describe('ruoka on täynnä', () => {
+  it('kasarmi jättää ruokaa ensimmäiselle sota-alukselle vasta, kun matkalla olevan retken rahat eivät estä ostoa', () => {
+    const troops = (gold: number): number => {
+      const { s, m, nav } = port('hard', (v) => {
+        v.own.push(ship(v, 301, 'transportShip', 53.5, 80.5));
+        v.resources = { gold, wood: 1000, foodUsed: 148, foodCap: 150 }; // alus vie 3 ruokaa
+      });
+      s.game.canTrain = (_id, kind) => (kind === 'fighterShip' ? 'food' : 'ok');
+      runNaval(m, nav, null);
+      nav.shipGoal = 2; nav.saving = false; m.pledge = { gold: 400, wood: 200 }; m.reserve = { gold: 300, wood: 200 };
+      runTraining(m, createTraining(m));
+      expect(s.trained.some((t) => t.id === 52)).toBe(false);
+      return s.trained.filter((t) => t.id === 51).length;
+    };
+    expect(troops(450)).toBeGreaterThan(0);
+    expect(troops(600)).toBe(0);
+  });
+});
+
 describe('kaksi telakkaa', () => {
   it('sama telakka ei saa kahta tilausta samalla kierroksella', () => {
     const { s, m, nav } = port('hard', (v) => {
