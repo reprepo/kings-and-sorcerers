@@ -659,7 +659,7 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
     case 'noFreeMessengers':
       return fi ? 'Ei vapaita viestinviejiä. Kouluta lisää päärakennuksessa.' : 'No free messengers. Train more at the town hall.';
     case 'noFreeCarrier':
-      return fi ? 'Ei vapaata kuljetusalusta: joukot eivät pääse toiselle saarelle ja palaavat takaisin.' : 'No free transport: the units cannot reach the other island and will come back.';
+      return fi ? 'Ei vapaata kuljetusalusta: joukot pääsevät vain rantaan asti.' : 'No free transport: the units can only go as far as the shore.';
     case 'ferryNoShore':
       return fi ? 'Kohdesaaren rantaa ei ole kartallasi, joten kuljetusalus ei voi viedä joukkoja sinne.' : "The target island's shore is not on your map, so no transport can take the units there.";
     case 'ferryNoMessenger':
