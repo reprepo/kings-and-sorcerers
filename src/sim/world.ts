@@ -16,6 +16,9 @@ import type { Corpse, Memory } from './corpses';
 import type { Trip } from './routes';
 import { isArmed, isChief, isSupport, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
+/** Juuri kutsuttu lautta: saman klikkauksen toinen käsky pääsee kyytiin (belief.ts, joinFerry). goal = käskyn kohde, board = nousupaikka, by = matkustajien määräaika. */
+export interface FerryJoin { at: number; goal: Vec; board: Vec; by: number }
+
 /** Käskyn yksi vaihe. Sama olio on kaikilla käskyn saajilla, joten sitä ei saa muuttaa. */
 export interface Step {
   id: string;              // järjestysnumero ja vaiheen paikka käskyssä
@@ -40,7 +43,7 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
-  riders?: { seq: number; ids: number[]; back?: Step }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
+  riders?: { seq: number; ids: number[]; back?: Step; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
@@ -228,6 +231,7 @@ export interface Errand extends Dispatch { chief: Unit }
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
 export interface Thrall {
   until: number; total: number; by: number; struck: boolean; readonly shadow: Unit; // total = koko kesto askelina, by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
+  limit?: Vec;   // kaappauspaikka, kun oppilas otti piirtäjän hallintaan: piirros näkyy ja muuttuu vain sen ympäriltä (PUPIL_FORGE)
   wait?: number; // automaattihallinnan saalis odottaa velhon luona, kunnes isäntä käskee sitä. Arvo on orderSeq kaappaushetkellä
 }
 
@@ -236,7 +240,7 @@ export interface Promotion { left: number; total: number; cost: Cost }
 
 /** Viimeisin hetki, jolloin hallitsija olisi voinut väärentää yksikön piirroksen tai käskyn, ja sorcerer, jonka mana siihen kuluu.
  *  Kesken jäänyt muokkaus ehtii tämän avulla perille (deceit.ts). */
-export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit }
+export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit; limit?: Vec }
 
 export interface Unit {
   readonly id: number; owner: PlayerId;

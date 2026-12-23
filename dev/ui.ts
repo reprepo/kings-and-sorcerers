@@ -1,6 +1,6 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
 // Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
-//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate (vuodenaika ja vuorokausi)
+//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate[=winter|thaw] (vuodenaika ja vuorokausi, lumisade tai jään sulamisvaroitus)
 //   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
@@ -44,7 +44,8 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     view.allies = view.players.slice(1, mates + 1).map(({ id, faction, color, name }) => ({ id, faction, color, name, kingAlive: true, linked: true }));
     view.ally = view.allies[0]!;
   }
-  if (q.has('climate')) view.climate = { seasons: true, dayNight: true, season: 'autumn', seasonTick: 0, seasonLeft: 125 * TPS, weather: 'clear', isNight: false, dayTick: 900, dayPhase: 0.2, nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1 };
+  const thaw = q.get('climate') === 'thaw', cold = thaw || q.get('climate') === 'winter';
+  if (q.has('climate')) view.climate = { seasons: true, dayNight: true, season: cold ? 'winter' : 'autumn', seasonTick: 0, seasonLeft: 125 * TPS, weather: cold ? 'snow' : 'clear', isNight: false, dayTick: 900, dayPhase: 0.2, nightFactor: 0, thawWarning: thaw, thawLeft: thaw ? 12 * TPS : 0, sightMul: 1, lightMul: 1, commandMul: 1 };
   const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
   const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
     const u: OwnView = {
@@ -77,7 +78,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   };
   const sentTo = (recipients: LetterView['recipients']): Pick<LetterView, 'recipients' | 'unitKinds'> => ({ recipients, unitKinds: recipients.filter((r) => r.on).map((r) => r.kind) });
   const enthrall = (u: OwnView, seconds: number): void => {
-    u.thrall = { until: view.tick + seconds * TPS, edit: null };
+    u.thrall = { until: view.tick + seconds * TPS, edit: null, ...(q.has('pupil') ? { limit: { x: 40, y: 60 } } : {}) }; // ?pupil = oppilaan hallinnan rajat
     if (u.kind === 'messenger') letters.set(u.id, { kind: 'attack', at: { x: 82, y: 66 }, from: { x: 64, y: 72 }, ...sentTo([
       ...view.enemies.filter((e) => e.kind === 'swordsman').map((e) => ({ id: e.id, kind: e.kind, on: true })), // loput eivät ole pelaajan kartalla
       ...(['swordsman', 'swordsman', 'archer', 'cavalry'] as const).map((kind, i) => ({ id: 8001 + i, kind, on: true })),
@@ -159,7 +160,7 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
         const d = Math.hypot(g.x - u.x, g.y - u.y), v = 3.5 / TPS;
         if (d < v) { goals.delete(u.id); u.x = g.x; u.y = g.y; } else { u.x += ((g.x - u.x) / d) * v; u.y += ((g.y - u.y) / d) * v; u.state = 'moving'; }
       }
-      for (const u of view.own.filter((o) => o.thrall)) if (view.tick >= u.thrall!.until) free(u.id); else u.thrall = { until: u.thrall!.until, edit: editOf(u) };
+      for (const u of view.own.filter((o) => o.thrall)) if (view.tick >= u.thrall!.until) free(u.id); else u.thrall = { ...u.thrall!, edit: editOf(u) };
       const boss = view.own.find((u) => u.kind === 'commander')!;
       view.commander = { x: boss.x, y: boss.y };
       view.commandAreas = [{ x: boss.x, y: boss.y, px: boss.px, py: boss.py, r: COMMAND_RADIUS }];
@@ -188,8 +189,6 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
       calls.push({ name: 'forgeSketch', args: [id, edits] });
       const s = penOf(id);
       if (!s) return 'far';
-      if ((s.mana ?? 0) < FORGE.sketchMana) return 'mana';
-      s.mana = (s.mana ?? 0) - FORGE.sketchMana;
       const c = sketchFor(id);
       for (const e of edits) {
         if (e.type === 'terrain') c.terrain[e.tile] = e.value;

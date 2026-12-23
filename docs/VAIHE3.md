@@ -58,7 +58,8 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 ## Kartan väärentäminen
 
 - Kun hallittu scout tai vakooja on enintään 6 ruudun päässä hallitsijan sorcererista, sen piirroksen voi avata ja muuttaa sorcererin taialla.
-- **Sorcerer:** muuttaa mitä tahansa ilman kappalerajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä). Yksi väärennös maksaa 20 manaa. *(oletus)*
+- **Sorcerer:** muuttaa mitä tahansa ilman kappalerajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä). Väärennös ei maksa manaa: riittää, että tiedustelija on otettu hallintaan.
+- **Velhon oppilas:** kun hallitsija on oppilas, piirroksesta näkyy vain 50 ruutua ja sitä voi muuttaa 70 ruutua paikasta, jossa oppilas otti tiedustelijan hallintaan (`PUPIL_FORGE`). Muuten kartasta näkisi suoraan, missä vihollisen tukikohta on. Simulaatio rajaa kartan ennen kuin se lähtee pelaajalle, eikä torjuttu tai hyväksytty muutos kerro mitään näkymättömästä alueesta. Velholla rajoja ei ole.
 - Väärennös tehdään pelin kartalla hiirellä. Muokkaustilassa kartta näyttää scoutin piirroksen, ja paneelissa ovat työkalut. Peli ei pysähdy.
 - Hallitun scoutin piirros ei tule hallitsijan omalle kartalle itsestään, mutta muokkaustilassa sen näkee. *(oletus)*
 - Jos muokkaus keskeytyy, tehdyt muutokset menevät läpi sellaisinaan: hallinta-aika loppuu, sorcerer jää yli 6 ruudun päähän tai sorcerer kuolee. Sama koskee käskyä. Vain Peru (Esc) hylkää muutokset.

@@ -3,7 +3,7 @@ import {
   CLOSE, LAYOUTS, LIMITS, MAX_SEATS, MAX_SIDE_SEATS, PROTOCOL_VERSION, parseClientMessage,
   type AiLevel, type ClientMessage, type ErrorCode, type LobbyMessage, type Mode, type RoomView, type SeatView, type ServerMessage,
 } from '../net/protocol';
-import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
+import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, mapKindFits, type ClimatePace, type CommandSpec, type Faction, type Game, type MapKind, type MapSizeKey, type MatchSetup, type Season, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
 import { botTitle, pickBotNames } from '../sim/bot-names';
 import type { Journal, JournalState, MatchRecord, RoomRecord, SavedImage, SavedMatch, SavedOccupant } from './journal';
 import { Runner, TIMING, type MatchLike, type AiMemory, type RunnerRestore, type Timing } from './runner';
@@ -470,19 +470,23 @@ class Room {
 
 /** Viestiraja: hetkellinen ryöppy sallitaan, mutta keskiarvo ei ylitä rajaa. */
 class Bucket {
-  private left: number = LIMITS.perSecond;
+  private left: number;
   private at = performance.now();
   dropped = 0;
-  take(): boolean {
+  constructor(private readonly rate: number, private readonly size = rate) { this.left = size; }
+  take(cost = 1): boolean {
     const now = performance.now();
-    this.left = Math.min(LIMITS.perSecond, this.left + ((now - this.at) / 1000) * LIMITS.perSecond);
+    this.left = Math.min(this.size, this.left + ((now - this.at) / 1000) * this.rate);
     this.at = now;
-    if (this.left < 1) { this.dropped++; return false; }
-    if (this.left > LIMITS.perSecond / 2) this.dropped = 0;
-    this.left--;
+    if (this.left < Math.min(cost, this.size)) { this.dropped++; return false; }
+    if (this.left > this.size / 2) this.dropped = 0;
+    this.left -= cost;
     return true;
   }
 }
+/** Käskyn hinta palvelimelle: yksi jokaisesta vaiheesta ja muiden kuin rakennusvaiheiden ylimääräisestä paikasta, ja pitkistä linjoista lisää. */
+export const orderWork = (s: CommandSpec): number =>
+  [s, ...(s.then ?? [])].reduce((n, q) => n + 1 + (q.kind === 'build' || q.kind === 'mine' ? 0 : Math.max(0, q.points.length - 1)) + Math.floor((q.line?.length ?? 0) / 50), 0);
 const FLOOD = 600; // näin monta hylättyä viestiä peräkkäin katkaisee yhteyden
 
 export class Hub {
@@ -502,7 +506,7 @@ export class Hub {
   /** Uusi yhteys. Palautetut funktiot kutsutaan, kun viesti tulee tai yhteys katkeaa. */
   connect(conn: Conn): { message(raw: string): void; closed(): void } {
     let me: Human | null = null;
-    const bucket = new Bucket();
+    const bucket = new Bucket(LIMITS.perSecond), work = new Bucket(LIMITS.workPerSecond, LIMITS.work);
     const mine = (): Human | null => (me && me.conn === conn ? me : (me = null)); // paikka voi siirtyä toiselle yhteydelle
     tell(conn, { t: 'hello', version: PROTOCOL_VERSION });
     const enter = (m: ClientMessage): void => {
@@ -534,6 +538,7 @@ export class Hub {
         }
         const m = parseClientMessage(raw);
         if (!m) { fail(conn, 'badMessage'); return; }
+        if (m.t === 'cmd' && !work.take(orderWork(m.spec))) { if (work.dropped === 1) fail(conn, 'slow'); return; }
         try { enter(m); } catch (e) { console.error('Viestin käsittely epäonnistui:', e); }
       },
       closed: () => { const p = mine(); if (p) p.room.detach(p); },
