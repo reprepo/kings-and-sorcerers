@@ -469,16 +469,17 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
     if (Number.isFinite(k)) found.push({ x, y, c: k });
   }
   found.sort((a, b) => a.c - b.c);
-  let spare: Vec | null = null; // ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva
+  // Ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva. Oma joukko suljetaan sisään vain, jos muuta ei löydy.
+  let spare: Vec | null = null, last: Vec | null = null;
   let tries = 0;
   for (const s of found) {
     if (m.game.canPlace(kind, { x: s.x, y: s.y }) !== 'ok') continue;
     const shut = pocketBy(m, kind, s.x, s.y, size);
     if (!shut) return { x: s.x, y: s.y };
-    if (shut !== 'units') spare ??= { x: s.x, y: s.y }; // omaa joukkoa ei suljeta sisään ahtaassakaan kodissa
+    if (shut === 'units') last ??= { x: s.x, y: s.y }; else spare ??= { x: s.x, y: s.y };
     if (++tries >= 40) break; // jokainen tarkistus käy koko saaren läpi
   }
-  return spare;
+  return spare ?? last;
 }
 
 const MUSTERS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain', 'airComplex']);
