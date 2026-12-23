@@ -1,6 +1,7 @@
 // Piirron nopeutukset eivät saa muuttaa kuvaa: tulosta verrataan hitaaseen, suoraan laskuun.
 import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
+import { Dashes } from '../src/render/dashes';
 import { TerrainField } from '../src/render/ground';
 import { LightField } from '../src/render/light';
 import { coveringLights } from '../src/render/light-cover';
@@ -116,5 +117,32 @@ describe('piirtojärjestys', () => {
       expect(quick.children.map(name)).toEqual(plain.children.map(name));
     }
     expect(sorts).toBeLessThan(290);
+  });
+});
+
+describe('seurantaviivan pätkät', () => {
+  it('ovat pyöreäpäisiä viivoja, ja vähenevät pätkät katoavat', () => {
+    const d = new Dashes();
+    const area = (): number[] => { // jokaisen pätkän pinta-ala kolmioista
+      const g = d.view.geometry, p = g.positions, ix = g.indices, out: number[] = [];
+      for (let i = 0; i < ix.length; i += 3) {
+        const [a, b, c] = [ix[i]! * 2, ix[i + 1]! * 2, ix[i + 2]! * 2], k = Math.floor(i / 3 / 16);
+        out[k] = (out[k] ?? 0) + Math.abs((p[b]! - p[a]!) * (p[c + 1]! - p[a + 1]!) - (p[c]! - p[a]!) * (p[b + 1]! - p[a + 1]!)) / 2;
+      }
+      return out;
+    };
+    d.begin();
+    for (let i = 0; i < 150; i++) d.add(i, 3, i + 6 * Math.cos(i), 3 + 6 * Math.sin(i), 2); // yli kahden kasvatuksen
+    d.end(0xff0000, 0.5);
+    expect(d.view.visible).toBe(true);
+    const full = area();
+    for (let i = 0; i < 150; i++) { expect(full[i]).toBeGreaterThan(12 + 3.0); expect(full[i]).toBeLessThan(12 + Math.PI); } // suorakaide 6 × 2 ja kaksi puoliympyrää
+    expect(full.slice(150).every((a) => a === 0)).toBe(true);
+    d.begin(); d.add(0, 0, 6, 0, 2); d.end(0xff0000, 0.5);
+    const few = area();
+    expect(few[0]).toBeGreaterThan(15);
+    expect(few.slice(1).every((a) => a === 0)).toBe(true);
+    d.begin(); d.end(0xff0000, 0.5);
+    expect(d.view.visible).toBe(false);
   });
 });
