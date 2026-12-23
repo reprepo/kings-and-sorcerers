@@ -1227,3 +1227,29 @@ Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin 
 | **Keskiarvo** | **37,9** | **37,5** |
 
 Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).
+
+## Jousimiehet ampuvat joen yli (23.12.2026)
+
+Kun kohde oli joen takana ampumamatkan päässä, jousimies juoksi ennen sillan kautta vihollisen puolelle. Nyt maata kulkeva ampuja hakee paikan omalta puoleltaan: jos reitti on yli 8 ruutua (`ROUNDABOUT`) suoraa matkaa pidempi tai perille ei pääse, `shotSpot` (`src/sim/combat.ts`) etsii enintään 9 askeleen päästä (`SHOT_SEARCH`) lähimmän vapaan ruudun, josta ase yltää kohteeseen. Sama koskee rakennuksia. Lähitaistelijat kiertävät kuten ennen.
+
+**Tutoriaalin leiri.** Noblen hallussa olevaa leiriä vahvistettiin seitsemällä vartijalla (`CAMP_EXTRA`, `src/sim/tutorial-special-foe.ts`), koska rynnäkkö tuhosi sen ennenkin yhdessä kokeessa yhdeksästä. Brutelle vartijoita ei lisätty. Mittaus levennetyillä joilla: 72/72 rynnäkköä torjuttiin (kolme joukkoa, joista kaksi pääosin tai pelkkiä jousimiehiä, 12 lähtöpaikkaa, kumpikin puoli), ja katapulttipiiritys tuhosi leirin 8/8 kertaa 47–59 sekunnissa.
+
+**Vapaa ottelu**, kolme vaikeaa (Noble, Brute, Noble), koko 166, aikaraja 60 minuuttia. Kummassakin on sama main (88815ff). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi ottelua vähemmän kuin main.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 35,9 | 44,9 |
+| h4-f51 | 54,5 | 55,8 |
+| h4-f52 | 40,5 | 51,4 |
+| h4-f53 | 34,4 | 35,3 |
+| h4-f54 | 25,3 | 23,9 |
+| h4-f55 | 42,6 | 27,1 |
+| h4-f56 | 38,0 | 41,2 |
+| h4-f57 | 39,1 | 44,2 |
+| h4-f58 | 41,2 | 36,1 |
+| h4-f59 | 58,5 | 34,0 |
+| h4-f60 | 25,8 | 25,8 |
+| h4-f61 | 51,8 | 38,0 |
+| **Keskiarvo** | **40,6** | **38,1** |
+
+Kaikki 12 ratkesivat ennen ja jälkeen. Brute voitti ennen 6 ja jälkeen 5 ottelua. Yksittäisen ottelun kesto muuttui kumpaankin suuntaan, joten 12 parista ei voi päätellä, että ottelut lyhenivät.
