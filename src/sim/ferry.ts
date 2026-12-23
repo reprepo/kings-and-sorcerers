@@ -249,12 +249,31 @@ function* watersOf(r: Regions, map: Uint8Array, c: Vec): Generator<Vec> {
   }
 }
 
+// Sama karttojen elinikä kuin saarilla (regionsCache): kaikki saman klikkauksen laivat kysyvät samoja rantoja.
+const coastsCache = new WeakMap<Regions, Map<number, ReadonlySet<number>>>();
+/** Merialueet, joilta pääsee saaren rantaan. Näin merta ei etsitä turhaan, kun rantaa ei tunneta (watersOf voi käydä läpi koko kartan). */
+function coastsOf(r: Regions, map: Uint8Array, island: number): ReadonlySet<number> {
+  const known = coastsCache.get(r) ?? new Map<number, ReadonlySet<number>>(), old = known.get(island);
+  if (old) return old;
+  const N = r.size, out = new Set<number>();
+  for (let i = 0; i < r.island.length; i++) {
+    if (r.island[i] !== island || !standable(map[i])) continue;
+    const x = i % N;
+    for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) if (j >= 0 && j < r.sea.length && r.sea[j] !== 0) out.add(r.sea[j]);
+  }
+  known.set(island, out); coastsCache.set(r, known);
+  return out;
+}
+
 /** Uusi purkupaikka kuljetukselle, jonka kyydissä käskyn saajat jo ovat. null = kohteen rantaan ei pääse. */
 export function ferryDrop(map: Uint8Array, target: Vec, c: Rider): Vec | null {
   const r = regionsOf(map), to = shoreAt(r, target);
   if (to === 0) return null;
   if (c.kind === 'airTransport') return landing(r, map, to, target);
+  const coasts = coastsOf(r, map, to);
+  if (coasts.size === 0) return null;
   for (const at of watersOf(r, map, c)) {
+    if (!coasts.has(seaAt(r, at))) continue;
     const spot = beach(r, map, to, seaAt(r, at), target, []);
     if (spot) return spot.water;
   }
@@ -279,6 +298,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
     const near = (a: Carrier, b: Carrier): number => Number(!!b.own) - Number(!!a.own) || Number(!!b.picked || chosen.has(b.id)) - Number(!!a.picked || chosen.has(a.id)) || dist(a, mid) - dist(b, mid) || a.id - b.id;
     const ships = carriers.filter((c) => c.kind === 'transportShip').sort(near), planes = carriers.filter((c) => c.kind === 'airTransport').sort(near);
     const berths: Vec[] = [], drops: Vec[] = [];
+    const here = coastsOf(r, map, from), there = coastsOf(r, map, to), both = [...here].filter((sea) => there.has(sea));
     let blind = false;
     for (const c of [...ships, ...planes]) {
       if (left.length === 0) break;
@@ -294,14 +314,17 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
         const board = meetInland(r, map, from, c, riders, drop) ?? vec(riders.slice().sort((a, b) => dist(a, here) - dist(b, here) || a.id - b.id)[0]);
         trip = { carrier: c, riders, pickup: board, board, drop, air: true };
       } else {
-        let up: ReturnType<typeof beach> = null, down: ReturnType<typeof beach> = null;
-        for (const at of watersOf(r, map, c)) { // meren pitää koskettaa sekä nouto- että kohderantaa
-          const sea = seaAt(r, at), shore = beach(r, map, from, sea, mid, berths);
+        let up: ReturnType<typeof beach> = null, down: ReturnType<typeof beach> = null, reach = false;
+        for (const at of here.size > 0 ? watersOf(r, map, c) : []) { // meren pitää koskettaa sekä nouto- että kohderantaa
+          const sea = seaAt(r, at);
+          if (!here.has(sea)) continue;
+          reach = true;
+          if (both.length === 0) break;
+          const shore = both.includes(sea) ? beach(r, map, from, sea, mid, berths) : null;
           down = shore && beach(r, map, to, sea, target, drops, shore.water);
           if (shore && down) { up = meetAshore(r, map, from, { ...c, x: at.x, y: at.y }, riders, down.water, berths) ?? shore; break; }
-          up ??= shore;
         }
-        if (up && !down && drops.length === 0) blind = true;
+        if (reach && !down && drops.length === 0) blind = true; // laiva pääsisi noutoon, mutta kohteen rantaa ei tunneta
         if (!up || !down) continue;
         berths.push(up.water); drops.push(down.water);
         trip = { carrier: c, riders, pickup: up.water, board: up.land, drop: down.water, air: false };

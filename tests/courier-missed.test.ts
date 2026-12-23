@@ -1,6 +1,6 @@
 // Kaksi käskyä peräkkäin kaukaiselle joukolle: ensimmäinen viejä tavoittaa sen, toinen ei. Pelaaja kuulee, ettei viimeinen käsky mennyt perille.
 import { describe, expect, it } from 'vitest';
-import { TPS } from '../src/sim/types';
+import { TPS, type CommandSpec } from '../src/sim/types';
 import { arena, type Arena } from './arena';
 
 const HOME = { x: 20.5, y: 30.5 };
@@ -34,13 +34,13 @@ describe('viimeinen käsky ei tavoittanut joukkoa', () => {
     expect(g.lost).toBe(false); // siitä on kuultu, joten se ei ole kadonnut
     expect(g.route.some((leg) => leg.seq === second)).toBe(false);
   });
-  it('vanhentuneesta käskystä ei huomauteta, kun uudempi on jo matkalla', () => {
-    const { a, id } = twoOrders();
+  // Vain korvaava käsky tekee vanhasta turhan. Jonoon lisätty tai pelkkä asento ei korvaa siirtoa, joka jäi viemättä.
+  for (const [how, spec, notices] of [['korvaava', {}, 0], ['jonoon lisätty', { append: true }, 1], ['asento', { kind: 'none', points: [], stance: 'defensive' }, 1]] as const) it(`uudempi käsky (${how}) on jo matkalla: ilmoituksia ${notices}`, () => {
+    const { a, id, second } = twoOrders();
     a.until(() => a.b.log.some((l) => l.msg?.k === 'courierDelivered'), 120 * TPS);
-    a.command({ unitIds: [id], points: [{ x: 60.5, y: 30.5 }], returnHome: false });
-    const third = Math.max(...a.b.pending.filter((p) => p.unitIds.includes(id)).map((p) => p.order.seq)), count = a.w.units.filter((u) => u.courier).length;
-    a.until(() => a.w.units.filter((u) => u.courier).length < count, 180 * TPS);
-    expect(a.b.pending.some((p) => p.order.seq === third && p.unitIds.includes(id))).toBe(true);
-    expect(missed(a)).toBe(0);
+    a.command({ unitIds: [id], points: [{ x: 60.5, y: 30.5 }], returnHome: false, ...(spec as Partial<CommandSpec>) });
+    expect(a.b.pending.some((p) => p.order.seq > second && p.unitIds.includes(id))).toBe(true);
+    a.until(() => !a.w.units.some((u) => u.courier?.order.seq === second), 180 * TPS);
+    expect(missed(a)).toBe(notices);
   });
 });
