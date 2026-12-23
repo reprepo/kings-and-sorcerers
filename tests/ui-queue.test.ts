@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import type { CommandSpec, OwnView, UnitKind } from '../src/sim/types';
 import { returnsLoad, type StepIntent } from '../src/ui/logic';
-import { buildSpecs, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+import { buildSpecs, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
@@ -268,6 +268,12 @@ describe('saman klikkauksen joukot', () => {
       const other: CommandSpec = { ...fix, buildingId: far.id };
       expect(clickMates(rest, [other, rest], [home, far])).toEqual([]);
     }
+  });
+  it('kuljetuksen käsky lähtee saman klikkauksen viimeisenä, muiden järjestys säilyy', () => {
+    const ship: CommandSpec = { ...go([7], 22, 22), party: [1, 2] }, one: CommandSpec = { ...go([1], 22, 22), party: [7, 2] }, two: CommandSpec = { ...go([2], 22, 22), party: [7, 1] };
+    expect(carriersLast([ship, one, two], new Set([7]))).toEqual([one, two, ship]);
+    const alone = go([7], 50, 50); // eri paikkaan vievä käsky ei kuulu samaan lauttaan
+    expect(carriersLast([alone, one], new Set([7]))).toEqual([alone, one]);
   });
   it('jonoon lisätty, pysäytys ja tuntematon rakennus eivät kuulu mihinkään', () => {
     const a = go([1], 22, 22), later: CommandSpec = { ...go([2], 22, 22), append: true }, stop: CommandSpec = { unitIds: [3], kind: 'stop', points: [] }, lost: CommandSpec = { unitIds: [4], kind: 'repair', points: [], buildingId: 99 };

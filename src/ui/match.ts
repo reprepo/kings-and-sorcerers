@@ -62,7 +62,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -2123,7 +2123,7 @@ export class Match {
     });
     if (specs.length) this.soundCommand(specs);
     this.lineOrders.sent(specs, this.view.tick);
-    for (const spec of specs) {
+    for (const spec of carriersLast(specs, new Set(this.view.own.filter((u) => isCarrier(u.kind)).map((u) => u.id)))) {
       this.game.command(spec);
       if (spec.append || spec.first || spec.unqueue) continue;
       noteRequest(this.requested, this.view.own, spec);

@@ -55,6 +55,13 @@ export function clickMates(s: CommandSpec, given: readonly CommandSpec[], buildi
   return [...new Set(given.filter((o) => { const p = o !== s && goes(o) ? place(o) : undefined; return !!p && Math.hypot(p.x - at.x, p.y - at.y) <= SAME_CLICK; }).flatMap((o) => o.unitIds))];
 }
 
+/** Lähetysjärjestys: saman klikkauksen käsky, jossa on kuljetus, lähtee viimeisenä. Jos kuljetus saisi ensin oman liikekäskynsä, se ei
+ *  enää kelpaisi lautaksi muille ja lähtisi tyhjänä (belief.ts, commandUnits). */
+export function carriersLast(specs: readonly CommandSpec[], carriers: ReadonlySet<number>): CommandSpec[] {
+  const late = (s: CommandSpec): boolean => !!s.party?.length && s.unitIds.some((id) => carriers.has(id));
+  return [...specs.filter((s) => !late(s)), ...specs.filter(late)];
+}
+
 /** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. Muut kuin räjähtävät ampujat jättävät G-käskyn väliin. */
 const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
