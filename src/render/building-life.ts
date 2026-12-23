@@ -6,7 +6,7 @@ import { defOf, PATCHES, type ArtName, type Def, type PatchName } from './art';
 import { WAVES_OF_CLOTH, type GearArt } from './life-art';
 import { hash } from './pen';
 import type { Stamps } from './stamps';
-import { colorIndex, shiftShade } from './tint';
+import { colorIndex, paleTint, shiftShade } from './tint';
 
 export interface Living {
   id: number; kind: BuildingKind; faction: Faction; enemy: boolean;
@@ -15,6 +15,7 @@ export interface Living {
   winter: boolean;
   face: number;           // -1 = kuva on peilattu
   alpha: number;
+  pale: boolean;          // liittolaisen rakennus on vaalennettu, joten osatkin ovat
 }
 /** Tätä pienempinä (pikseliä ruutua kohti) liikettä ei erota, joten sitä ei piirretä. */
 export const LIFE_MIN_TILE = 14;
@@ -28,13 +29,15 @@ class Life {
   open(fx: Stamps, b: Living, f: Def, now: number): void {
     this.fx = fx; this.b = b; this.f = f; this.k = f.tiles / f.w; this.now = now + hash(b.id, 7) * 9000;
     const side = b.enemy ? 'enemy' : 'own', css = b.enemy ? '#b23a2c' : '#3465a8';
-    this.cloth = parseInt((b.color === undefined ? css : shiftShade(css, side, colorIndex(b.color))).slice(1), 16);
+    const cloth = parseInt((b.color === undefined ? css : shiftShade(css, side, colorIndex(b.color))).slice(1), 16);
+    this.cloth = b.pale ? paleTint(cloth) : cloth;
   }
   /** Vaihe 0..1, joka toistuu ms:n välein. */
   phase(ms: number, lag = 0): number { return (this.now / ms + lag) % 1; }
   /** Kuva piirroksen kohtaan. s = 1: elämäkuva samassa mittakaavassa kuin rakennuksen piirros. */
   put(name: ArtName, x: number, y: number, s = 1, alpha = 1, rot = 0, tint = 0xffffff, add = false): void {
     const { f, b } = this, face = b.face, own = defOf(name)!;
+    this.fx.pale = b.pale && name.startsWith('life.'); // tuli, savu ja kipinät ovat jo valoa
     this.fx.put(name, (x - f.ax * f.w) * this.k * face, (y - f.ay * f.h) * this.k, (s * this.k * own.w) / own.tiles, alpha * b.alpha, rot * face, tint, add ? 'add' : 'normal', face < 0);
   }
   /** Rakennuksen kuvasta leikattu kohta, jossa osa on asennossaan. */
@@ -187,5 +190,6 @@ export function drawLife(fx: Stamps, b: Living, art: ArtName, now: number): void
   life.open(fx, b, f, now);
   (typeof draw === 'function' ? draw : draw[b.faction])(life);
   if (b.gear) gear(life);
+  fx.pale = false;
 }
 export const hasLife = (kind: BuildingKind): boolean => kind !== 'wall';

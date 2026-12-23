@@ -3,7 +3,7 @@
 import '@fontsource/im-fell-english/latin-400.css';
 import { CanvasSource, ImageSource, Rectangle, Texture, type TextureSource } from 'pixi.js';
 import { artNames, defOf, DEFS, FLAT, GROUND, IMAGES, missing, paintSlot, paintTeam, splitArt, teamOf, type ArtName, type GroundName, type Slot } from './art';
-import { shiftShade } from './tint';
+import { PALE, shiftShade } from './tint';
 import type { PaintedPage, PageJob } from './paint-worker';
 import { newCanvas } from './pen';
 
@@ -59,8 +59,6 @@ function outlineOf(p: Piece): Piece {
   const unit = p.w / (f.width * k);
   return { texture, w: w * unit, h: h * unit, ax: (pad + p.ax * f.width * k) / w, ay: (pad + p.ay * f.height * k) / h };
 }
-
-const PALE = 0.4; // näin paljon värit siirtyvät kohti valkoista
 
 /** Sama kuva vaaleampana: läpinäkyvyys säilyy, värit ja viivat vaalenevat. */
 function paleOf(p: Piece): Piece {
