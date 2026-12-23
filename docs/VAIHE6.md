@@ -1035,7 +1035,7 @@ Peiliotteluiden keskiarvot pelaajaa kohti:
 
 ### Kokeiltu mutta jätetty pois: toinen retki vasta kahden päärakennuksen hinnalla
 
-Vaikean toinen valtausretki lähtee, kun kultaa on yhteen päärakennukseen, vaikka ensimmäinen retki on vielä merellä eikä sen päärakennusta ole maksettu (bugijahdin löytö). Kokeilussa vaadittiin 800 kultaa 400:n sijaan. Vaikea, kaksintaistelut kokeilu vastaan main 6c9add4, saari42–48, raja 45 min: 1 voitto (saari42), 2 tappiota (saari45 ja saari48) ja 4 ratkeamatonta. Otteluita on liian vähän todistamaan haittaa, mutta hyötyä ei näkynyt. Mukana oli myös hylätyn saaren vapautuminen (yllä).
+Vaikean toinen valtausretki lähtee, kun kultaa on yhteen päärakennukseen, vaikka ensimmäinen retki on vielä merellä eikä sen päärakennusta ole maksettu (bugijahdin löytö). Kokeilussa vaadittiin 800 kultaa 400:n sijaan. Vaikea, kaksintaistelut kokeilu vastaan main 6c9add4, saari42–49, raja 45 min: 1 voitto (saari42), 2 tappiota (saari45 ja saari48) ja 5 ratkeamatonta. Otteluita on liian vähän todistamaan haittaa, mutta hyötyä ei näkynyt. Mukana oli myös hylätyn saaren vapautuminen (yllä).
 
 ### Kokeiltu mutta jätetty pois: koulutus ilman taukoja
 
