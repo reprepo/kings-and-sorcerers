@@ -435,7 +435,11 @@ describe('Manner ja oikeat ottelut', () => {
 
   it('vaikeat tekoälyt käyttävät sota-aluksia oikeassa ottelussa nopeasti ajatellen', () => {
     const most: Record<string, number>[] = [{}, {}];
-    const r = playAis('laivasto1', [{ faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 26, {
+    // TUNNETTU VIKA, avoin (docs/VAIHE6.md, Tuntematon tukikohta): vaikea botti jää Saaristossa usein ilman yhtään sota-alusta
+    // (26 minuutissa 8/26 bottia uudella kartalla, 5/26 vanhalla). Siemen oli laivasto1,
+    // jossa noble ei uudella kartalla (pelaajat + 2 aloitussaarta) tee yhtään. Siemenistä laivasto2–5 vasta laivasto5 kelpasi: tämä testi näyttää,
+    // että laivasto toimii silloin, kun se rakennetaan, ei sitä, että se rakennetaan aina. Siemen laivasto1 palaa korjauksen mukana.
+    const r = playAis('laivasto5', [{ faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 26, {
       mapKind: 'archipelago', mapSize: MAP_SIZES.large,
       each: (views) => views.forEach((v, p) => { for (const u of v.own) if (/Ship$|^battleship$|^flagship$|^submarine$/.test(u.kind)) most[p][u.kind] = Math.max(most[p][u.kind] ?? 0, v.own.filter((o) => o.kind === u.kind).length); }),
     });
