@@ -59,10 +59,10 @@ export const AIR_POLICY: CarrierPolicy = {
 /** Laivasta noustaan ja lasketaan maihin näin läheltä: laiva on vedessä ja joukot rannassa. */
 export const SHIP_REACH = 3;
 
-/** Seisooko joukko maalla tai jäällä (ei soudu eikä ole vedessä). */
+/** Seisooko joukko maalla, jäällä tai kahlaamassa rannassa (ei soudu). Kyytiin voi nousta myös rantavedestä. */
 function onLand(w: World, u: Unit): boolean {
   const N = w.mapSize, tx = Math.floor(u.x), ty = Math.floor(u.y);
-  return inMap(tx, ty, N) && w.ground[u.team][idx(tx, ty, N)] !== T.WATER && !u.rowing;
+  return inMap(tx, ty, N) && w.ground[u.team][idx(tx, ty, N)] !== T.WATER && !u.rowing || u.wading;
 }
 
 /**

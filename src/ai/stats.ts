@@ -71,7 +71,7 @@ export function seaValueOf(kind: UnitKind, faction: Faction): number {
   return (SEA_VALUE[kind] ?? 0) * (own ? 1 : Math.sqrt(f.hp * f.damage));
 }
 /** Osuu laivoihin ja soutuveneisiin (SAARISTO_JA_ILMASOTA.md, luku 6): ampujat (hitsAir), katapultti, pommittaja, lentävä vaunu
- *  ja aseistetut laivat. Lähitaistelijat, hävittäjä ja rocket tower eivät. */
+ *  ja aseistetut laivat. Lähitaistelijat lyövät vain rannassa olevaa laivaa, joten ne eivät ole vaaraksi matkalla. */
 export const hitsSea = (kind: UnitKind): boolean =>
   SHOOTERS.has(kind) || kind === 'catapult' || kind === 'bomber' || kind === 'flyingWagon' || (isShip(kind) && kind in SEA_VALUE);
 /** Laivoihin ampuvat tornit ja kantama rakennuksen keskeltä (rocket tower ampuu vain lentäviin). */

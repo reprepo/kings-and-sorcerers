@@ -1,5 +1,5 @@
 // Yksiköiden ja tornien arvot (docs/VAIHE1.md, VAIHE2.md ja VAIHE2B.md, taulukot).
-import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isScout, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
+import { AIRCRAFT, BIG_SHIPS, CORPSE_BLAST, isCaster, isScout, isSkeleton, FACTIONS, FIRE_SHIP, FIREBALL, POWDER_CART, GROUND_SPLASH, LIGHTNING, ROW_SPEED, SHIELD_WALL, WADING, SEA_MINE, hasFactionStats, isMachine, isShip, MACHINES, SAME_HP, SPELLS, SPLASH, TRAINING } from './data';
 import type { Way } from './path';
 import { TPS, type BuildingKind, type Faction, type HitView, type TrainableKind, type UnitKind, type UpgradeKind } from './types';
 
@@ -33,14 +33,16 @@ export interface Stats {
   shore: Weapon | null; // toinen ase maalla oleviin ja rakennuksiin (lippulaiva), null = weapon hoitaa kaiken
 }
 
+/** Lyövä ase osuu maalla oleviin ja laivoihin: rannassa olevaan yltää maalta tai rantavedestä (combat.ts). */
+const STRIKES: readonly Layer[] = ['ground', 'sea'];
 const weapon = (dmgMin: number, dmgMax: number, cdSec: number, range: number, extra: Partial<Weapon> = {}): Weapon => ({
-  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, outside: 1, hits: ['ground'], look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
+  dmgMin, dmgMax, cooldown: Math.round(cdSec * TPS), range, minRange: 0, splash: 0, around: 1, outside: 1, hits: extra.look ? ['ground'] : STRIKES, look: 'melee', speed: 0, fall: 0, vs: {}, building: 1, fells: false, ...extra,
 });
 const stats = (hp: number, armor: number, speed: number, sight: number, w: Weapon | null = null, shore: Weapon | null = null): Stats =>
   ({ hp, armor, range: w?.range ?? 0, speed: speed / TPS, sight, weapon: w, shore });
 
 // Laivoihin osuvat jousimiehet, katapultit, sorcererit, archer tower, cannon tower, castle, pommittaja ja lentävä vaunu
-// (SAARISTO_JA_ILMASOTA.md, luku 6). Lähitaistelijat, hävittäjä ja rocket tower eivät osu.
+// (SAARISTO_JA_ILMASOTA.md, luku 6) sekä rannassa oleviin lähitaistelijat. Hävittäjä ja rocket tower eivät osu.
 const AIRBORNE: readonly Layer[] = ['ground', 'air', 'sea'];
 const EXPLOSIVE: readonly Layer[] = ['ground', 'below', 'sea'];
 const ANTI_AIR: readonly Layer[] = ['air'];
@@ -195,8 +197,8 @@ export const flies = (k: UnitKind): boolean => AIRCRAFT.has(k);
 export const trustsMap = (k: UnitKind): boolean => (isArmed(k) && !flies(k) && !isSupport(k)) || isShip(k);
 export { isShip };
 
-/** Yksikön paikkaan liittyvät tiedot. oars = osaa soutaa (Saariston lähetti ja scout), rowing = soutaa juuri nyt vedessä. landed = griippiratsastaja maassa. */
-interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean; dived?: boolean; shieldWall?: boolean; landed?: boolean; safe?: boolean }
+/** Yksikön paikkaan liittyvät tiedot. oars = osaa soutaa (Saariston lähetti ja scout), rowing = soutaa juuri nyt vedessä. wade = reitti vie rantaveteen, wading = seisoo juuri nyt vedessä. landed = griippiratsastaja maassa. */
+interface Placed { kind: UnitKind; burrowed: boolean; aboard?: number; oars?: boolean; rowing?: boolean; dived?: boolean; shieldWall?: boolean; landed?: boolean; safe?: boolean; wade?: boolean; wading?: boolean }
 export const layerOf = (u: Placed): Layer =>
   (u.aboard ? 'carried' : flies(u.kind) && !u.landed ? 'air' : u.dived ? 'deep' : isShip(u.kind) || u.rowing ? 'sea' : u.burrowed ? 'below' : 'ground');
 /** Osuuko ase rakennuksiin. */
@@ -205,9 +207,11 @@ export const hitsBuildings = (weapon: Weapon): boolean => weapon.building > 0;
 export const offGround = (u: Placed): boolean => flies(u.kind) || Boolean(u.aboard) || isShip(u.kind) || Boolean(u.rowing);
 /** Kulkutapa: lentävä lentää, laiva purjehtii, kaivautunut kaivaa, Saariston lähetti ja scout soutavat tarvittaessa, muut kävelevät. */
 const HULL = Object.fromEntries((Object.keys(STATS) as UnitKind[]).map((k) => [k, flies(k) ? 'fly' : isShip(k) ? 'sail' : null])) as Record<UnitKind, 'fly' | 'sail' | null>; // kysytään joka joukolta monta kertaa askeleessa
-export const wayOf = (u: Placed): Way => HULL[u.kind] ?? (u.burrowed ? 'dig' : u.oars ? 'row' : 'walk');
+export const wayOf = (u: Placed): Way => HULL[u.kind] ?? (u.burrowed ? 'dig' : u.oars ? 'row' : u.wade || u.wading ? 'wade' : 'walk');
 /** Alussa saapuva oppilas (safe) pysyy scoutin vauhdissa perille asti. */
-export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.safe ? 'scout' : u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1));
+export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.rowing ? ROW_SPEED / TPS : STATS[u.safe ? 'scout' : u.kind].speed * (u.shieldWall ? SHIELD_WALL.speed : 1) * (u.wading ? WADING.speed : 1));
+/** Kahlaako joukkolaji rantaveteen lyömään laivoja: kaikki maassa kulkevat lyövät joukot. */
+export const canWade = (k: UnitKind): boolean => STATS[k].weapon?.look === 'melee' && !flies(k) && !isShip(k);
 
 /** Panssarin läpi pääsevä osuus vahingosta. */
 export const armorFactor = (armor: number): number => 1 - (0.06 * armor) / (1 + 0.06 * armor);

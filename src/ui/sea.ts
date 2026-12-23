@@ -80,7 +80,7 @@ export interface HitTarget { unit?: UnitKind; rowing?: boolean; landed?: boolean
 
 /**
  * Kursorin selitys, kun yksikään valituista aseistetuista ei osu kohteeseen. null = joku osuu, tai valituissa ei ole aseistettuja.
- * Säännöt ovat samat kuin simulaatiossa: laivoihin eivät osu lähitaistelijat eivätkä hävittäjät, maalle ampuvat kaikki
+ * Säännöt ovat samat kuin simulaatiossa: laivoihin eivät osu hävittäjät (lähitaistelijat osuvat rannassa olevaan), maalle ampuvat kaikki
  * aseistetut laivat (kuljetuslaiva vain sinne), ja lentäviin osuvat vain jousimiehet, velhot, hävittäjät ja ilmatorjuntalaiva.
  */
 export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): string | null {
@@ -105,7 +105,7 @@ export function cannotHitReason(kinds: readonly UnitKind[], target: HitTarget): 
     return fighters
       ? tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin')
       : ships ? tr('Transport ships fire only at land', 'Kuljetuslaiva ampuu vain maalle')
-      : tr('Melee units and fighters cannot hit ships: use archers, catapults, sorcerers, bombers or warships', 'Lähitaistelijat ja hävittäjät eivät osu laivoihin: käytä jousimiehiä, katapultteja, velhoja, pommittajia tai sotalaivoja');
+      : tr('These units cannot hit ships', 'Nämä joukot eivät osu laivoihin');
   }
   if (fighters) return tr('Fighters hit only flying units', 'Hävittäjät osuvat vain lentäviin');
   return tr('These units cannot hit this target', 'Nämä joukot eivät osu tähän kohteeseen');

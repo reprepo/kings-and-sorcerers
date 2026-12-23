@@ -5,7 +5,7 @@ import {
   HIDDEN_TRACK_INTERVAL, ICE_PATH_COST, MINI_RADIUS, MUD_SPEED_MUL, NIGHT_LIGHT_MUL, NIGHT_SIGHT_MUL, PIGEON,
   SEASON_TICKS, SHIP_ICE_SPEED, SNOW_MARK_TICKS, THAW_WARNING_TICKS, WEATHER, isMachine,
 } from './data';
-import { slotsAround, type Way } from './path';
+import { shallow, slotsAround, type Way } from './path';
 import {
   COMMAND_RADIUS, T, idx, inMap,
   type BuildingKind, type ClimatePace, type ClimateView, type IceBreakView, type Season,
@@ -207,7 +207,7 @@ export function mudForWay(w: World, way: Way): Uint8Array | null {
 }
 
 /** Yksikön tehokas etenemisnopeus ruutuina askeleessa (huomioi mudan, jään ja säävelhon vastatuulen). */
-export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; iceSlow?: number; shieldWall?: boolean; iceStuck?: number; dived?: boolean; safe?: boolean }): number {
+export function effectiveSpeed(w: World, u: { kind: UnitKind; burrowed: boolean; x: number; y: number; rowing?: boolean; wading?: boolean; iceSlow?: number; shieldWall?: boolean; iceStuck?: number; dived?: boolean; safe?: boolean }): number {
   if ((u.iceStuck ?? 0) > w.tick) return 0; // jääsilta jäätyi laivan ympärille
   const ship = isShip(u.kind);
   if (!ship && u.kind !== 'pigeon' && w.spellAreas.length === 0 && !w.climate.mudActive) return speedOf(u); // tavallisin tapaus: mikään ei hidasta
@@ -368,7 +368,14 @@ function meltAllIce(w: World): void {
   announceAll(w, { k: 'iceThawed' }, 'info');
 }
 
-/** Jää petti ruuduista: niillä olevat maajoukot hukkuvat. Laivat jäävät veteen, ja Saariston lähetti ja scout jatkavat soutaen. */
+/** Jää petti rannassa: joukko jää kahlaamaan rantaveteen eikä huku. */
+export function staysAfloat(w: World, u: Unit, t: number): boolean {
+  if (!shallow(w.ground[u.team], t, w.mapSize)) return false;
+  u.wading = true;
+  return true;
+}
+
+/** Jää petti ruuduista: niillä olevat maajoukot hukkuvat, paitsi rannassa kiinni olevissa. Laivat jäävät veteen, ja Saariston lähetti ja scout jatkavat soutaen. */
 export function drownAt(w: World, melted: ReadonlySet<number>, all = false): void {
   const c = w.climate, N = w.mapSize;
   const byTile = new Map<number, number>();
@@ -376,7 +383,8 @@ export function drownAt(w: World, melted: ReadonlySet<number>, all = false): voi
   for (const u of w.units) {
     if (u.dead || offGround(u) || u.burrowed || u.oars) continue;
     const t = tileOf(u, N);
-    if (!melted.has(t) || rescued(w, u)) continue;
+    if (!melted.has(t)) continue;
+    if (staysAfloat(w, u, t) || rescued(w, u)) continue;
     u.hp = 0;
     u.dead = true;
     c.drownedIds.add(u.id);

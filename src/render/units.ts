@@ -1,5 +1,5 @@
 // Omat ja viholliset, haamut ja punaiset merkinnät. Iskut ja räjähdykset piirtää effects.ts.
-import { Container, Graphics, Sprite, Text } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { canRow, isMachine, isShip, SPELLS } from '../sim/data';
 import { mapSizeOf, MARK_FADE_TICKS, PLAYER_COLORS, T, TPS, type AllyView, type BuildingView, type Faction, type GameView, type HitView, type Job, type OwnView, type RevealView, type ShotView, type ThrallView, type UnitKind, type UnitState, type Vec } from '../sim/types';
 import { flapFrame, flapLift, flapPhase, flaps } from './aircraft';
@@ -174,6 +174,7 @@ export class Figure {
   sling = false;                        // Bruten linko, jonka varsi heilahtaa laukaisussa
   private badgeName = '';
   private bodyName = '';
+  private wading = false;             // vartalon kuva on leikattu vyötäröstä
   private pale = false;               // kuva on liittolaisen vaalennettu
   private face = 1;
   private w = 1;
@@ -269,6 +270,7 @@ export class Figure {
     rowing?: boolean; crew?: number;                   // soutaa veneessä; laivan kannella näkyvä kuorma 0..CREW_LEVELS
     landed?: boolean;                                  // griippi lepää maassa siivet supussa
     submerged?: boolean; king?: boolean;               // oma tai liittolaisen sukellusvene sukelluksissa; kuningas kyydissä
+    wading?: boolean;                                  // kahlaa rantavedessä: näkyy vyötäröstä ylöspäin
     wall?: boolean; stunned?: boolean;                 // kilpimuuri ylhäällä; tainnutettu juuri nyt
   }): void {
     const live = o.look === 'own' || o.look === 'enemy';
@@ -277,7 +279,8 @@ export class Figure {
     this.dived = dived;
     const work = o.work ?? null, under = !!o.burrowed, gait = GAIT[o.kind] ?? WALK, ship = isShip(o.kind), rowing = !!o.rowing && canRow(o.kind), wet = ship || rowing;
     this.ship = ship;
-    if (this.rowing !== null && this.rowing !== rowing) this.splash = o.now;
+    const wading = !!o.wading && !wet && !under && !ALTITUDE[o.kind] && live;
+    if (this.rowing !== null && (this.rowing !== rowing || this.wading !== wading)) this.splash = o.now;
     this.rowing = rowing;
     this.burrowed = under;
     const high = o.look === 'mark' || o.landed ? 0 : ALTITUDE[o.kind] ?? 0, climb = (o.now - this.lifted) * CLIMB; // laskeutuminen ja nousu näkyvät liukuna
@@ -295,10 +298,11 @@ export class Figure {
       : ship && live && o.crew ? `unit.${o.kind as 'transportShip'}.${o.faction}.${o.look === 'enemy' ? 'enemy' : 'own'}.crew${o.crew}` : unitArt(o.kind, o.faction, o.look);
     const name = teamArt(plain, o.color); // omistajan aulaväri; ilman sitä oma sininen ja vihollinen punainen
     const pale = !!o.ally;
-    if (name !== this.bodyName || pale !== this.pale) {
-      this.bodyName = name; this.pale = pale;
+    if (name !== this.bodyName || pale !== this.pale || wading !== this.wading) {
+      this.bodyName = name; this.pale = pale; this.wading = wading;
       const p = pale ? this.art.pale(name) : this.art.get(name);
-      this.body.texture = p.texture; this.body.anchor.set(p.ax, p.ay); this.w = p.w;
+      const shown = wading ? waistUp(p) : p;
+      this.body.texture = shown.texture; this.body.anchor.set(shown.ax, shown.ay); this.w = p.w;
     }
     // Kaukaa katsottuna pienet suurennetaan luettaviksi, isot vähemmän.
     const k = Math.max(1, (MIN_PX / (o.tilePx * 1.7)) * Math.min(1, 1.9 / this.w) ** 0.5);
@@ -372,8 +376,8 @@ export class Figure {
     if (o.grip != null) this.hold(o.grip, topOf(o.kind, o.faction), o.now);
     if (this.grip) this.grip.ring.visible = this.grip.mark.visible = this.grip.arc.visible = o.grip != null;
 
-    this.water(o.now, live, wet, ship, moving ? Math.hypot(o.dx, o.dy) : 0, dived);
-    this.shadow.visible = (live || this.lift > 0) && !under && !wet;
+    this.water(o.now, live, wet || wading, ship, moving ? Math.hypot(o.dx, o.dy) : 0, dived);
+    this.shadow.visible = (live || this.lift > 0) && !under && !wet && !wading;
     this.shadow.scale.set((this.w * 0.72 * U) / 64);
     this.shadow.alpha = (this.lift ? 0.85 : 1) * (o.hidden ? 0.5 : 1) * ghost;
     const teamTint = o.color !== undefined ? PLAYER_COLORS[o.color % PLAYER_COLORS.length] : undefined;
@@ -653,6 +657,19 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Sit
   return best;
 }
 
+const WAIST = 0.3; // näin suuri osa vartalon korkeudesta jaloista mitattuna on veden alla
+const cuts = new WeakMap<Texture, { texture: Texture; ax: number; ay: number }>();
+/** Kuva vyötäröstä ylöspäin: leikkauskohta on joukon paikassa, joten vartalo näyttää seisovan vedessä. */
+function waistUp(p: { texture: Texture; ax: number; ay: number }): { texture: Texture; ax: number; ay: number } {
+  let c = cuts.get(p.texture);
+  if (!c) {
+    const f = p.texture.frame, h = Math.max(1, Math.round(f.height * p.ay * (1 - WAIST)));
+    c = { texture: new Texture({ source: p.texture.source, frame: new Rectangle(f.x, f.y, f.width, h) }), ax: p.ax, ay: 1 };
+    cuts.set(p.texture, c);
+  }
+  return c;
+}
+
 /** Onko kohta avovettä (jäällä kävellään). tiles puuttuu = ei tiedetä. */
 function isSeaTile(tiles: Uint8Array | undefined, x: number, y: number): boolean {
   if (!tiles) return false;
@@ -758,7 +775,7 @@ export class UnitLayer {
         alpha: u.live ? 1 : 0.97 - 0.27 * Math.min(1, age),
         selected: selected.has(u.id), hp: u.maxHp > 0 ? u.hp / u.maxHp : 1,
         badge: u.missing ? 'question' : u.awaiting ? 'scroll' : u.state === 'blocked' ? 'stop' : '',
-        rowing: !!u.rowing, crew: crewLevel(u.cargo?.length ?? 0), landed: !!u.landed, submerged: !!u.submerged && u.live, king: kingShip !== 0 && kingShip === u.id,
+        rowing: !!u.rowing, wading: u.live && isSeaTile(tiles, u.x, u.y), crew: crewLevel(u.cargo?.length ?? 0), landed: !!u.landed, submerged: !!u.submerged && u.live, king: kingShip !== 0 && kingShip === u.id,
         wall: !!u.shieldWall, stunned: !!u.stunned,
       });
       f.hp = u.maxHp > 0 ? u.hp / u.maxHp : 1; f.sinks = u.live && f.ship; // oma laiva katoaa vain uppoamalla
@@ -774,7 +791,7 @@ export class UnitLayer {
         work: labour(f, a, true, now, (job) => workTarget(a, job, tiles, friendly(), view.own, view.allyUnits)), job: a.job ?? null, carrying: a.carrying ?? null,
         kind: a.kind, faction: a.faction, burrowed: a.burrowed, look: 'own', ally: true, color: a.color, now, tilePx,
         x: a.px + (a.x - a.px) * alpha, y: a.py + (a.y - a.py) * alpha,
-        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, crew: crewLevel(a.crew ?? 0), landed: !!a.landed, submerged: !!a.submerged, king: !!a.king, wall: !!a.shieldWall, stunned: !!a.stunned,
+        dx: a.x - a.px, dy: a.y - a.py, alpha: 1, hp: a.maxHp > 0 ? a.hp / a.maxHp : 1, rowing: !!a.rowing, wading: isSeaTile(tiles, a.x, a.y), crew: crewLevel(a.crew ?? 0), landed: !!a.landed, submerged: !!a.submerged, king: !!a.king, wall: !!a.shieldWall, stunned: !!a.stunned,
       });
       f.hp = a.maxHp > 0 ? a.hp / a.maxHp : 1; f.sinks = f.ship && f.hp < 0.5;
     }
@@ -786,7 +803,7 @@ export class UnitLayer {
         f.set({
           work: labour(f, e, true, now, (job) => workTarget(e, job, tiles, view.enemyBuildings, [], view.enemies)), job: e.job ?? null, carrying: e.carrying ?? null,
           kind: e.kind, faction: e.faction ?? view.enemyFaction, look: 'enemy', color: e.color, now, tilePx, x: e.px + (e.x - e.px) * alpha, y: e.py + (e.y - e.py) * alpha,
-          dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing, crew: crewLevel(e.crew ?? 0), wall: !!e.shieldWall, stunned: !!e.stunned, landed: !!e.landed,
+          dx: e.x - e.px, dy: e.y - e.py, alpha: 1, hp: e.maxHp > 0 ? e.hp / e.maxHp : 1, rowing: !!e.rowing, wading: isSeaTile(tiles, e.x, e.y), crew: crewLevel(e.crew ?? 0), wall: !!e.shieldWall, stunned: !!e.stunned, landed: !!e.landed,
         });
         f.clip(edgeLights(f, discs, light));
       }

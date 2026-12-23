@@ -358,6 +358,8 @@ export interface Unit {
 
   // Merellä
   readonly oars: boolean;  // Saariston lähetti tai scout: soutaa vedessä omalla veneellään (kulkutapa 'row')
+  wade: boolean;           // reitti tai laivan lyöminen vie rantaveteen: kulkutapa on 'wade' (movement.ts, plan)
+  wading: boolean;         // seisoo juuri nyt rantavedessä: hitaampi ja haavoittuvampi; päivittyy liikkeen jälkeen
   rowing: boolean;         // soutaa juuri nyt vedessä (kerros 'sea'); päivittyy liikkeen jälkeen
   dived: boolean;          // sukellusvene yli SUB_SHORE ruudun päässä maasta (kerros 'deep'); päivittyy liikkeen jälkeen (naval.ts)
   iceSlow: number;         // laiva rikkoo jäätä: kulkee puolella nopeudella tähän askeleeseen asti (naval.ts)
@@ -580,7 +582,7 @@ export const holdOf = (u: Unit): { gold: number; wood: number } | undefined => (
 
 export const NO_AUTOCAST: AutoCast = { mindControl: false, heal: false, raiseDead: false, repair: false };
 
-type LateField = 'oars' | 'rowing' | 'dived' | 'iceSlow' | 'iceStuck' | 'iceDodge' | 'icePlow';
+type LateField = 'oars' | 'rowing' | 'dived' | 'iceSlow' | 'iceStuck' | 'iceDodge' | 'icePlow' | 'wade' | 'wading';
 /** given = mitä yksikkö uskoo maastosta. Ilman sitä se tuntee oikean maaston. */
 export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, given?: Uint8Array): Unit {
   const p = w.players[owner], seat = p.control === 'seat', ground = w.ground[p.team];
@@ -605,6 +607,7 @@ export function addUnit(w: World, owner: PlayerId, kind: UnitKind, at: Vec, give
   const u = core as { -readonly [K in keyof Unit]: Unit[K] };
   u.oars = rowsOn(w.mapKind, kind); u.rowing = false; u.dived = false;
   u.iceSlow = 0; u.iceStuck = 0; u.iceDodge = 0; u.icePlow = -1;
+  u.wade = false; u.wading = false;
   w.units.push(u);
   w.byId.set(u.id, u);
   return u;

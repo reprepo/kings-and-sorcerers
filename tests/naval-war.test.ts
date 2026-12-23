@@ -128,10 +128,10 @@ describe('laivat ja niiden arvot', () => {
     expect(before - m.hp).toBeCloseTo(10 * armorFactor(a.foe.power.messenger.armor), 6);
   });
 
-  it('laivoihin eivät osu lähitaistelijat, hävittäjä eikä rocket tower; laivojen tykit eivät osu maajoukkoihin (paitsi taistelulaivan; lippulaivalla on maalle oma ase)', () => {
+  it('laivoihin osuvat myös lähitaistelijat mutta eivät hävittäjä eikä rocket tower; laivojen tykit eivät osu maajoukkoihin (paitsi taistelulaivan; lippulaivalla on maalle oma ase)', () => {
     const a = isles();
-    for (const k of ['swordsman', 'spearman', 'cavalry', 'giant', 'fighter'] as const) expect(STATS[k].weapon!.hits, k).not.toContain('sea');
-    for (const k of ['archer', 'catapult', 'sorcerer', 'bomber', 'flyingWagon', ...WAR] as const) expect(STATS[k].weapon!.hits, k).toContain('sea');
+    expect(STATS.fighter.weapon!.hits).not.toContain('sea');
+    for (const k of ['swordsman', 'spearman', 'cavalry', 'giant', 'archer', 'catapult', 'sorcerer', 'bomber', 'flyingWagon', ...WAR] as const) expect(STATS[k].weapon!.hits, k).toContain('sea');
     for (const k of ['fighterShip', 'antiAirShip', 'flagship', 'fireShip'] as const) {
       expect(STATS[k].weapon!.hits, k).not.toContain('ground');
       expect(STATS[k].weapon!.building, k).toBe(0);
@@ -533,7 +533,7 @@ describe('talvi: jäänmurto ja railot', () => {
     for (let y = 30; y <= 60; y++) expect(a.w.ground[0][idx(46, y)], `y ${y}`).toBe(T.ICE);
   });
 
-  it('laiva kiertää jäällä seisovan joukon, jos voi; muuten jää rikkoutuu ja joukko hukkuu', () => {
+  it('laiva kiertää jäällä seisovan joukon, jos voi; muuten jää rikkoutuu, ja rantaruudussa seisova jää kahlaamaan', () => {
     // Leveä kanava (3 ruutua): kierretään.
     const { a } = winter(channels);
     expect(a.w.ground[0][idx(67, 27)]).toBe(T.ICE);
@@ -548,7 +548,7 @@ describe('talvi: jäänmurto ja railot', () => {
     expect(a.w.ground[0][idx(67, 27)]).toBe(T.ICE);
     expect(a.w.ground[0][idx(70, 27)]).toBe(T.ICE);
 
-    // Kapea kanava (1 ruutu): kiertotietä ei ole.
+    // Kapea kanava (1 ruutu): kiertotietä ei ole. Ruutu on kiinni rannassa, joten joukko ei huku (kahlaaminen, 23.12.2026).
     const b = winter(channels).a;
     const s2 = b.put(0, 'fighterShip', 60.5, 20.5);
     const victim = dummy(b, 'swordsman', 67.5, 20.5);
@@ -556,8 +556,9 @@ describe('talvi: jäänmurto ja railot', () => {
     b.command({ unitIds: [s2.id], points: [p(74.5, 20.5)] });
     let drowned = 0;
     b.until(() => { drowned += b.w.climate.iceBreaks.reduce((n, x) => n + x.drowned, 0); return gap(s2, p(74.5, 20.5)) < 0.8; }, 60 * TPS);
-    expect(victim.dead).toBe(true);
-    expect(drowned).toBe(1);
+    expect(victim.dead).toBe(false);
+    expect(victim.wading).toBe(true);
+    expect(drowned).toBe(0);
     expect(b.w.ground[0][idx(67, 20)]).toBe(T.WATER);
   });
 

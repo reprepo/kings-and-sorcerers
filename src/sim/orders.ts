@@ -11,10 +11,10 @@ import { minedFor, sailToSpot } from './mines';
 import { fakeTreeUnit } from './powder';
 import { cancelAllDispatches, commandPost } from './messengers';
 import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movement';
-import { slotsAround } from './path';
+import { shallow, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, takesLoad, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Unqueue, type Vec } from './types';
-import { canAttack, canAttackGround, fellsTrees, flies, isShip } from './units';
+import { canAttack, canAttackGround, canWade, fellsTrees, flies, isShip, layerOf, strikesOnOrder } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, reachableDrop, siteGone, skipSite } from './workers';
@@ -179,7 +179,9 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const end = points[points.length - 1]!;
   const fliers = group.filter((g) => flies(g.kind)), ships = group.filter((g) => isShip(g.kind));
   const walkers = fliers.length > 0 || ships.length > 0 ? group.filter((g) => !flies(g.kind) && !isShip(g.kind)) : group;
-  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce) : [];
+  // Rantaveteen klikattu lyövä joukko kahlaa sinne. Muuten paikat ovat aina maalla.
+  const wade = walkers.length > 0 && walkers.every((g) => canWade(g.kind) && !strikesOnOrder(g.kind)) && inMap(Math.floor(end.x), Math.floor(end.y), N) && shallow(chart, tileOf(end, N), N);
+  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce, wade ? 'wade' : 'walk') : [];
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
@@ -629,7 +631,9 @@ function beginStep(w: World, u: Unit, step: Step): boolean {
     ...(step.patrol && step.kind === 'move' ? { patrol: true } : {}),
   };
   // M.O.L.E lähtee hyökkäykseen maan alle, ellei käsketty muuta tai kohde ole jo vieressä.
-  if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {
+  // Laivaa se lyö vain pinnalta.
+  const prey = targetId ? w.byId.get(targetId) : undefined;
+  if (u.kind === 'mole' && step.kind === 'attack' && !step.surface && !u.burrowed && !(prey && layerOf(prey) === 'sea') && (points.length > 1 || dist(u, areaCenter) > ATTACK_AREA_RADIUS)) {
     u.wantBurrow = true; u.autoDig = true;
   }
   return true;
