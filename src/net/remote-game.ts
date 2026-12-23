@@ -25,6 +25,15 @@ const PENDING_STEPS = 3 * TPS;
 /** Miten monta näkymää piirtohetkellä vaihtui ja missä kohdassa askelta ollaan (0..1). */
 export interface FrameStep { steps: number; alpha: number }
 
+/** Koordinaatti sadasosan tarkkuudella. Ruutu ei vaihdu pyöristyksessä. */
+const compact = (v: number): number => { const r = Math.round(v * 100) / 100; return Math.floor(r) === Math.floor(v) ? r : Math.floor(v * 100) / 100; };
+const compactAll = (ps: readonly Vec[]): Vec[] => ps.map((p) => ({ x: compact(p.x), y: compact(p.y) }));
+/** Käsky lyhyemmin koordinaatein: pitkä jono mutkikkaita linjoja ylittäisi muuten viestin rajan (LIMITS.message), ja palvelin katkaisisi yhteyden. */
+export const compactSpec = (s: CommandSpec): CommandSpec => ({
+  ...s, points: compactAll(s.points), ...(s.line ? { line: compactAll(s.line) } : {}),
+  ...(s.then ? { then: s.then.map((q) => ({ ...q, points: compactAll(q.points), ...(q.line ? { line: compactAll(q.line) } : {}) })) } : {}),
+});
+
 export class RemoteGame implements Game {
   /** Väärennöksen lopullinen vastaus palvelimelta. */
   onForged: ((unitId: number, what: 'sketch' | 'letter', result: ForgeResult) => void) | null = null;
@@ -172,7 +181,7 @@ export class RemoteGame implements Game {
 
   // ---- Käskyt ----
   private get over(): boolean { return this.end !== null || this.current.result !== null; }
-  command(spec: CommandSpec): void { if (!this.over) this.send({ t: 'cmd', spec }); }
+  command(spec: CommandSpec): void { if (!this.over) this.send({ t: 'cmd', spec: compactSpec(spec) }); }
   train(buildingId: number, kind: ProductKind, count?: number): TrainResult {
     const answer = this.over ? 'notPossible' : this.canTrain(buildingId, kind);
     const queued = answer === 'ok' || answer === 'gold' || answer === 'wood' || answer === 'food';
