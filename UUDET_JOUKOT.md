@@ -64,6 +64,7 @@ Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaat
 * **Nopeus on 3,3**, jotta ratsumies (3,9) saa sen kiinni. Nopeudella 3,6 kentauri ehtisi ampua takaa-ajajaa noin 9 kertaa, nopeudella 3,3 noin 5 kertaa.
 * **Heikkous:** hauras. Ratsumiehen × 1,5 -lisävahinko jousimiehiin koskee myös kentauria, samoin keihäsmiehen × 2,5 ratsuväkeen. *(ehdotus)*
 * Osuu maahan, ilmaan ja laivoihin kuten jousimies. *(ehdotus)*
+* Lumber millin jouset (kantama) ja nuolet (vahinko) parantavat myös kentauria (`docs/VAIHE2B.md`, Rakennukset).
 
 ### Ruutikärry (Brute)
 
@@ -84,6 +85,7 @@ Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaat
 * **Raivaus:** miinalaiva huomaa vihollisen miinat **4 ruudun** päästä ja kerää ne pois.
 * **Talvella** reunajään alle jääneet miinat eivät räjähdä. Kevään jäänlähtö ei vaikuta miinoihin.
 * **Merkit kartalla:** tiedustelija ja sukellusvene piirtävät löytämänsä miinat karttaan. Velho voi siis väärentää karttaan myös **olemattoman miinakentän**.
+* Kun väärentäjä maalaa miinan ruudun muuksi kuin vedeksi tai lisää sen päälle rakennuksen, miina poistuu piirroksesta.
 * Laivat kiertävät miinat, jotka ovat pelaajan omalla kartalla. Väärennetty miinakenttä ohjaa siis laivaston toista reittiä. *(ehdotus)*
 * Miinalaiva on aseeton.
 
@@ -121,7 +123,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 |---|---|---|
 | Hinta | Ilmainen, 1 ruoka | 180 kultaa, 60 puuta, 2 ruokaa |
 | Loitsut | Vain hallinta | Hallinta, näkymättömyys, parannus, tulipallo |
-| Kenet voi hallita | Viestinviejä, kyyhky ja tiedustelija | Myös taistelujoukot |
+| Kenet voi hallita | Viestinviejä, kyyhky ja tiedustelija (myös tiedustelukone ja -laiva) | Myös taistelujoukot |
 | Manaa enintään | 50 | 100 |
 | Manaa alussa | 40 | 50 |
 | Mana palautuu | 0,5 sekunnissa, sanctumin lähellä 2,5 | Sama |
@@ -132,7 +134,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 | Ase | Ei, ei taistele lainkaan | Energiaisku 4–6 |
 | Enimmäismäärä | 1 koko ottelussa | Ei rajaa |
 
-* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (20 manaa) kuten velho. Kaappaus ja väärennös maksavat yhteensä 40–45 manaa, joten täysi mana riittää yhteen huijaukseen kerrallaan. Saapuvan oppilaan 40 manaa riittää heti kaappaukseen ja käskyn väärentämiseen. Kartan väärentämiseen pitää odottaa 10 sekuntia.
+* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (ei maksa manaa). Kaappaus maksaa 25 manaa, joten saapuvan oppilaan 40 manaa riittää heti kumpaankin. Kartasta oppilas näkee 50 ruutua ja voi muuttaa 70 ruutua kaappauspaikan ympäriltä (`docs/VAIHE3.md`, Kartan väärentäminen).
 * **Ylennys:** kun magical sanctum on valmis, oppilaan voi ylentää siellä velhoksi: **80 kultaa, 40 puuta ja 1 ruoka lisää**.
   * Ylennys kestää **15 sekuntia**, ja oppilas on sen ajan turvassa sanctumin sisällä.
   * Oppilas kävelee itse sanctumille. Mana säilyy.

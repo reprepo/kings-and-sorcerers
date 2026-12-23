@@ -222,7 +222,6 @@ export const FORGE_LABEL: { readonly sketch: string; readonly order: string } = 
   { sketch: 'Forge map', order: 'Forge order' },
   { sketch: 'Väärennä kartta', order: 'Väärennä käsky' },
 );
-const carriesSketch = sketches;
 const near = (u: OwnView, own: readonly OwnView[], ok: (k: UnitKind) => boolean): boolean =>
   own.some((o) => !o.thrall && o.live && ok(o.kind) && Math.hypot(o.x - u.x, o.y - u.y) <= FORGE.radius);
 
@@ -233,26 +232,26 @@ export function forgeCasterMana(u: Vec, own: readonly OwnView[], tick: number): 
 }
 
 /** Oppilaan hallinnan rajat kartan väärennyksessä. */
-export const pupilLimit = (): string => (getLang() === 'fi'
-  ? ` Oppilaan hallinnassa siitä näkyy ${PUPIL_FORGE.see} ruutua ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruutua kaappauspaikan ympäriltä (vihreä raja).`
-  : ` Under an apprentice you see ${PUPIL_FORGE.see} tiles and can change ${PUPIL_FORGE.edit} tiles around the place of capture (green line).`);
+const pupilLimit = (): string => (getLang() === 'fi'
+  ? ` Oppilaan hallinnassa se näkyy ${PUPIL_FORGE.see} ruudun päähän kaappauspaikasta, ja sitä voi muuttaa ${PUPIL_FORGE.edit} ruudun päähän (vihreä raja).`
+  : ` Under an apprentice you see it up to ${PUPIL_FORGE.see} tiles from the place of capture and can change it up to ${PUPIL_FORGE.edit} tiles away (green line).`);
 
 /** Mitä hallitulla voi tehdä juuri nyt: kenen luo se pitää viedä, jos väärentäminen ei vielä onnistu. */
 export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
   const fi = getLang() === 'fi';
   const who = cap(KIND_NAMES[u.kind][0]), edit = u.thrall?.edit;
   if (edit) {
-    const near = u.thrall?.limit ? pupilLimit() : '';
+    const limits = u.thrall?.limit ? pupilLimit() : '';
     if (fi) {
       return edit.what === 'order'
         ? `Velho voi muuttaa käskyn, jota ${KIND_NAMES[u.kind][0]} vie (${FORGE.letterMana} manaa).`
-        : `Velho voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin. Se ei maksa lisää manaa.${near}`;
+        : `Velho voi muuttaa karttaa, jonka ${KIND_NAMES[u.kind][0]} vie kotiin. Se ei maksa lisää manaa.${limits}`;
     }
     return edit.what === 'order'
       ? `Sorcerer can alter the order this ${KIND_NAMES[u.kind][0]} is carrying (${FORGE.letterMana} mana).`
-      : `Sorcerer can alter the map this ${KIND_NAMES[u.kind][0]} is bringing home. It costs no extra mana.${near}`;
+      : `Sorcerer can alter the map this ${KIND_NAMES[u.kind][0]} is bringing home. It costs no extra mana.${limits}`;
   }
-  if (carriesSketch(u.kind)) {
+  if (sketches(u.kind)) {
     if (fi) {
       return near(u, own, isForger) ? 'Tätä karttaa ei voi muuttaa juuri nyt.'
         : `Vie ${KIND_NAMES[u.kind][0]} velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen kartan.`;
@@ -260,7 +259,7 @@ export function thrallHelp(u: OwnView, own: readonly OwnView[]): string {
     return near(u, own, isForger) ? 'This map cannot be altered right now.'
       : `Bring the ${KIND_NAMES[u.kind][0]} near a sorcerer (within ${FORGE.radius} tiles) to forge its map.`;
   }
-  if (isCarrierOfNews(u.kind) && !carriesSketch(u.kind)) {
+  if (isCarrierOfNews(u.kind)) {
     if (fi) {
       return near(u, own, isForger) ? `${who} on jo palaamassa, joten käskyä ei voi enää muuttaa.`
         : `Vie ${KIND_NAMES[u.kind][0]} velhon lähelle (enintään ${FORGE.radius} ruutua), niin voit väärentää sen käskyn manalla.`;

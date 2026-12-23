@@ -116,7 +116,7 @@ describe('uudet saaret', () => {
     expect(Math.min(...plans('hard'))).toBeGreaterThan(10);
   });
 
-  it('työläiset ja vartijat laivaan uuden päärakennuksen rakentajiksi: vaikea valitsee rikkaan saaren, tavallinen lähimmän turvallisen', () => {
+  it('työläiset ja vartijat laivaan uuden päärakennuksen rakentajiksi: ensimmäinen saari on jokaisella lähin turvallinen', () => {
     const picks: Record<string, number> = {};
     for (const level of ['easy', 'normal', 'hard'] as Level[]) {
       const s = stage((v) => harbour(v, 9)), m = mind(s, level), nav = navy(m);
@@ -140,7 +140,11 @@ describe('uudet saaret', () => {
     }
     const s = stage((v) => harbour(v, 9)), m = mind(s, 'hard');
     const b = isleAt(m.isles!, { x: 20.5, y: 70.5 }), c = isleAt(m.isles!, { x: 19.5, y: 25.5 });
-    expect(picks.hard).toBe(c);
+    // Rikas saari on lähes yhtä lähellä vihollista (74) kuin kotia (80). Ennen vaikea valitsi sen, ja kun molemmat lähtivät samalle
+    // rikkaalle saarelle, myöhempi seisoi siellä 3–4 minuuttia ilman päärakennusta (docs/VAIHE6.md, Laajentuminen Saaristossa).
+    // Ensimmäisen saaren jälkeen vaikea uskaltaa rikkaalle saarelle (tests/ai-settle.test.ts).
+    expect(c).toBeGreaterThan(0);
+    expect(picks.hard).toBe(b);
     expect(picks.normal).toBe(b);
     expect(picks.easy).toBe(b);
   });

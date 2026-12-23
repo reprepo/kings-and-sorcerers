@@ -1,13 +1,13 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, plannedSites, unitOf, type Belief } from './belief';
+import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, outsideOf, plannedSites, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
 import { BUILDINGS, NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { dutyOf } from './ferry';
-import { idx, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
+import { idx, overlaps, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
 import { centreOf } from './places';
 import { believedSteps, queueOf, stopOf } from './routes';
 import { poseOf, stunned } from './shield';
@@ -204,8 +204,8 @@ function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
       const key = `${kind}:${x},${y}`;
       let at = seen.get(key);
       if (at === undefined) {
-        const { size } = BUILDINGS[kind];
-        at = b.buildings.some((o) => x < o.x + o.size && o.x < x + size && y < o.y + o.size && o.y < y + size) ? null : { kind, x, y, by: [] };
+        const spot = { x, y, size: BUILDINGS[kind].size };
+        at = b.buildings.some((o) => overlaps(spot, o)) ? null : { kind, x, y, by: [] };
         seen.set(key, at);
         if (at) out.push(at);
       }
@@ -272,17 +272,14 @@ export function buildOmniscientView(w: World, perspective: PlayerId, terrainVers
   const buildings: BuildingView[] = [];
   const enemyBuildings: EnemyBuildingView[] = [];
   for (const o of w.buildings) {
-    const bv = { ...buildingView(o), ...gearSeen(w, o) };
     if (o.team === me.team) {
-      buildings.push(bv);
+      buildings.push({ ...buildingView(o), ...gearSeen(w, o) });
       if (isMain(o.kind) && o.progress >= 1) {
         const d = dist(centreOf(o), commander);
         if (d < nearest) { nearest = d; base = centreOf(o); }
       }
     } else {
-      enemyBuildings.push({
-        id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-      });
+      enemyBuildings.push(outsideOf(w, o));
     }
   }
   const own: OwnView[] = [];
@@ -362,12 +359,8 @@ export function buildSpectatorView(w: World, viewer: PlayerId, mode: SpectatorMo
   // mode === 'omniscient': koko kartta, kaikkien elossa olevien joukot ja rakennukset omissa väreissään.
   const enemyBuildings: EnemyBuildingView[] = [];
   for (const o of w.buildings) {
-    const bv = buildingView(o);
     const owner = w.players[o.owner];
-    enemyBuildings.push({
-      id: bv.id, kind: bv.kind, x: bv.x, y: bv.y, size: bv.size, hp: bv.hp, maxHp: bv.maxHp, progress: bv.progress,
-      owner: o.owner, faction: owner.faction, color: owner.color, ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
-    });
+    enemyBuildings.push({ ...outsideOf(w, o), owner: o.owner, faction: owner.faction, color: owner.color });
   }
   const enemies: EnemyView[] = [];
   for (const u of w.units) {

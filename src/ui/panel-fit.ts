@@ -54,6 +54,9 @@ export class PanelFit {
     this.checked = now;
     const content = `${box.querySelectorAll('[hidden]').length}|${box.querySelectorAll('*').length}|${box.textContent?.length ?? 0}`;
     if (key === this.key && content === this.content) return;
+    // Valinnan poisto piilottaa paneelin, ja koon tarkkailija kutsuu tätä vielä. Piilossa kaikki on nollan korkuista: mittaus
+    // vaihtaisi asettelun, ja seuraava samanlainen valinta perisi sen. Kun paneeli tulee näkyviin, tarkkailija mittaa sen.
+    if (!box.offsetHeight) return;
     let level = key === this.key ? this.level : 0;
     this.key = key; this.content = content;
     this.set(level);

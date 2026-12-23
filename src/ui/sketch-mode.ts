@@ -12,7 +12,6 @@ import {
 import { Editor, type CursorLine, type EditorHost } from './editor';
 import { buildingPicture, terrainPicture, unitPicture } from './icons';
 import { clampToMap, pickNearest } from './logic';
-import { pupilLimit } from './magic';
 import { buildingInline, BUILDING_NAMES, cap, KIND_NAMES } from './names';
 import { Palette } from './palette';
 
@@ -28,7 +27,8 @@ function tools(sea: boolean): readonly { tool: Tool; label: string; help: string
 
 export class SketchMode extends Editor {
   get guide(): string {
-    return tr('Editing the enemy map. It shows your own units.', 'Muokkaat vihollisen karttaa. Siinä näkyvät sinun joukkosi.') + (this.limit ? pupilLimit() : '');
+    return tr('Editing the enemy map. It shows your own units.', 'Muokkaat vihollisen karttaa. Siinä näkyvät sinun joukkosi.')
+      + (this.limit ? tr(' You can change it inside the green line.', ' Voit muuttaa sitä vihreän rajan sisällä.') : ''); // etäisyydet kertoo paneeli ennen avaamista
   }
   /** Kaappauspaikka, kun hallitsija on oppilas: muutokset vain sen ympärille. */
   private get limit(): Vec | undefined { return this.unit.thrall?.limit; }

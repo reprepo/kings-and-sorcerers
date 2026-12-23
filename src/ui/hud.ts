@@ -569,7 +569,9 @@ export class Hud {
     const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.climate.shape}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
-    // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
+    // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella. Mitataan yhden rivin asettelusta:
+    // kaksirivinen palkki siirtää listan juuri alleen, ja siitä mitattu varaus pitäisi palkin kahdella rivillä, vaikka se mahtuisi yhdelle.
+    this.top.classList.remove(`tiivis-${TOP_BAR_LEVELS}`);
     const right = thralls && thralls.getBoundingClientRect().top < this.top.getBoundingClientRect().bottom ? thralls.offsetWidth + 22 : 10;
     row.style.setProperty('--oikea-vara', `${right}px`);
     const pk = parseFloat(getComputedStyle(row).getPropertyValue('--pk')) || 192;

@@ -1,7 +1,7 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
 import { BUILDINGS, isPointSpell } from '../sim/data';
-import { MAP_SIZE, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
+import { MAP_SIZE, overlaps, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
 import { buildingInline, KIND_NAMES, SPELL_NAMES } from './names';
@@ -42,6 +42,24 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
     case 'unload': return { kind: 'unload', points: [clampToMap(i.at, mapSize)] };
     case 'mine': return { kind: 'mine', points: i.tiles.map((p) => ({ ...p })) };
   }
+}
+
+const SAME_CLICK = 8; // ruutua: näin lähellä toisiaan alkavat saman klikkauksen käskyt vievät samaan paikkaan (muodostelman ja rakennuksen koko)
+/** Saman klikkauksen muut joukot, joiden käsky vie samaan paikkaan: ne kuuluvat samaan lauttaan (CommandSpec.party). Rakennuksen
+ *  korjauksella ja rakentamisen jatkamisella ei ole pistettä, joten niiden paikka on rakennuksen keskikohta. */
+export function clickMates(s: CommandSpec, given: readonly CommandSpec[], buildings: readonly { id: number; x: number; y: number; size: number }[]): number[] {
+  const goes = (o: CommandSpec): boolean => o.kind !== 'none' && o.kind !== 'stop' && !o.append;
+  const place = (o: CommandSpec): Vec | undefined => { const b = o.points[0] || !o.buildingId ? undefined : buildings.find((h) => h.id === o.buildingId); return b ? footprintCenter(b) : o.points[0]; };
+  const at = place(s);
+  if (!goes(s) || !at) return [];
+  return [...new Set(given.filter((o) => { const p = o !== s && goes(o) ? place(o) : undefined; return !!p && Math.hypot(p.x - at.x, p.y - at.y) <= SAME_CLICK; }).flatMap((o) => o.unitIds))];
+}
+
+/** Lähetysjärjestys: saman klikkauksen käsky, jossa on kuljetus, lähtee viimeisenä. Jos kuljetus saisi ensin oman liikekäskynsä, se ei
+ *  enää kelpaisi lautaksi muille ja lähtisi tyhjänä (belief.ts, commandUnits). */
+export function carriersLast(specs: readonly CommandSpec[], carriers: ReadonlySet<number>): CommandSpec[] {
+  const late = (s: CommandSpec): boolean => !!s.party?.length && s.unitIds.some((id) => carriers.has(id));
+  return [...specs.filter((s) => !late(s)), ...specs.filter(late)];
 }
 
 /** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. Muut kuin räjähtävät ampujat jättävät G-käskyn väliin. */
@@ -113,11 +131,9 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
   return left;
 }
 
-const footprintsOverlap = (ax: number, ay: number, as: number, bx: number, by: number, bs: number): boolean =>
-  ax < bx + bs && bx < ax + as && ay < by + bs && by < ay + as;
 
 const planOverlaps = (p: { kind: BuildingKind; x: number; y: number }, kind: BuildingKind, at: Vec): boolean =>
-  footprintsOverlap(at.x, at.y, BUILDINGS[kind].size, p.x, p.y, BUILDINGS[p.kind].size);
+  overlaps({ x: at.x, y: at.y, size: BUILDINGS[kind].size }, { x: p.x, y: p.y, size: BUILDINGS[p.kind].size });
 
 /** Onko piste rakennuksen alalla. */
 const covers = (kind: BuildingKind, at: Vec, p: Vec): boolean =>

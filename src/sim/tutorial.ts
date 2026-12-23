@@ -162,7 +162,6 @@ export type BasicStepId = typeof BASIC_STEPS[number];
 /** Vaiheen järjestysnumero (0 = ensimmäinen). */
 export const basicStep = (id: BasicStepId): number => BASIC_STEPS.indexOf(id);
 
-export const STEP_CLIMATE = basicStep('climate_lesson');
 export const STEP_FINALE = basicStep('final_battle');
 export const TUTORIAL_STEP_COUNT = BASIC_STEPS.length;
 

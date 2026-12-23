@@ -155,22 +155,23 @@ export function lastStand(m: Mind, d: Defence): boolean {
   return true;
 }
 
-const DRY = 5 * MINUTE, DRY_TEAM = 8 * MINUTE; // joukkuepelissä liittolainen voi vielä vahvistua tai lahjoittaa, joten odotetaan pidempään
+// Joukkuepelissä liittolainen voi vielä vahvistua tai lahjoittaa ja vapaassa ottelussa muut heikentää toisiaan, joten odotetaan pidempään.
+const DRY = 5 * MINUTE, DRY_MANY = 8 * MINUTE;
 const DRY_GOLD = 200;
 /**
  * Kultaa ei ole tullut minuutteihin, ja jäljellä on vain muutaman sotilaan hinta, joka voi jäädä säästöön: uutta armeijaa ei enää tule.
  * Kaivosten kultaan ei luoteta: kaukaisten kaivosten määrä on vanhaa tietoa.
- * Maalla kaksinpelissä ja joukkuepelissä kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta.
+ * Maalla kuningas ja loput taistelijat hyökkäävät, jottei ottelu jää ikuisesti ratkeamatta: pitkässä FFA:ssa kartan kaivokset tyhjenevät.
  */
 export function lastPush(m: Mind, d: Defence): boolean {
   const { resources: { gold }, ffa } = m.v;
   // Kaukana kaatuneista ei kuulla, joten kauan näkemättömiä ei lasketa armeijaksi.
   const army = m.soldiers.filter((u) => u.live || m.tick - u.seenAt < 3 * MINUTE).length;
-  const dry = !m.isles && !ffa && minute(m) > 12 && gold < DRY_GOLD && army < 8;
+  const dry = !m.isles && minute(m) > 12 && gold < DRY_GOLD && army < 8;
   if (!dry) { d.dryAt = -1; return false; }
   if (d.dryAt < 0 || gold > d.dryGold) d.dryAt = m.tick;
   d.dryGold = gold;
-  if (!m.king || m.tick - d.dryAt < (m.v.ally ? DRY_TEAM : DRY)) return false;
+  if (!m.king || m.tick - d.dryAt < (m.v.ally || ffa ? DRY_MANY : DRY)) return false;
   if (m.tick - d.kingAt < 5 * SECOND) return true;
   d.kingAt = m.tick;
   const { king } = m, foe = foeKing(m), building = least(m.foeBuildings.values(), (b) => gap(centreOf(b), king) + (b.kind === 'wall' || b.kind === 'gate' ? 60 : 0));
