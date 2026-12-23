@@ -55,12 +55,18 @@ export function runWar(m: Mind, w: War, threatened: number): void {
   const at = crowd(near), minis = m.minis.filter((u) => u.live && (!w.sea || !w.sea.parted(m, u, at))); // Saaristossa vain saman saaren
   leadMinis(m, minis, at, w);
   // Kohde on pyyhkiytynyt kartalta matkan aikana: ei jatketa vanhan tiedon varassa.
-  if (w.phase !== 'back' && m.forgotAt > w.phaseAt && foeForgotten(m) && foesNear(m, at, 13, 4 * SECOND).length === 0) finish(m, w, 'back');
+  if (w.phase !== 'back' && ((m.forgotAt > w.phaseAt && foeForgotten(m)) || goalLost(m, w)) && foesNear(m, at, 13, 4 * SECOND).length === 0) finish(m, w, 'back');
   if (w.phase === 'back') { comeBack(m, w, force, at); return; }
   if (threatened > 0 && recall(m, w, force, at, threatened)) return;
   if (losing(m, w, near, at)) { finish(m, w, 'back'); return; }
   reinforce(m, w, at, threatened);
   if (w.phase === 'march') march(m, w, near, at); else siege(m, w, near, at);
+}
+
+/** Katosiko juuri tämän hyökkäyksen kohde kartalta, vaikka toinen vihollinen tunnetaan yhä. Jos sen luota tiedetään jotain, matka jatkuu. */
+function goalLost(m: Mind, w: War): boolean {
+  const end = w.path[w.path.length - 1], king = foeKing(m), by = (p: Vec): boolean => gap(p, end!) <= 16;
+  return end !== undefined && m.lost.some((c) => c.tick > w.phaseAt && by(c)) && !(king && by(king)) && ![...m.foeBuildings.values()].some((b) => by(centreOf(b)));
 }
 
 /** Yhteydessä oleva hyökkäysjoukko: missä se on ja minne se on menossa. null = armeija on kotona tai poissa valosta. */

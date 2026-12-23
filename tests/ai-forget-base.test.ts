@@ -327,6 +327,24 @@ describe('hyökkäys pyyhkimisen jälkeen', () => {
     expect(isFoe(w.path.at(-1)!)).toBe(false);
   });
 
+  it('FFA: matkalla oleva hyökkäys kääntyy, kun juuri sen kohde pyyhitään, vaikka toinen vihollinen tunnetaan yhä', () => {
+    const near: Vec = { x: 80.5, y: 15.5 };
+    for (const what of ['kohde', 'toinen'] as const) {
+      const f = field('classic', [{ team: 2, base: near }], true);
+      f.a.raise('barracks', 74, 16, 2); f.a.raise('farm', 80, 21, 2);
+      f.a.w.tick = 20 * 60 * TPS;
+      byScout(f); goHome(f, visit(f, { x: 76.5, y: 19.5 })); army(f, 0); f.look(1);
+      const w = createWar(f.m);
+      for (let i = 0; i < 5 && w.phase === 'home'; i++) { launched(f, w); f.look(1); }
+      expect(w.phase).toBe('march');
+      expect(gap(w.path.at(-1)!, near)).toBeLessThan(16);
+      if (what === 'kohde') wipe(f, false, near, visit(f, { x: 76.5, y: 19.5 })); else wipe(f, false);
+      expect([...f.m.foeBuildings.values()].map((b) => b.owner).filter((o, i, all) => all.indexOf(o) === i)).toEqual([what === 'kohde' ? 1 : 2]);
+      f.look(1); // toisen vihollisen näkeminen ei saa peittää katoamista
+      runWar(f.m, w, 0);
+      if (what === 'kohde') expect(w.phase).not.toBe('march'); else expect(w.phase).toBe('march');
+    }
+  });
   it('matkalla oleva hyökkäys kääntyy kotiin, kun sen kohde pyyhitään kartalta', () => {
     const f = field('classic');
     f.a.w.tick = 20 * 60 * TPS;
