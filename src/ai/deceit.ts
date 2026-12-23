@@ -9,13 +9,19 @@ import { guessFoe, otherRoute, rally, type War } from './war';
 
 export interface Deceit {
   castAt: Map<number, number>; // kohde -> milloin siihen on viimeksi yritetty loitsia
+  sketched: Map<number, number>; // velho -> milloin se viimeksi väärensi kartan (tekoälyn oma tahti)
   forged: Set<number>;         // hallitut, joiden piirros tai käsky on tämän hallinnan aikana jo väärennetty
   launches: number;            // monennenko hyökkäyksen valejoukot on jo lähetetty
   movedAt: number; postAt: number;
   feint: boolean;              // valejoukot toista reittiä (true) vai armeijan edellä
 }
-export const createDeceit = (): Deceit => ({ castAt: new Map(), forged: new Set(), launches: 0, movedAt: 0, postAt: -1e9, feint: false });
+export const createDeceit = (): Deceit => ({ castAt: new Map(), sketched: new Map(), forged: new Set(), launches: 0, movedAt: 0, postAt: -1e9, feint: false });
 
+/**
+ * Kartan väärennys ei maksa manaa, mutta tekoäly väärentää samaa tahtia kuin silloin, kun se maksoi 20 manaa: velholla on oltava
+ * sen verran manaa, ja sama velho väärentää uudestaan vasta, kun 20 manaa olisi palautunut (docs/VAIHE6.md, Ilmainen väärennys).
+ */
+const SKETCH = { mana: 20, every: 20 / MANA.perSecond * SECOND };
 const REST = 40 * SECOND; // juuri väärennettyä ei kaapata heti uudestaan: se vie vielä samaa valetta kotiin
 
 /** Velhot ja oppilaat: ne kaappaavat ja väärentävät. Ylennettävä oppilas on sanctumissa. */
@@ -67,9 +73,9 @@ export function runDeceit(m: Mind, d: Deceit, w: War): void {
   useDecoys(m, d, w, live.filter((u) => u.kind === 'decoy'));
 }
 
-/** Velhon automaattiloitsut tason mukaan. Parannus odottaa, kun väärennettävä käsky on velhon luona: mana tarvitaan siihen. */
+/** Velhon automaattiloitsut tason mukaan. Parannus odottaa, kun väärennettävä saalis on velhon luona: manaa on oltava jäljellä siihen. */
 function setAutocast(m: Mind, casters: readonly OwnView[]): void {
-  const prey = m.v.own.some((u) => u.thrall?.edit?.what === 'order');
+  const prey = m.v.own.some((u) => u.thrall?.edit);
   for (const spell of ['heal', 'mindControl'] as AutoSpell[]) {
     const on = m.skill.autocast.includes(spell) && !(spell === 'heal' && prey);
     const wrong = casters.filter((u) => u.kind === 'sorcerer' && (u.autocast?.[spell] === true) !== on);
@@ -134,13 +140,15 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
   }
   if (d.forged.has(u.id)) { m.game.release(u.id); return; }
   // Auttajan on ehdittävä väärentämisen etäisyydelle ennen hallinnan loppua, ja manan on riitettävä perillä.
-  const letter = t.edit ? t.edit.what === 'order' : u.kind === 'messenger' || u.kind === 'pigeon', need = letter ? FORGE.letterMana : 0; // kartan väärennys ei maksa manaa
+  const letter = t.edit ? t.edit.what === 'order' : u.kind === 'messenger' || u.kind === 'pigeon', need = letter ? FORGE.letterMana : SKETCH.mana;
+  const rested = (o: OwnView): boolean => letter || m.tick - (d.sketched.get(o.id) ?? -1e9) >= SKETCH.every;
   const trip = (o: OwnView): number => Math.max(0, gap(o, u) - FORGE.radius) / ((SPEED[u.kind] ?? 2.2) + 2.2) * SECOND;
-  const helper = least(sorcerers.filter((o) => gap(o, u) < 45 && trip(o) < left && (o.mana ?? 0) + (trip(o) / TPS) * MANA.perSecond >= need), trip);
+  const helper = least(sorcerers.filter((o) => rested(o) && gap(o, u) < 45 && trip(o) < left && (o.mana ?? 0) + (trip(o) / TPS) * MANA.perSecond >= need), trip);
   if (t.edit) {
-    const readyCaster = sorcerers.some((o) => gap(o, u) <= FORGE.radius && (o.mana ?? 0) >= need);
+    const readyCaster = sorcerers.find((o) => rested(o) && gap(o, u) <= FORGE.radius && (o.mana ?? 0) >= need);
     if (readyCaster) {
       const done = t.edit.what === 'order' ? rewriteOrder(m, u) : redraw(m, u);
+      if (done && !letter) d.sketched.set(readyCaster.id, m.tick);
       if (done) { d.forged.add(u.id); d.castAt.set(u.id, m.tick + REST); m.game.release(u.id); }
       return;
     }
