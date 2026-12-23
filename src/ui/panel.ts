@@ -10,6 +10,7 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
+import { wadingCost } from './sea';
 import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadsOf, recipients, returnsLoad, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
@@ -103,6 +104,7 @@ export interface PanelState {
   idleWorkers: number;
   tutorial?: TutorialPermissions | null;
   mapKind?: MapKind; // puuttuu = 'classic'
+  wading?: number;       // kuinka moni valituista kahlaa rantavedessä
 }
 
 const WALL_CUT = Math.round((1 - SHIELD_WALL.arrows) * 100);
@@ -491,11 +493,13 @@ export class Panel {
     show(this.live, s.live > 0); setText(this.live, `${tr('In contact', 'Yhteydessä')}${only(s.live)}`);
     show(this.known, s.known > 0); setText(this.known, `${tr('Last known', 'Viimeisin tieto')}${only(s.known)}`);
     show(this.missing, s.missing > 0); setText(this.missing, `${tr('Missing', 'Kateissa')}${only(s.missing)}`);
+    const wading = state.wading ?? 0;
     setText(this.state, tr('Status: ', 'Tila: ')
       + s.states.map((x) => (x.count === s.total ? '' : `${x.count} `) + STATE_NAMES[x.state]).join(', ')
       + (s.burrow.tally === 'all' && s.burrow.of === s.total ? (fi ? ' maan alla' : ' underground') : '')
-      + (s.land.tally === 'all' && s.land.of === s.total ? (fi ? ' maassa' : ' on the ground') : ''));
-    setAttr(this.state, 'title', this.state.textContent ?? ''); // rakentajan paneelissa tila on yhdellä rivillä
+      + (s.land.tally === 'all' && s.land.of === s.total ? (fi ? ' maassa' : ' on the ground') : '')
+      + (!wading ? '' : wading === s.total ? tr(' in water', ' vedessä') : tr(`, ${wading} in water`, `, ${wading} vedessä`)));
+    setAttr(this.state, 'title', `${this.state.textContent ?? ''}${wading ? `. ${wadingCost()}.` : ''}`); // rakentajan paneelissa tila on yhdellä rivillä
     // Numerot ovat samat kuin kartalla. Yksittäinen käsky näkyy jo reittinä, joten siitä ei tehdä listaa.
     const q = state.queue, known = q && (q.labels.length > 1 || state.collected.length) ? q.labels : [];
     this.queue.set(q && q.count < s.total
