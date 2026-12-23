@@ -65,6 +65,18 @@ describe('käsketty kohde joen takana näkyvyyden ulkopuolella', () => {
     expect(late.y).toBeGreaterThan(39);
     expect(late.x).toBeGreaterThan(43.5);
   });
+  it('kun ampumapaikkaa on jo haettu turhaan ja kohde näkyy vasta matkalla, ampuja palaa omalle rannalleen', () => {
+    for (const gap of [12, 9]) {
+      const a = field(30), u = a.put(0, 'archer', 44.5 - gap, ROW), foe = dummy(a, 44.5, ROW);
+      a.raise('farm', 46, 29); // oma rakennus näkee kohteen
+      send(a, [u], foe, { x: 44.5, y: ROW });
+      a.until(() => u.active !== null, 5 * TPS);
+      u.active!.aimed = true; // kuten pimeässä, kun kohdetta ei olisi nähty omalta rannalta
+      const s = watch(a, u, foe, 25);
+      expect(s.hitAt, `${gap}`).toBeGreaterThan(0);
+      expect(s.x, `${gap}`).toBeLessThan(SHORE);
+    }
+  });
   it('lyöjä ja lyhyen reitin ampuja kulkevat sillan kautta kuten ennen', () => {
     for (const [kind, aside] of [['swordsman', 10], ['archer', 0]] as [UnitKind, number][]) {
       const a = field(aside), u = a.put(0, kind, 25.5, ROW), foe = dummy(a, 52.5, ROW);

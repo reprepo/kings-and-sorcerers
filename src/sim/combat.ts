@@ -471,7 +471,9 @@ const pathLeft = (u: Unit): number => u.path.length - u.pathI + (u.aim ? dist(u,
 function aimsAcross(w: World, u: Unit, t: Unit, gap: number, range: number): boolean {
   if (u.goal && u.goal === u.spot && dist(u.spot, t) <= range) return true;
   if ((w.tick + u.id) % THINK_EVERY !== 0 || !u.goal || wayOf(u) !== 'walk' || pathLeft(u) <= gap + ROUNDABOUT) return false;
-  return shotSpot(w, u, (p) => dist(p, t), range) !== null;
+  if (!shotSpot(w, u, (p) => dist(p, t), range)) return false;
+  u.goal = null; // käskyn maali on kohteen vieressä: approachAndStrike suunnittelee uudestaan eikä jatka sinne kiertotietä
+  return true;
 }
 /** Lähin vapaa paikka, josta ase yltää kohteeseen esteen yli: jousimies ampuu omalta rannaltaan eikä juokse sillan kautta vihollisen puolelle. */
 function shotSpot(w: World, u: Unit, gapFrom: (p: Vec) => number, range: number, search = SHOT_SEARCH, claimed: readonly Vec[] = []): Vec | null {
@@ -837,6 +839,7 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   if (a.seenAt === w.tick) chaseTo(w, u, a, t);
   const gap = dist(u, t);
   if (gap > near && !(gap <= weapon.range + SHOT_SEARCH && aimsAcross(w, u, t, gap, weapon.range))) return toShoot(weapon.range) || passBy(w, u);
+  if (gap <= near) aimsAcross(w, u, t, gap, weapon.range); // jo lähellä, mutta matkalla sillalle
   a.onsite = true;
   if (u.siege) { u.siege = 0; u.spot = null; }
   u.shoreTarget = 0; u.engageFrom = null;
