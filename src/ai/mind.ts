@@ -25,7 +25,7 @@ export interface Mind {
   readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
   readonly guesses: readonly Vec[]; // kaikki arvaukset arvotussa järjestyksessä: näistä foeHomes täytetään uudestaan, kun tukikohta on unohtunut
   forgotAt: number;             // milloin vihollisen tukikohta pyyhkiytyi kartalta, -1 = ei koskaan tai se on sen jälkeen löytynyt
-  wiped: { x: number; y: number; tick: number }[]; // mistä ja milloin tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
+  wiped: Vec[];                // mistä tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
   lost: { x: number; y: number; tick: number }[];  // samat katoamiset, mutta ne jäävät muistiin, vaikka toinen vihollinen nähdään: niihin matkalla oleva hyökkäys perutaan (war.ts)
   homesFrom: number;            // vain tätä uudempi havainto karsii arvauksen: kun kaikki oli jo nähty tyhjiksi, ne tutkitaan uudestaan
   blindSince: number;           // mistä askeleesta asti vihollisen paikasta ei ole tiedetty mitään (knowsFoe), -1 = tiedetään
@@ -413,7 +413,7 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   }
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
-    for (const c of forgot) m.wiped.push({ x: c.x, y: c.y, tick: m.tick });
+    for (const c of forgot) m.wiped.push({ x: c.x, y: c.y });
     m.lost = [...m.lost.filter((c) => m.tick - c.tick < 10 * MINUTE), ...forgot.map((c) => ({ x: c.x, y: c.y, tick: m.tick }))];
     keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
     if (m.foeHomes.length === 0) searchAgain(m);
@@ -432,13 +432,15 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
 const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): void => { m.foeHomes.splice(0, m.foeHomes.length, ...(homes.length > 0 ? homes : spare)); };
 /**
  * Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. Paikka, josta tukikohta
- * katosi, lasketaan nähdyksi silloin. Kun myös maasto on pyyhitty, kartta kertoo siitä vain vanhan ajan, ja se olisi muuten ensimmäisenä.
+ * katosi kartalta, tulee aina viimeisenä, vaikka muualla olisi käyty vasta sen jälkeen: muuten armeija lähtisi pyyhittyyn kotiin
+ * heti, kun viimeinenkin tutkimaton paikka on todettu tyhjäksi.
  */
 function searchAgain(m: Mind): void {
-  const seen = (p: Vec): number => Math.max(...m.wiped.map((c) => (gap(c, p) <= 16 ? c.tick : -1)), m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
+  const wiped = (p: Vec): boolean => m.wiped.some((c) => gap(c, p) <= 16);
+  const seen = (p: Vec): number => (wiped(p) ? Infinity : Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]));
   const all = m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
-  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
+  keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at)).map((o) => o.p), m.guesses);
 }
 
 const RUINS_MOVE = 28;

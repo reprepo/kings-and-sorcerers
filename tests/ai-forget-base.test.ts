@@ -168,7 +168,7 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(isFoe(foeBase(f.m))).toBe(false);
   });
 
-  it.each([false, true])('viimeinen näkemätön arvaus osoittautuu tyhjäksi vasta pyyhkimisen jälkeen (maasto pyyhitään: %s): pyyhittyyn paikkaan palataan vasta kauemmin sitten nähdyn jälkeen', (terrain) => {
+  it.each([false, true])('viimeinen näkemätön arvaus osoittautuu tyhjäksi vasta pyyhkimisen jälkeen (maasto pyyhitään: %s): pyyhittyyn paikkaan palataan vasta kaikkien muiden jälkeen', (terrain) => {
     const f = field('classic'), { chart } = f.a.b, [early, late] = CORNERS;
     const empty = (p: Vec): void => { drawDisc(chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick); f.a.b.chartVersion++; f.look(1); f.look(1); };
     byScout(f); f.look(30); empty(early!); f.look(30);
@@ -176,7 +176,7 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(f.m.foeHomes.length).toBe(1); // vain näkemätön paikka
     expect(gap(f.m.foeHomes[0]!, late!)).toBeLessThan(6);
     f.look(30); empty(late!);
-    expect(f.m.foeHomes.map((p) => (isFoe(p) ? 'pyyhitty' : gap(p, early!) < 6 ? 'aiemmin' : 'juuri'))).toEqual(['aiemmin', 'pyyhitty', 'juuri']);
+    expect(f.m.foeHomes.map((p) => (isFoe(p) ? 'pyyhitty' : gap(p, early!) < 6 ? 'aiemmin' : 'juuri'))).toEqual(['aiemmin', 'juuri', 'pyyhitty']);
   });
 
   it('FFA: kahden viimeisen pelaajan ottelussa pyyhittyä tukikohtaa ei luulla raunioiksi', () => {
