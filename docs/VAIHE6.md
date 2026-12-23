@@ -1124,3 +1124,36 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 - **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
+
+## Iso laivasto hidasti kuvaa (23.12.2026)
+
+Käyttäjän havainto: FPS tippuu Saaristossa, kun laivasto on massiivinen, varsinkin nopeutettuna. Yksinpelissä askel, botti, näkymä, paneelit ja piirto tehdään samassa säikeessä, joten kaikki näkyy kuvan ajassa.
+
+**Mittaus.** Oikea `Match` ja `Renderer` selaimessa, 1600 × 900, suuri kartta, vaikea botti. Omassa laivastossa on lippulaiva, sotalaivoja ja kolmasosa kuljetuksia, joissa kussakin 8 matkustajaa. Pohja on main ee5a5cd, ja main ja korjattu mitattiin peräkkäin samassa hiljaisessa hetkessä (kuorma 5–10, enimmäkseen mittauksen oma selain). Luvut ovat pääsäikeen työ kuvaa kohti, mediaani / hitain kymmenys (ms). Jokainen tapaus on yksi 160–200 kuvan ajo, joten parin millisekunnin erot voivat olla kohinaa. Tapaus 150 laivaa nopeudella 1 toistettiin siksi vuorotellen kuormitetulla koneella: keskiarvot main 27,5 ja 21,5, korjattu 25,2, 24,4 ja 18,3 ms, eli hidastumista ei näy.
+
+| Tapaus | Nopeus | Main | Korjattu |
+|---|---|---|---|
+| 40 laivaa valittuna | 1 | 4,3 / 12,1 | 3,7 / 8,0 |
+| 40 laivaa valittuna | 2 | 8,1 / 18,9 | 6,5 / 15,2 |
+| 80 laivaa valittuna | 1 | 4,6 / 10,9 | 4,2 / 10,1 |
+| 80 laivaa | 2 | 8,5 / 15,9 | 7,0 / 14,6 |
+| 80 laivaa valittuna, 79 seuraa lippulaivaa | 2 | 20,9 / 28,8 | 8,3 / 11,4 |
+| 80 laivaa valittuna, taistelu (18 vihollista näkyvissä) | 2 | 10,6 / 17,0 | 9,5 / 16,5 |
+| 150 laivaa valittuna | 1 | 6,4 / 17,4 | 8,3 / 15,7 |
+| 150 laivaa valittuna | 2 | 13,4 / 21,6 | 10,6 / 16,5 |
+| 80 maajoukkoa Mantereella | 2 | 5,7 / 12,6 | 5,7 / 11,5 |
+
+**Syyt, suurin ensin:**
+
+- **Seurantaviivat (`orders.ts`, `dashes.ts`):** jokaisen seuraavan laivan katkoviivan jokainen veto oli oma `Graphics`-viivansa, ja Pixi laski niiden pyöreät päät joka kuvassa. Nyt vedot ovat yhdessä verkossa, jonka kolmiot ovat valmiina. Pixin osuus kuvasta 11,7 → 1,9 ms.
+- **Paneelin kuormat (`loadsOf`):** jokaisen valitun kuljetuksen kohdalla luetteloitiin kaikki omat joukot. Nyt ne luetteloidaan kerran. Paneeli 3,2 → 0,9 ms (150 laivaa).
+- **Valokenttä (`light-cover.ts`):** matkustajilla on oma valonsa samassa pisteessä kuin laivalla. Toisen valon sisään jäävät ohitetaan: 173 valosta tarvitaan 51. Pikkukartta käyttää samaa.
+- **Pikkukartta:** maaston muuttuessa maalataan vain muuttuneet ruudut naapureineen, ja pelkkä uusi askel piirtää kartan enintään 40 ms:n välein.
+- **Rannat (`ground.ts`):** avomeren paljastuminen ei laske syvyyttä, ja yhden päivityksen kaikille alueille on yhteinen raja, jonka ylittävä osa lasketaan taustasäikeessä.
+- **Piirtojärjestys (`settleDepths`):** hahmon `zIndex` vaihdetaan vain järjestyksen muuttuessa, koska vaihto rakennuttaa Pixin koko piirtolistan.
+
+Simulaatioon ei koskettu: ottelun tarkistussumma oli jokaisessa tapauksessa sama kuin mainissa. Samasta hetkestä otetut kuvat eroavat vain pikkukartan laivoissa ja seurantaviivoissa (2 301 pikseliä 1,44 miljoonasta).
+
+- **Tavoite** (80 laivaa, nopeus 2, alle 16 ms) täyttyy mediaanissa kaikissa tapauksissa, mutta taistelussa hitain kymmenys on 16,5 ms. Yksittäisiä 20–50 ms:n kuvia on yhä.
+- **Mittaamatta:** näytönohjaimen aika (muun muassa meren varjostin), koska mittauskoneen selain piirtää ohjelmallisesti. Myös taistelu 150 laivalla ja usean botin ottelu jäivät mittaamatta.
+- **Testit:** `tests/render-speed.test.ts` vertaa nopeutettuja laskuja suoraan laskuun, ja `tests/speed.test.ts` mittaa 80 laivan laivaston.
