@@ -28,7 +28,7 @@ export interface IslandSpec {
   at: Vec;
   r: number;              // tavoitesäde ruutuina (muoto vaihtelee tämän ympärillä)
   tiles: number;          // maaruutujen määrä
-  player: number | null;  // aloitussaaren pelaaja (paikka bases-listassa), null = vapaa saari (myös tyhjäksi jäänyt aloitussaari)
+  player: number | null;  // aloitussaaren paikka bases-listassa (joukkuepelissä eri kuin pelaajan numero), null = vapaa saari (myös tyhjäksi jäänyt aloitussaari)
   mines: number[];        // saaren kaivokset indekseinä ArchipelagoMap.mines-listaan
   harbour: HarbourSpot;   // yksi kelvollinen telakan paikka (rannassa, saavutettavalla maalla)
 }
@@ -116,7 +116,8 @@ const sizeClass = (N: number): 'large' | 'huge' | 'massive' => (N >= MAP_SIZES.m
 
 /**
  * Saaristokartta. Parametrit kuten generateMap:ssä: teams = 2 vs. 2, playerCount = FFA:n pelaajamäärä (2–6).
- * Koon pitää olla vähintään suuri kartta (MAP_SIZES.large).
+ * Koon pitää olla vähintään suuri kartta (MAP_SIZES.large). sides = epätasaisten puolten koot (esim. 4 ja 2), kun liittolaisten pitää
+ * olla vierekkäin: bases-listassa ovat silloin ensin puolen 0 paikat, sitten puolen 1.
  */
 export function generateArchipelago(
   seed: string,
@@ -124,12 +125,14 @@ export function generateArchipelago(
   size: number = MAP_SIZES.large,
   teamSpawn: TeamSpawnMode = 'sides',
   playerCount?: number,
+  sides?: readonly [number, number],
 ): ArchipelagoMap {
   if (size < MAP_SIZES.large) throw new Error('Saaristo vaatii vähintään suuren kartan.');
-  const count = playerCount ?? (teams ? 4 : 2);
+  const count = playerCount ?? (teams ? 4 : 2), blocks = teams && teamSpawn === 'sides' ? [2, 2] as const : sides;
+  if (blocks && blocks[0] + blocks[1] !== count) throw new Error('Puolten koot eivät vastaa pelaajien määrää.');
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const rng = new Rng(attempt === 0 ? `saaristo/${seed}` : `saaristo/${seed}#${attempt}`);
-    const map = build(rng, size, teams, teamSpawn, count, attempt < STRICT_ATTEMPTS);
+    const map = build(rng, size, teams, blocks, count, attempt < STRICT_ATTEMPTS);
     if (map) return map;
   }
   throw new Error(`Saariston luonti epäonnistui: ${seed}`);
@@ -411,7 +414,7 @@ function nearest(p: Vec, tiles: readonly number[], N: number): number {
   return Math.sqrt(best);
 }
 
-function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n: number, strict: boolean): ArchipelagoMap | null {
+function build(rng: Rng, N: number, teams: boolean, blocks: readonly [number, number] | undefined, n: number, strict: boolean): ArchipelagoMap | null {
   const nz: Noises = { shape: layered(rng, 7, 2), wood: layered(rng, 6, 2), rock: gradientNoise(rng, 4), beach: gradientNoise(rng, 6) };
   const MID = N / 2, cls = sizeClass(N);
   const claim = new Uint8Array(N * N);
@@ -435,9 +438,11 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   const lone = (at: readonly number[]): boolean => at.some((k) => !at.includes((k + 1) % homes) && !at.includes((k + homes - 1) % homes));
   let used: number[];
   do used = shuffle(rng, spots.map((_, k) => k)).slice(0, n); while (n >= 4 && lone(used));
-  if (teams && teamSpawn === 'sides') { // joukkuetoverit ovat aina kehän vierekkäisillä paikoilla
-    const a = rng.int(0, homes - 1), b = a + rng.int(2, homes - 2);
-    used = [a, a + 1, b, b + 1].map((k) => k % homes);
+  if (blocks) { // liittolaiset ovat aina kehän vierekkäisillä paikoilla: tyhjät jäävät puolten väliin
+    const a = rng.int(0, homes - 1), gap = rng.int(0, homes - n);
+    // Yksinäinen vähintään kolmea vastaan ei saa kumpaakin tyhjää viereensä: molemmat ovat silloin samassa välissä.
+    const b = a + blocks[0] + (n >= 4 && Math.min(...blocks) === 1 && gap === 1 ? rng.int(0, 1) * 2 : gap);
+    used = [...Array.from({ length: blocks[0] }, (_, k) => a + k), ...Array.from({ length: blocks[1] }, (_, k) => b + k)].map((k) => k % homes);
   }
   const order = [...used, ...spots.map((_, k) => k).filter((k) => !used.includes(k))];
   const hx = template.harbour.x + 1 - template.half, hy = template.harbour.y + 1 - template.half;

@@ -8,7 +8,7 @@ import { computeRegions, sameIsland, shoreAt } from '../src/sim/regions';
 import { createMatch } from '../src/sim/game';
 import { createScenario, practice } from '../src/sim/scenario';
 import { stepScenario } from '../src/sim/sim';
-import { MAP_SIZES, T, TPS, idx, type MatchSetup, type PlayerId, type Season, type UnitKind } from '../src/sim/types';
+import { MAP_SIZES, T, TPS, idx, type MatchSetup, type PlayerId, type Season, type UnitKind, type Vec } from '../src/sim/types';
 import { addUnit, tileOf } from '../src/sim/world';
 
 const seat = (team: number, faction: 'brute' | 'noble' = 'brute') => ({ faction, team: team as 0, control: 'seat' as const });
@@ -58,6 +58,22 @@ describe('Saariston asetelma', () => {
     const c = createMatch({ seed: 'klassinen', players: [seat(0), seat(1)] });
     expect('mapKind' in c.seat(0).view()).toBe(false);
   });
+
+  it('liittolaiset aloittavat vierekkäin ilman tyhjää saarta välissä kaikilla kokoonpanoilla', () => {
+    const line = (a: number, b: number): number[] => Array.from({ length: a + b }, (_, k) => (k < 2 * Math.min(a, b) ? k % 2 : a > b ? 0 : 1)); // puolet vuorotellen
+    for (const size of ['large', 'huge', 'massive'] as const) for (const [a, b] of [[1, 2], [2, 1], [2, 2], [3, 1], [1, 3], [3, 2], [2, 3], [4, 1], [1, 4], [3, 3], [4, 2], [2, 4], [5, 1], [1, 5]] as const) for (let k = 0; k < 4; k++) {
+      const { world: w } = createScenario(islands(`puolet${k}`, size, { players: line(a, b).map((t) => seat(t)) })), mid = w.mapSize / 2;
+      const angle = (p: Vec): number => Math.atan2(p.y - mid, p.x - mid);
+      // Kehä järjestyksessä: aloittavan pelaajan puoli tai null = tyhjä.
+      const ring = w.islands.filter((i) => i.kind === 'start').sort((p, q) => angle(p.at) - angle(q.at))
+        .map((i) => w.players.find((p) => Math.hypot(p.base.x - i.at.x, p.base.y - i.at.y) < 2)?.team ?? null);
+      const at = (i: number): number | null => ring[(i + ring.length) % ring.length]!;
+      const what = `${size} ${a}v${b} ${k}: ${ring.map((t) => t ?? '.').join('')}`;
+      expect(ring.filter((t) => t === null).length, what).toBe(2);
+      for (const team of [0, 1]) expect(ring.filter((t, i) => t === team && at(i - 1) !== team).length, what).toBe(1); // yksi yhtenäinen ryhmä
+      if (a + b >= 4) expect(ring.some((t, i) => t !== null && at(i - 1) === null && at(i + 1) === null), what).toBe(false);
+    }
+  }, 120_000);
 
   it('scout ei tutki aloitussaaria: kohteesta ei voi päätellä, mikä niistä on tyhjä', () => {
     for (const players of [2, 4, 5, 6]) for (let k = 0; k < 4; k++) {
