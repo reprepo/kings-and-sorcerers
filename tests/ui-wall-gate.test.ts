@@ -92,7 +92,8 @@ describe('välilyönti ja käsky, joka ei lopu itse', () => {
     g.m.gatherNearest('wood');
     g.input.front = false;
     g.step(5);
+    const stops = g.m.view.routes.filter((r: { unitIds: number[] }) => r.unitIds.includes(id)).flatMap((r: { stops: { kind: string }[] }) => r.stops.map((o) => o.kind));
+    expect(stops).not.toContain('move');
     expect(u().job).toBe('wood');
-    expect(u().queue).toEqual([]);
   });
 });
