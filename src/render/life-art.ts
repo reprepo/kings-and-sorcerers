@@ -57,10 +57,13 @@ export function drawProp(c: Ctx): void { // 48 x 48
 }
 /** Polku- tai vinssipyörä, joka peittää rungon kuvaan piirretyn pyörän. */
 export function drawSpinWheel(c: Ctx, rough: boolean): void { // 80 x 80
-  const p = new Pen(c, rough ? 909 : 908, INK, 0.3), R = 33;
+  const p = new Pen(c, rough ? 909 : 908, INK, 0.3), R = 33, light = rough ? '#a87c4e' : '#d0a468';
   p.oval(40, 40, R, R, rough ? '#6b4a2c' : '#8a6238', 5);
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; p.line([[40 + Math.cos(a) * 7, 40 + Math.sin(a) * 7], [40 + Math.cos(a) * (R - 3), 40 + Math.sin(a) * (R - 3)]], 5, INK, 0); p.line([[40 + Math.cos(a) * 7, 40 + Math.sin(a) * 7], [40 + Math.cos(a) * (R - 3), 40 + Math.sin(a) * (R - 3)]], 2.2, rough ? '#a87c4e' : '#d0a468', 0); }
-  p.oval(40, 40, R - 1, R - 1, null, 3.4, rough ? '#a87c4e' : '#d0a468'); p.oval(40, 40, 7, 7, rough ? '#9aa1a6' : GOLD, 2.6);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, spoke = [7, R - 3].map((r): Pt => [40 + Math.cos(a) * r, 40 + Math.sin(a) * r]);
+    p.line(spoke, 5, INK, 0); p.line(spoke, 2.2, light, 0);
+  }
+  p.oval(40, 40, R - 1, R - 1, null, 3.4, light); p.oval(40, 40, 7, 7, rough ? '#9aa1a6' : GOLD, 2.6);
 }
 /** Ilotulitteiden tähtipyörä, viisi väristä siipeä levyn päällä. */
 export function drawStarWheel(c: Ctx, rough: boolean): void { // 64 x 64
