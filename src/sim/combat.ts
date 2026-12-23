@@ -425,7 +425,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
   const gun = weaponOf(w, u)!, range = strikeRange(gun, t);
   if (dist(u, t) <= range) {
     if (u.goal) halt(u);
-    u.spot = null;
+    if (u.spot) { u.spot = null; u.misses = 0; }
     strike(w, u, t);
     if (shootsRunning(u.kind)) ride(w, u, t);
     else if (kites(w, u, t)) backOff(w, u, t);
@@ -454,7 +454,15 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
       if (roundabout(u, dist(u, t)) && (u.spot = shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
     }
   }
+  const toSpot = u.goal !== null && u.goal === u.spot;
   if (follow(w, u)) { // polku loppui, mutta kohde ei ole kantamalla
+    if (toSpot) {
+      if (inch(w, u)) return;
+      u.spot = null; // ampumapaikka ehti täyttyä: haetaan seuraava
+      halt(u);
+      if (++u.misses < SPOT_TRIES) return;
+      u.misses = 0;
+    }
     u.rejected.set(t.id, w.tick + REJECT_TICKS);
     u.target = 0;
     halt(u);
@@ -463,6 +471,13 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
 
 const ROUNDABOUT = 8;   // näin monta ruutua suoraa matkaa pidempi reitti on kierto
 const SHOT_SEARCH = 9;  // näin monen askeleen päästä ampumapaikkaa etsitään
+const SPOT_TRIES = 40;  // näin monen turhan yrityksen jälkeen kohde hylätään hetkeksi
+/** Matka päättyy jo 0,2 ruudun päähän paikasta, ja kantama voi jäädä siitä kiinni: ampuja astuu vielä paikan keskelle. */
+function inch(w: World, u: Unit): boolean {
+  if (!u.spot || u.goal !== u.spot || dist(u, u.spot) < 0.03 || dist(u, u.spot) > 0.25 || ++u.misses % 12 === 0) return false;
+  steer(w, u, u.spot);
+  return true;
+}
 /** Kiertääkö juuri suunniteltu reitti kaukaa (joen takana oleva kohde), tai eikö perille pääse ollenkaan. */
 const roundabout = (u: Unit, gap: number): boolean => wayOf(u) === 'walk' && (u.partial || u.path.length > gap + ROUNDABOUT);
 /** Paljonko suunniteltua reittiä on jäljellä. Suoraan näkyvä osuus on jo ohitettu polussa (pathI), joten se lasketaan erikseen. */
@@ -476,11 +491,16 @@ function aimsAcross(w: World, u: Unit, t: Unit, gap: number, range: number): boo
   return true;
 }
 /** Lähin vapaa paikka, josta ase yltää kohteeseen esteen yli: jousimies ampuu omalta rannaltaan eikä juokse sillan kautta vihollisen puolelle. */
-function shotSpot(w: World, u: Unit, gapFrom: (p: Vec) => number, range: number, search = SHOT_SEARCH, claimed: readonly Vec[] = []): Vec | null {
+function shotSpot(w: World, u: Unit, gapFrom: (p: Vec) => number, range: number, search = SHOT_SEARCH): Vec | null {
   if (weaponOf(w, u)?.look === 'melee') return null;
   const N = w.mapSize, start = tileOf(u, N), steps = new Map<number, number>([[start, 0]]);
-  const taken = new Set(w.units.filter((o) => o !== u && !o.dead && Math.abs(o.x - u.x) <= SHOT_SEARCH + 1 && Math.abs(o.y - u.y) <= SHOT_SEARCH + 1).map((o) => tileOf(o, N)));
-  for (const p of claimed) taken.add(tileOf(p, N));
+  // Varattuja ovat oman puolen maassa seisovien ruudut ja paikat, joille toinen ampuja on jo menossa.
+  const taken = new Set<number>(), close = (p: Vec): boolean => Math.abs(p.x - u.x) <= search + 1 && Math.abs(p.y - u.y) <= search + 1;
+  for (const o of w.units) {
+    if (o === u || o.dead || o.team !== u.team || layerOf(o) === 'air') continue;
+    const heading = o.goal !== null && o.goal === o.spot ? o.goal : null;
+    if (heading ? close(heading) : close(o)) taken.add(tileOf(heading ?? o, N));
+  }
   for (const [t, d] of steps) {
     const p = tileCentre(t, N), gap = gapFrom(p);
     if (!taken.has(t) && gap <= range - 0.1) return p;
@@ -502,8 +522,7 @@ function goesToShoot(w: World, u: Unit, a: ActiveOrder, gapFrom: (p: Vec) => num
   if (!u.goal || u.goal !== u.spot || gapFrom(u.spot) > range) {
     const own = a.points[a.points.length - 1], gap = gapFrom(u), left = pathLeft(u);
     if (u.goal !== own || !(u.partial || left > gap + ROUNDABOUT)) return false;
-    const claimed = w.units.filter((o) => o !== u && !o.dead && o.orderSeq === u.orderSeq && o.spot).map((o) => o.spot!);
-    const spot = shotSpot(w, u, gapFrom, range, Math.max(0, gap - range) * Math.SQRT2 + ROUNDABOUT, claimed);
+    const spot = shotSpot(w, u, gapFrom, range, Math.max(0, gap - range) * Math.SQRT2 + ROUNDABOUT);
     const cut = u.partial;
     passBy(w, u);
     if (spot) plan(w, u, spot);
@@ -818,6 +837,7 @@ function namedFoe(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): Unit
 /** Klikatun kohteen kimppuun. null = tavalliset säännöt (kohde kaatui, katosi näkyvistä tai sen luo ei päässyt). */
 function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boolean | null {
   const t = namedFoe(w, u, weapon, shore);
+  if (!t) stayAcross(w, u, weapon);
   if (!t || (u.rejected.get(t.id) ?? 0) > w.tick) return null;
   const a = u.active!, last = a.leg === a.points.length - 1;
   const near = Math.max(ACQUIRE_RADIUS, weapon.range) + CHASE_SHIFT;
@@ -847,6 +867,22 @@ function namedStep(w: World, u: Unit, weapon: Weapon, shore: Weapon | null): boo
   if (gap < weapon.minRange) { if (!u.rooted) backOff(w, u, t); return true; }
   approachAndStrike(w, u, t);
   return true;
+}
+
+/** Joen yli ammuttu kohde kaatui: ampuja jää omalle puolelleen eikä lähde kiertämään sen paikalle. Käsky päättyy tähän ja jono jatkuu. */
+function stayAcross(w: World, u: Unit, weapon: Weapon): void {
+  const a = u.active;
+  if (!a || a.kind !== 'attack' || !a.onsite || a.targetId === 0 || a.leg !== a.points.length - 1 || weapon.look === 'melee' || wayOf(u) !== 'walk') return;
+  // Vain kohteen nähnyt tietää sen kaatuneen.
+  if (u.siege !== a.targetId && (a.seenAt === undefined || w.tick - a.seenAt > THINK_EVERY)) return;
+  if (w.byId.get(a.targetId)?.dead === false || w.buildings.some((o) => o.id === a.targetId && o.hp > 0)) return;
+  delete a.seenAt;
+  const goal = a.points[a.leg], path = findPath(u.nav, u, goal);
+  if (path.length <= dist(u, goal) + ROUNDABOUT && (path.length === 0 ? tileOf(u, w.mapSize) : path[path.length - 1]) === tileOf(goal, w.mapSize)) return;
+  a.center = vec(u); a.dest = vec(u); a.points = [vec(u)]; a.leg = 0; a.arrivedAt = 0;
+  delete a.march;
+  u.target = 0; u.siege = 0; u.spot = null; u.engageFrom = null;
+  halt(u);
 }
 
 /** Lyökö yksikköä juuri nyt vihollinen, johon se pystyy ja joka on lähellä. Klikatun rakennuksen piirittäjä vastaa sille. */
@@ -937,7 +973,7 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
     const aim = roundabout(u, d) ? shotSpot(w, u, (p) => rectDist(p, b), weapon.range) : null;
     if (aim) { u.spot = aim; plan(w, u, aim); }
   }
-  if (follow(w, u)) { halt(u); u.spot = null; u.misses = (u.misses + 1) % 8; }
+  if (follow(w, u) && !(wayOf(u) === 'walk' && inch(w, u))) { halt(u); u.spot = null; u.misses = (u.misses + 1) % 8; }
   return true;
 }
 

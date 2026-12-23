@@ -6,9 +6,9 @@ import { arena, type Arena } from './arena';
 
 const SHORE = 40, ROW = 30.5; // vettä x 40..43
 /** Joki, jonka ainoa silta on `aside` ruutua hyökkäyslinjan alapuolella. Ilman lukua siltaa ei ole. */
-const field = (aside: number | null): Arena => {
+const field = (aside: number | null, width = 4): Arena => {
   const a = arena('true', (t) => {
-    for (let y = 0; y < MAP_SIZE; y++) for (let x = SHORE; x < SHORE + 4; x++) t[idx(x, y)] = aside !== null && Math.abs(y - (30 + aside)) < 1 ? T.BRIDGE : T.WATER;
+    for (let y = 0; y < MAP_SIZE; y++) for (let x = SHORE; x < SHORE + width; x++) t[idx(x, y)] = aside !== null && Math.abs(y - (30 + aside)) < 1 ? T.BRIDGE : T.WATER;
   }, undefined, { seasons: false, dayNight: false });
   const k = a.me.king;
   k.x = k.post.x = 29.5; k.y = k.post.y = 26.5; // käsky menee perille heti
@@ -75,6 +75,54 @@ describe('käsketty kohde joen takana näkyvyyden ulkopuolella', () => {
       const s = watch(a, u, foe, 25);
       expect(s.hitAt, `${gap}`).toBeGreaterThan(0);
       expect(s.x, `${gap}`).toBeLessThan(SHORE);
+    }
+  });
+  it('suuri ryhmä mahtuu omalle rannalleen, kun paikkoja on, eikä kukaan lähde sillalle', () => {
+    for (const what of ['joukko', 'rakennus']) for (const x of [30.5, 36.5]) {
+      const a = field(30, 3), foe = what === 'joukko' ? dummy(a, 43.5, ROW) : a.raise('farm', 43, 29, 1);
+      foe.hp = 1e6;
+      const us = Array.from({ length: 12 }, (_, i) => a.put(0, 'archer', x + (i % 3) * 0.8, 28.5 + Math.floor(i / 3)));
+      send(a, us, foe, { x: 43.5, y: ROW });
+      const shot = new Set<number>();
+      let y = 0;
+      a.run(30 * TPS, () => { for (const u of us) { y = Math.max(y, u.y); if (u.cool > 0) shot.add(u.id); } });
+      expect(shot.size, `${what} ${x}`).toBe(12);
+      expect(y, `${what} ${x}`).toBeLessThan(ROW + 9);
+    }
+  });
+  it('jokainen ampuu, vaikka paikka on juuri kantaman rajalla', () => {
+    for (const kind of ['archer', 'centaur'] as UnitKind[]) for (const n of [1, 2, 3, 4, 5]) for (const top of [27.5, 28.5, 29.5]) {
+      const a = field(30), us = Array.from({ length: n }, (_, i) => a.put(0, kind, 38.7, top + i)), foe = dummy(a, 44.5, ROW); // viisi paikkaa, reunimmaiset 5,39 ruudun päässä
+      send(a, us, foe, { x: 44.5, y: ROW });
+      const shot = new Set<number>();
+      let y = 0;
+      a.run(15 * TPS, () => { for (const u of us) { y = Math.max(y, u.y); if (u.cool > 0) shot.add(u.id); } });
+      expect(shot.size, `${kind} ${n} ${top}`).toBe(n);
+      expect(y, `${kind} ${n} ${top}`).toBeLessThan(ROW + 6);
+    }
+  });
+  it('rannan yllä leijuvat omat hävittäjät ja näkymättömät viholliset eivät varaa ampumapaikkoja', () => {
+    const a = field(30, 3), u = a.put(0, 'archer', 35.5, ROW), foe = dummy(a, 43.5, ROW);
+    for (let i = 0; i < 12; i++) a.put(0, 'fighter', 38.5 + (i % 2), 27.5 + Math.floor(i / 2));
+    send(a, [u], foe, { x: 43.5, y: ROW });
+    let y = 0, shot = false;
+    a.run(12 * TPS, () => { y = Math.max(y, u.y); shot ||= u.cool > 0; });
+    expect(shot).toBe(true);
+    expect(y).toBeLessThan(ROW + 6);
+  });
+  it('kohteen kaaduttua ampujat jäävät omalle rannalleen, ja jono jatkuu heti', () => {
+    for (const aside of [30, null]) for (const what of ['joukko', 'rakennus']) for (const queued of [false, true]) {
+      const name = `${what}, silta ${aside}, jono ${queued}`, a = field(aside, 3), us = [0, 1, 2].map((i) => a.put(0, 'archer', 37.5, 29.5 + i));
+      const foe = what === 'joukko' ? dummy(a, 43.5, ROW) : a.raise('farm', 43, 29, 1);
+      foe.hp = 30;
+      send(a, us, foe, { x: 43.5, y: ROW });
+      if (queued) a.command({ unitIds: us.map((u) => u.id), points: [{ x: 30.5, y: 20.5 }], append: true });
+      const down = a.until(() => ('dead' in foe && foe.dead) || foe.hp <= 0, 40 * TPS);
+      expect(down, name).toBeLessThan(40 * TPS);
+      let far = 0;
+      a.run(12 * TPS, () => { for (const u of us) far = Math.max(far, u.y); });
+      expect(far, name).toBeLessThan(ROW + 5);
+      if (queued) for (const u of us) expect(Math.hypot(u.x - 30.5, u.y - 20.5), name).toBeLessThan(4);
     }
   });
   it('lyöjä ja lyhyen reitin ampuja kulkevat sillan kautta kuten ennen', () => {
