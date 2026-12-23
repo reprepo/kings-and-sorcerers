@@ -97,3 +97,19 @@ describe('välilyönti ja käsky, joka ei lopu itse', () => {
     expect(u().job).toBe('wood');
   });
 });
+
+describe('saman klikkauksen käskyt', () => {
+  it('kertovat lautalle toistensa joukot, mutta yksittäinen käsky ja jonoon lisätty eivät', () => {
+    const g = start(), sent: CommandSpec[] = [], at = { x: 5, y: 5 };
+    g.m.game.command = (c: CommandSpec): void => { sent.push(c); };
+    g.m.send([{ unitIds: [1, 2], kind: 'deliver', points: [at] }, { unitIds: [3], kind: 'move', points: [at] }]);
+    expect(sent.map((c) => [c.ferry, c.party])).toEqual([[true, [3]], [true, [1, 2]]]);
+    sent.length = 0;
+    g.m.send([{ unitIds: [1], kind: 'build', building: 'farm', points: [{ x: 60, y: 60 }], then: [{ kind: 'move', points: [at] }] }, { unitIds: [3], kind: 'move', points: [at] }]);
+    expect(sent.map((c) => c.party)).toEqual([undefined, undefined]); // jonojen ensimmäiset kohteet ovat eri paikoissa
+    sent.length = 0;
+    g.m.send([{ unitIds: [1, 2], kind: 'move', points: [at] }]);
+    g.m.send([{ unitIds: [1], kind: 'deliver', points: [at], append: true }, { unitIds: [3], kind: 'move', points: [at], append: true }]);
+    expect(sent.map((c) => [c.ferry, c.party])).toEqual([[true, undefined], [undefined, undefined], [undefined, undefined]]);
+  });
+});
