@@ -224,7 +224,7 @@ export function createNaval(m: Mind, war: War): Naval {
 }
 export const navalOf = (m: Mind): Naval | undefined => fleets.get(m);
 
-const X = (m: Mind, k: string): boolean => (((globalThis as any).__x?.[(fleets.get(m) as any)?.idx ?? 0] ?? '') as string).includes(k);
+export const X = (m: Mind, k: string): boolean => (((globalThis as any).__x?.[(fleets.get(m) as any)?.idx ?? 0] ?? '') as string).includes(k);
 const SHIP = 'transportShip';
 const ships = (m: Mind): OwnView[] => m.v.own.filter((u) => u.kind === SHIP && !u.thrall && !isGone(m, u));
 const busyIds = (nav: Naval): Set<number> => {

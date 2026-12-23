@@ -8,7 +8,7 @@ import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
-import { glutted, shipProduct, shipsWanted } from './naval';
+import { X, glutted, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -50,13 +50,16 @@ export function runTraining(m: Mind, t: Training): void {
     || (why === 'wood' && m.workers.some((u) => u.job === 'wood'));
   if (!danger && !upgrading) {
     const hasFort = mains.some((b) => b.kind === 'fortress' || b.kind === 'castle'), hasCastle = mains.some((b) => b.kind === 'castle');
-    if (!hasFort && minute(m) > 4.5 && army >= 6) {
+    // Saaristossa kukaan ei hyökkää ennen laivoja, ja telakka vaatii fortressin: se tehdään pienemmän armeijan turvin aiemmin,
+    // jotta ensimmäinen uusi saari vallataan aiemmin.
+    const early = X(m, 'g') && m.isles !== null;
+    if (!hasFort && minute(m) > (early ? 3 : 4.5) && army >= (early ? 2 : 6)) {
       const hall = mains.find((b) => b.kind === 'main' && b.queue.length === 0);
       if (hall) {
         const { cost } = MAIN_UPGRADES.fortress;
         if (can(hall, 'fortress', cost.gold, cost.wood) && game.train(hall.id, 'fortress') === 'ok') {
           v.resources.gold -= cost.gold; v.resources.wood -= cost.wood;
-        } else if (minute(m) > 5.5 && army >= 10) {
+        } else if (minute(m) > (early ? 3.2 : 5.5) && army >= (early ? 2 : 10)) {
           const why = game.canTrain(hall.id, 'fortress');
           if (canSave(why)) m.reserve = { gold: m.reserve.gold + cost.gold, wood: m.reserve.wood + cost.wood };
         }
