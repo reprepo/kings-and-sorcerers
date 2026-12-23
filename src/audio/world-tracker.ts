@@ -1,6 +1,6 @@
 // Pelimaailman ääniseuraaja: vertailee peräkkäisiä GameView-näkymiä ja laukaisee
 // taistelu-, liike-, rakennus-, koulutus-, loitsu- ja ilmoitusäänet.
-import { AIRCRAFT, FIRE_SHIP, isShip } from '../sim/data';
+import { AIRCRAFT, FIRE_SHIP, NEAR_BASE, isShip } from '../sim/data';
 import { T, type AllyView, type BuildingKind, type EnemyView, type GameView, type HitView, type OwnView, type SpellAreaView, type UnitKind, type Vec } from '../sim/types';
 import { Alarms, type Alarm, type Threat } from './alarms';
 import type { PlayOptions, SfxName } from './sfx';
@@ -34,8 +34,6 @@ const ATTACK_LOG: Partial<Record<string, Alarm>> = { kingAttacked: 'kingAttacked
 const KING_LOST: ReadonlySet<string> = new Set(['kingFellPlayOn', 'kingFellEliminated', 'allyKingFell']);
 const NEARBY_LOG_KINDS: ReadonlySet<string> = new Set(['enemiesNearBase', 'enemiesNearKing', 'enemiesNearUnits']);
 
-/** Näin lähellä omaa rakennusta (ruutuina sen keskeltä) lyöty joukko tarkoittaa hyökkäystä tukikohtaan. Sama raja kuin lokin ilmoituksessa vihollisista tukikohdan lähellä. */
-const HOME_RANGE = 14;
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
 const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', transportShip: 'shipGun', flagship: 'broadside' };
@@ -425,7 +423,7 @@ export class WorldAudioTracker {
     const razed = new Set([...this.prevRazed, ...(view.razed ?? [])]); // itse käsketty tuhoaminen ei ole hyökkäys
 
     // Hyökkäys alkaa yleensä työläisistä ja puolustajista: tukikohdan hätäkello soi jo niistä eikä vasta rakennuksen osumasta. Muuri ja portti voivat olla kaukana kotoa.
-    const atHome = (p: Vec): boolean => view.buildings.some((b) => b.progress >= 1 && b.kind !== 'wall' && b.kind !== 'gate' && gap(center(b), p) <= HOME_RANGE);
+    const atHome = (p: Vec): boolean => view.buildings.some((b) => b.progress >= 1 && b.kind !== 'wall' && b.kind !== 'gate' && gap(center(b), p) <= NEAR_BASE);
 
     // 1. Oma elävä yksikkö (ei hallittu vihollinen) menetti elinvoimaa.
     for (const u of view.own) {

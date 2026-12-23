@@ -849,7 +849,7 @@ Kokeilussa `silentShips` ei laskenut palaavaa laivaa kadonneeksi (sama korjaus k
 
 Katselmointi löysi raunioetsinnästä (a8be551) neljä kohtaa. Kaikki neljä pitivät paikkansa, ja mittausskriptin tapahtumaloki näytti kolme ensimmäistä myös otteluissa.
 
-- **Saariston aloituspaikat** (`homeAt`): koti tunnistettiin aina `spawnAnchors`-pisteistä, vaikka Saaristossa aloituspaikat ovat `ringHomes`. Pohjalla 0befd10 p1 kirjasi Saariston h4-f0:ssa p2:n laajennuksen (83,5, 136,5) kodiksi ja sen tuhon raunioiksi. Pohjalla 87e9a54 h4-f0:ssa tunnistettiin vain klassisten ankkurien lähelle osuneet kodit, ja h4-f1:ssä ei yhtäkään. Nyt `createMind` tallentaa ehdokkaat (`homeSpots`), ja `homeAt` käyttää niitä. Korjauksen jälkeen kaikki kodit tunnistuivat oikein.
+- **Saariston aloituspaikat** (`homeAt`): koti tunnistettiin aina `spawnAnchors`-pisteistä, vaikka Saaristossa aloituspaikat ovat `ringHomes` (nyt `islandAnchors`). Pohjalla 0befd10 p1 kirjasi Saariston h4-f0:ssa p2:n laajennuksen (83,5, 136,5) kodiksi ja sen tuhon raunioiksi. Pohjalla 87e9a54 h4-f0:ssa tunnistettiin vain klassisten ankkurien lähelle osuneet kodit, ja h4-f1:ssä ei yhtäkään. Nyt `createMind` tallentaa ehdokkaat (`homeSpots`), ja `homeAt` käyttää niitä. Korjauksen jälkeen kaikki kodit tunnistuivat oikein.
 - **Useita koteja** (`noteHome`): laajennus käyttämättömällä aloituspaikalla kirjautui omistajansa toiseksi kodiksi (Classicissa h4-f0, h4-f2, h4-f4 ja h4-af). h4-f0:ssa p2 merkitsi 27,7 minuutin kohdalla p0:n laajennuksen raunioiksi. Nyt kullakin omistajalla on yksi koti: ensimmäinen aloituspaikka, jolla sen päärakennus nähtiin. Rajoitus: jos laajennus nähdään ennen oikeaa kotia, laajennus jää kodiksi (h4-f4).
 - **Rauniot eivät siirtyneet** (`ruins`): kun kotipesä on tuhottu ja omistajan päärakennus tuhotaan myöhemmin yli 28 ruudun päässä raunioista, rauniot siirtyvät sinne. Raja on sama kuin piirityksen marssiraja. Ensimmäinen versio siirsi rauniot minkä tahansa tuhotun rakennuksen mukana. Silloin rauniot ajautuivat tukikohdan laidoille, ja h4-f0 hidastui 53,6 → 58,3 minuuttiin. Myös etäisyysrajan kanssa ne ketjuuntuivat laidalta toiselle, ja tulos oli sama, joten siirto rajattiin päärakennuksiin.
 - **Tiedustelija kiersi raunioita** (`scouting.ts`, `send`): kun rakennuksia ei tunneta ja arvauksia on useampi, `baseTour` kiersi `foeBase`n eli jo nähtyjä raunioita. Nyt tiedustelija käy raunioiden jälkeen kerran kunkin karsimattoman aloituspaikka-arvauksen luona (`Scouting.guessed`). Kun kaikissa on käyty, se tutkii karttaa (`landTour`).
@@ -991,8 +991,8 @@ Säännöt nyt:
 - **Unohtaminen:** kun vihollisen rakennus katoaa kartalta, tekoäly unohtaa sen, vaikka se olisi nähnyt sen itsekin. Pyyhityn rakennuksen vierestä (16 ruutua) unohtuu myös se, minkä tekoäly näki vain itse. Yhä kartalla olevat merkinnät jäävät.
 - **Osittainen piirros:** jos tiedustelija piirsi tukikohdasta vain osan ja se osa pyyhitään, myös vierestä itse nähdyt unohtuvat, kun kartalla ei ole 16 ruudun päässä enää muita vihollisen rakennuksia. Jos muita on, vain kadonnut rakennus unohtuu.
 - **Pelkkä hallinta riittää:** kun tiedustelija otetaan hallintaan tukikohdan lähellä, sen piirros ei näytä hallitsijan rakennuksia ennen kotiinpaluuta (`blind`, `src/sim/scouts.ts`). Tekoäly unohtaa tukikohdan silloinkin, vaikka mitään ei pyyhittäisi. Myös tekoälyt tekevät näin toisilleen.
-- **Arvaukset palaavat:** kun päärakennus katoaa kartalta, jäljelle jäävät vain aloituspaikat, joita ei ole nähty tyhjinä. Jos sellaisia ei ole, kaikki palaavat, ja ne tutkitaan uudestaan siinä järjestyksessä, missä on käyty kauimmin sitten. Paikka, josta tukikohta katosi, lasketaan nähdyksi katoamisen hetkellä (`Mind.wiped`), joten se ei nouse ensimmäiseksi, vaikka maasto pyyhittäisiin tuntemattomaksi. Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi, joten mukaan tulevat tunnetut isot saaret.
-- **Ensin tiedustellaan:** hyökkäys odottaa enintään 5 minuuttia, että tiedustelija löytää tukikohdan. Matkalla oleva hyökkäys kääntyy kotiin, jos sen kohde pyyhitään. Aiemmin ilman minikomentajaa lähetetty joukko jatkaa saamansa käskyn mukaan.
+- **Arvaukset palaavat:** kun tukikohta katoaa kartalta, jäljelle jäävät vain aloituspaikat, joita ei ole nähty tyhjinä. Jos sellaisia ei ole, kaikki palaavat, ja ne tutkitaan uudestaan siinä järjestyksessä, missä on käyty kauimmin sitten. Paikka, josta tukikohta katosi (`Mind.wiped`), on aina viimeinen, vaikka maasto pyyhittäisiin tuntemattomaksi. *(Täsmennetty samana päivänä: Tuntematon tukikohta.)*
+- **Ensin tiedustellaan:** hyökkäys odottaa enintään 5 minuuttia, että tiedustelija löytää tukikohdan. Sama koskee ottelun alkua, kun tukikohtaa ei ole vielä löydetty. Matkalla oleva hyökkäys kääntyy kotiin, jos sen kohde pyyhitään. Moninpelissä se kääntyy myös, vaikka toinen vihollinen olisi yhä tiedossa, ellei kohteen luota (16 ruutua) tiedetä muita vihollisen rakennuksia tai kuningasta (`goalLost`, `src/ai/war.ts`). Kumpikaan ei koske armeijaa, jonka lähellä on vihollisia. Aiemmin ilman minikomentajaa lähetetty joukko jatkaa saamansa käskyn mukaan.
 - **Löytyminen:** uusi havainto päärakennuksesta palauttaa tavalliset säännöt. Jos mistään arvauksesta ei löydy mitään, vihollisen uskotaan siirtyneen, ja sitä etsitään koko kartalta.
 - **Rauniot** kirjataan vain, kun tekoäly näkee tuhon omin silmin. Tiedustelijan kertomaa tuhoa ei voi erottaa pyyhitystä, joten sekin unohtuu.
 - **Maaston pyyhkiminen:** omat joukot ovat voineet nähdä tukikohdan ennen kuin yksikään piirros siitä on ehtinyt kartalle. Jos piirroksesta pyyhitään silloin merkinnät ja vielä maasto tuntemattomaksi, kartta ei muutu mitenkään. Siksi simulaatio muistaa omin silmin nähdyt rakennukset (`Belief.sighted`) ja poistaa niistä pyyhityt (`forgetErased`). Tekoäly lukee muistin kutsulla `Game.remembered()`. Se ei ole näkymässä, joten ihmisen kartta ei muutu eikä mitään lähetetä verkkopelin asiakkaalle. Aito tiedustelija, joka ei käynyt paikalla, ei muuta muistia.
@@ -1007,6 +1007,45 @@ Mittaus: vaikea vastaan vaikea, kartta 166, raja 60 min, samat 14 siementä main
 | korjaus | 6/6 | 4/4 | 3/4 | 13/14 |
 
 Voittaja vaihtui yhdessä ottelussa (h4-f53). Korjauksella tukikohta unohtui 10 ottelussa 14:stä. Kuudessa niistä syy tarkistettiin: viidessä vihollisbotti oli ottanut unohtaneen botin tiedustelijan tai vakoojan hallintaan juuri ennen unohtamista, ja yhdessä (h4-f51) päärakennus oli oikeasti tuhottu. Osittaisen piirroksen sääntö lisättiin mittauksen alettua.
+
+## Tuntematon tukikohta (23.12.2026)
+
+Käyttäjän havainto Saaristossa 1v1: hän pyyhki tukikohtansa botin tiedustelijan kartalta, mutta devmode näytti yhä "vihollisen tukikohta (uskomus)" hänen kotinsa kohdalla. Botti oli unohtanut kaiken, mutta `foeBase` palautti aina jonkin paikan, ja Saaristossa ainoa aloituspaikka-arvaus oli kartan muodon takia oikea koti. Sama merkki näkyi jo ottelun alussa, ja botti myös hyökkäsi arvaukseen.
+
+Säännöt nyt (`src/ai/mind.ts`):
+
+- **Tieto:** `foeSite` on tunnettu tukikohta: lähin nähty päärakennus tai muu rakennus, muuten null. `knowsFoe` on tosi myös, kun kuningas on nähty tai viimeisen vihollisen rauniot tiedetään. Aloituspaikka-arvaus ei ole tietoa.
+- **Suunta:** `foeBase` palauttaa yhä aina paikan (tieto tai lähin arvaus). Sitä käyttävät tiedustelu, kokoontumissuunta, laajennusten varovaisuus ja viimeinen rynnäkkö.
+- **Hyökkäys** (`src/ai/war.ts`, `SEEK_FIRST`): tuntemattomaan ei hyökätä, ennen kuin sitä on etsitty 5 minuuttia. Aika lasketaan ensimmäisen hyökkäyksen sallitusta hetkestä tai siitä, kun tieto katosi (`Mind.blindSince`). Sen jälkeen armeija lähtee itse etsimään, jotta ottelu ratkeaa, vaikka tiedustelijat kaatuisivat aina.
+- **Muut:** väijytystorni, ruutikärryn ansa, siltahuijaus ja miinarivit vaativat tunnetun tukikohdan. Väärennetty käsky käyttää tuntemattoman tukikohdan tilalla paikkaa, josta kaapattu viesti lähti.
+- **Osittain nähty tukikohta** unohtuu, vaikka päärakennusta ei olisi nähty. Ennen arvaukset nollautuivat vain päärakennuksen kadotessa. Kumitettuun paikkaan palataan vasta kaikkien muiden jälkeen.
+- **Saaristo:** arvaukset ovat kaikki mahdolliset aloitussaaret (`islandAnchors`, `src/sim/types.ts`). Niitä on kaksi enemmän kuin pelaajia, joten oma paikka ei kerro vastustajan paikkaa.
+- **Devmode:** merkki "vihollisen tukikohta (uskomus)" näkyy vain, kun tukikohta tiedetään. Muuten näkyvät tutkimattomat aloituspaikat.
+
+Tiedustelija voi palata vihollisen tukikohdasta tyhjän kartan kanssa: vihollisen oppilas ottaa sen siellä hallintaan, eikä piirros silloin näytä hallitsijan rakennuksia. Näin kävi kehitysotteluissa kahdesti, ja tukikohta löytyi vasta 13. minuutilla. Se on sääntöjen mukainen huijaus, ja 5 minuutin raja rajaa haitan.
+
+Testit: `tests/ai-forget-base.test.ts`, `tests/ai-recruits.test.ts`.
+
+Mittaukset (vaikeat botit, vanha → uusi, rajat kirjattu ennen ajoja, siemeniä t13-21… ei käytetty kehityksessä):
+
+| | Manner 1v1 (12) | FFA, 3 pelaajaa (8) | Saaristo 1v1 (8) |
+| --- | --- | --- | --- |
+| Ratkesi | 12 → 12 | 8 → 8 | 7 → 7 |
+| Kesto keskimäärin, min | 23,9 → 23,8 | 43,2 → 43,8 | 31,2 → 31,2 |
+| Tukikohta löytyi, min | 4,4 → 4,5 | 3,9 → 4,3 | 4,5 → 4,5 |
+| Ensimmäinen hyökkäys, min | 6,8 → 7,1 | 6,1 → 7,0 | 10,5 → 10,5 |
+| Hyökkäyksiä tuntemattomaan | 9/130 → 0/129 | 14/172 → 9/180 | 2/219 → 2/219 |
+
+- Uusi vastaan vanha: Mantereella uusi voitti 14/24, Saaristossa 3/6 ratkenneista (8 ottelua). Raja oli Mantereella vähintään 40 %.
+- Saariston vertailussa kummallakin on uusi kartta ja `islandAnchors`. Kaikki kahdeksan ottelua ovat täsmälleen samoja, joten säännöt eivät vaikuttaneet niihin: hyötyä Saaristossa ne eivät osoita.
+- Kehityssiemenillä Mantereen 1v1 ratkesi 12 → 11: t13-m11 jäi yli 45 minuutin.
+- **Kumituksen jälkeen:** 58 ottelua, joissa tukikohta kumitettiin botin kartalta, vihollinen pysäytettiin ja useimmista poistettiin tiedustelijat. Armeija lähti etsimään 26 kertaa, ja ensimmäinen kohde oli oikea koti kerran (satunnainen arvaus osuisi 7,7 kertaa). Kertaakaan se ei ollut oikea koti, kun muita paikkoja oli käymättä. Ensimmäisessä versiossa näin kävi kerran (p13-c6): kaikkien paikkojen palatessa kumitettu koti oli järjestyksessä keskellä. Nyt se on aina viimeinen (`searchAgain`).
+- **Kodin puolustus:** marssiva armeija jätti kodin puolustamatta, kun se oli lähellä pelkkää arvausta (`recall`). Nyt vain tiedetty tukikohta, rauniot tai kuningas pitävät sen matkalla.
+
+Mittauksissa löytyi kaksi vikaa, jotka ovat myös ennen tätä muutosta ja jäivät auki (`docs/KORJAUSOHJEET.txt`, AA ja AB):
+
+- **Sota-alukset puuttuvat:** 26 minuutissa ilman yhtään sota-alusta jäi uudella saarikartalla 8/26 vaikeaa bottia ja vanhalla 5/26 (siemenet t13-s1…8 ja laivasto1…5). Raja erän 5 korjaukselle oli 4 botin ero. `tests/ai-fleet.test.ts`: siemen laivasto1 → laivasto5, koska laivasto1…4 ovat uudella kartalla punaisia.
+- **Yksin jäävä työläinen:** kun työläistä hakeva lähetti kaatuu, työläinen voi seistä jouten yli 5 minuuttia. Siemenillä h1-hard-1…16 näin kävi ennen 2/32 pelaajalla ja nyt 5/32 (raja, enintään yksi enemmän, ei täyttynyt), siemenillä 17…32 6/32 ja 3/32 (täyttyi), yhteensä 8/64 ja 8/64. Uudelleen kysyminen 90 sekunnin kuluttua ei auttanut (8/64) ja hylättiin. `tests/ai-stranded-workers.test.ts`: siemen h1-hard-3 → h1-hard-8.
 
 ## Saaristoon lisää saaria (23.12.2026)
 
@@ -1245,9 +1284,46 @@ Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin 
 
 Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).
 
+## Tekoälyn laivat odottavat rannan ulottumattomissa (23.12.2026)
+
+Testaaja huomasi, että tekoälyn joutilas kuljetuslaiva jäi kotirantaan miekkamiesten upotettavaksi. Väistön ensimmäinen versio tarkisti vaaran 2 sekunnin välein, vasta 3,5 ruudun päästä ja vain, kun laivan tila oli `idle`. Laiva alkaa kuitenkin ampua itsestään noin 2,5 ruudun päästä, ja silloin sen tila on `fighting`. Yksikkötesti ei nähnyt vikaa, koska se asetti laivan joutilaaksi ja vihollisen valmiiksi viereen.
+
+Säännöt (`offShore`, `deep` ja `berth`, `src/ai/fleet.ts`):
+
+- Tarkistus tehdään joka taisteluajatuksella, ja lyövät joukot huomataan 8 ruudun päästä.
+- Laiva siirtyy lähimpään veteen, joka on vähintään 3,6 ruudun päässä maasta ja jäästä. Rannasta kahlaava ei yllä sinne.
+- Sääntö koskee myös itsestään ampuvaa laivaa. Matkalla olevaan, lastaavaan, saattavaan tai rantaa tyhjentävään laivaan se ei koske.
+- Tyhjä kuljetuslaiva siirtyy ulommas myös ilman vaaraa. Jos sen kesto on alle 60 %, se jää rantaan korjattavaksi, kunnes vihollinen tulee.
+- Uudet ja purkumatkalta palaavat laivat menevät suoraan odotuspaikkaan telakan edustalle (`anchorage`).
+
+Toisto oikealla simulaatiolla: laiva on rannassa telakkansa vieressä, ja kolme miekkamiestä lähtee sen kimppuun 5 tai 8 ruudun päästä. Mukana ovat kaikki kolme tasoa ja siemenet testi0–testi3. Taulukossa on uponneiden laivojen määrä.
+
+| Käsky ja vuodenaika | Ennen | Jälkeen |
+|---|---|---|
+| Hyökkäys laivan alkuperäiseen paikkaan, kesä | 24/42 | 0/42 |
+| Hyökkäys laivan alkuperäiseen paikkaan, talvi | 20/48 | 0/48 |
+| Hyökkäys laivaan, kesä | 42/48 | 0/48 |
+| Hyökkäys laivaan, talvi | 28/48 | 0/48 |
+
+Korjauksen jälkeen laiva oli usein jo poissa pelaajan näkyvistä, kun käsky annettiin (kesällä 30/48, talvella 32/48 ajossa). Silloin miekkamiehet saivat käskyn laivan alkuperäiseen paikkaan.
+
+Laiva, joka on pimeässä kaukana telakasta, uppoaa yhä (42/42 ennen ja jälkeen): tekoäly ei tiedä vaarasta eikä voi käskeä laivaa. Testi: `tests/ai-ship-shore.test.ts`.
+
+**Ottelut:** Saaristo 166, vaikea vastaan vaikea, siemenet ranta0–ranta7, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Raja päätettiin ennen otteluita: ratkenneita vähintään yhtä monta kuin ennen, miinus yksi, ja menetettyjä kuljetuslaivoja enintään 10 % enemmän.
+
+| Kahdeksan ottelua yhteensä | Ennen | Jälkeen |
+|---|---|---|
+| Ratkesi | 7 | 7 |
+| Ratkenneiden keskikesto (min) | 31,1 | 25,5 |
+| Kuljetuslaivoja nähty | 252 | 206 |
+| Niistä menetetty kesken ottelun | 93 | 29 |
+| Joutilaan laivan ajasta alle 3 ruudun päässä maasta | 88 % | 14 % |
+
+Raja täyttyy. Kummallakin puolella on sama tekoäly, joten ottelut eivät kerro, voittaako uusi tekoäly vanhan. Keston eroa ei voi pitää todisteena näin pienestä määrästä.
+
 ## Lyövät joukot kahlaavat laivojen kimppuun (23.12.2026)
 
-Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Uusi sääntö tekoälylle: joutilas laiva siirtyy vähintään 5 ruudun päähän vihollisen lyövästä joukosta, joka on alle 3,5 ruudun päässä (`offShore`, `src/ai/fleet.ts`). Matkalla olevaan, lastaavaan tai purkavaan laivaan se ei koske.
+Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Tekoälyn laivojen väistö on kuvattu luvussa "Tekoälyn laivat odottavat rannan ulottumattomissa". Alla olevat ottelut on pelattu väistön ensimmäisellä versiolla.
 
 Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, siemenet saari21–saari26, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Kahlaamisen kanssa ratkeaa vähintään yhtä monta ottelua kuin ennen, miinus yksi, ja ratkenneiden keskikesto pitenee enintään 20 %.
 

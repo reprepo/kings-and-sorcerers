@@ -3,7 +3,7 @@ import { DECOY_MAX, FORGE, MANA, PROMOTION, forgeReaches, isCarrierOfNews, spell
 import { T, TPS, idx, inMap, passable, type AutoSpell, type Chart, type MapEdit, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, middle, openNear, pointOf, sum, toward, trace } from './geo';
 import { mageKind, mageWanted } from './mages';
-import { foeBase, foesNear, minute, order, ownCount, powerOf, ready, unitCount, type Mind } from './mind';
+import { foeSite, foesNear, minute, order, ownCount, powerOf, ready, unitCount, type Mind } from './mind';
 import { SPEED, foodOf, isSoldier, valueOf } from './stats';
 import { guessFoe, otherRoute, rally, type War } from './war';
 
@@ -49,9 +49,11 @@ export function trainTricksters(m: Mind): void {
   m.outpost = skill.tricks === 1 && minute(m) > 8 && ready(m, 'manaFountain').length > 0 && ownCount(m, 'scoutTower') === 0 ? ambushSpot(m) : null;
 }
 
-/** Oman rannan paikka sillan luona, jota vihollisen scoutit ja lähetit kulkevat. */
+/** Oman rannan paikka sillan luona, jota vihollisen scoutit ja lähetit kulkevat. Tuntemattomasta tukikohdasta ei tiedetä, mitä siltaa. */
 function ambushSpot(m: Mind): Vec | null {
-  const tiles = trace(explore(m.walk, foeBase(m), null), openNear(m.walk, m.home));
+  const base = foeSite(m);
+  if (!base) return null;
+  const tiles = trace(explore(m.walk, base, null), openNear(m.walk, m.home));
   let last = -1;
   tiles.forEach((t, i) => { if (m.land[t] === T.BRIDGE) last = i; });
   if (last < 0 || last + 7 >= tiles.length - 12) return null;
@@ -166,7 +168,7 @@ function useThrall(m: Mind, d: Deceit, u: OwnView, sorcerers: OwnView[]): void {
 function rewriteOrder(m: Mind, u: OwnView): boolean {
   const letter = m.game.openLetter(u.id);
   if (!letter) return false;
-  const base = foeBase(m), corners = [{ x: m.home.x, y: base.y }, { x: base.x, y: m.home.y }];
+  const base = foeSite(m) ?? letter.from, corners = [{ x: m.home.x, y: base.y }, { x: base.x, y: m.home.y }];
   const at = least(corners, (c) => -gap(c, letter.at ?? letter.from))!;
   return m.game.forgeLetter(u.id, { kind: 'move', at: pointOf(openNear(m.land, at), m.mapSize) }) === 'ok';
 }
@@ -200,11 +202,13 @@ function ghostArmy(m: Mind, sketch: Chart, at: Vec, n: number, strong: boolean):
   return out;
 }
 
-/** Pyyhkii sillan, jota pitkin meille tullaan, ja piirtää toisen paikkaan, jossa sitä ei ole. */
+/** Pyyhkii sillan, jota pitkin meille tullaan, ja piirtää toisen paikkaan, jossa sitä ei ole. Reitti tiedetään vain, kun tukikohta tiedetään. */
 function moveBridge(m: Mind, sketch: Chart): MapEdit[] {
-  const N = m.mapSize, out: MapEdit[] = [], tiles = trace(explore(m.walk, foeBase(m), null), openNear(m.walk, m.home)).filter((t) => m.land[t] === T.BRIDGE);
+  const base = foeSite(m);
+  if (!base) return [];
+  const N = m.mapSize, out: MapEdit[] = [], tiles = trace(explore(m.walk, base, null), openNear(m.walk, m.home)).filter((t) => m.land[t] === T.BRIDGE);
   if (tiles.length === 0) return out;
-  const old = pointOf(tiles[Math.floor(tiles.length / 2)], N), fake = fakeCrossing(m, sketch, old);
+  const old = pointOf(tiles[Math.floor(tiles.length / 2)], N), fake = fakeCrossing(m, sketch, old, base);
   if (!fake) return out;
   for (let i = 0; i < m.land.length; i++) if (sketch.terrain[i] === T.BRIDGE && gap(pointOf(i, N), old) < 8) out.push({ type: 'terrain', tile: i, value: T.WATER });
   for (const t of fake) out.push({ type: 'terrain', tile: t, value: T.BRIDGE });
@@ -212,9 +216,8 @@ function moveBridge(m: Mind, sketch: Chart): MapEdit[] {
 }
 
 /** Kapea kohta joessa kaukana oikeista silloista: kolmen ruudun levyinen kaistale vettä, jonka päissä on ruohoa. */
-function fakeCrossing(m: Mind, sketch: Chart, old: Vec): number[] | null {
+function fakeCrossing(m: Mind, sketch: Chart, old: Vec, base: Vec): number[] | null {
   const N = m.mapSize, options: { tiles: number[]; score: number }[] = [], land = (t: number): number => (sketch.terrain[t] === T.UNKNOWN ? m.land[t] : sketch.terrain[t]);
-  const base = foeBase(m);
   for (const [dx, dy] of [[1, 0], [0, 1]]) for (let y = 4; y < N - 4; y += 2) for (let x = 4; x < N - 4; x += 2) {
     if (land(idx(x, y, N)) !== T.GRASS || land(idx(x + dx, y + dy, N)) !== T.WATER) continue;
     let n = 1;

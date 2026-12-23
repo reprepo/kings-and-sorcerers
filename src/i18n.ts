@@ -427,7 +427,7 @@ export const mapKindName = (k: MapKind, lang: Lang = currentLang): string =>
 export const MAP_KIND_TEXTS_EN = {
   map: 'Map',
   classicHelp: 'One landmass with rivers and bridges.',
-  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island.',
+  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island. There are always two more starting islands than players.',
   sizeRule: 'Archipelago requires at least a large map.',
   practiceRule: 'The practice enemy is not available on Archipelago.',
   sizeChanged: 'The map size changed to Large because Archipelago requires at least a large map.',
@@ -436,7 +436,7 @@ export const MAP_KIND_TEXTS_EN = {
 export const MAP_KIND_TEXTS_FI = {
   map: 'Kartta',
   classicHelp: 'Yhtenäinen maa, jossa on jokia ja siltoja.',
-  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan.',
+  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan. Aloitussaaria on aina kaksi enemmän kuin pelaajia.',
   sizeRule: 'Saaristo vaatii vähintään suuren kartan.',
   practiceRule: 'Harjoitusvihollinen ei ole käytettävissä Saaristossa.',
   sizeChanged: 'Kartan koko vaihtui suureksi, koska Saaristo vaatii vähintään suuren kartan.',
@@ -943,9 +943,9 @@ export function formatLogMsg(msg: LogMsg, lang: Lang = currentLang, sea = false)
 
 export type LieMsg =
   | { k: 'envoyUndelivered' }
-  | { k: 'envoyFakeBridge' }
-  | { k: 'envoyFakeArmy'; count: number }
-  | { k: 'envoyRemovedMarks'; count: number }
+  | { k: 'envoyFakeBridge'; undelivered?: true }
+  | { k: 'envoyFakeArmy'; count: number; undelivered?: true }
+  | { k: 'envoyRemovedMarks'; count: number; undelivered?: true }
   | {
     k: 'forgeryOrder';
     time: string;
@@ -1001,27 +1001,28 @@ const mineCount = (n: number, fi: boolean): string => (fi ? `${n} ${n === 1 ? 'm
 
 export function formatLieMsg(m: LieMsg, lang: Lang = currentLang): string {
   const fi = lang === 'fi';
+  const late = 'undelivered' in m ? (fi ? ' Piirros ei ehtinyt perille.' : ' The sketch was not delivered.') : '';
   switch (m.k) {
     case 'envoyUndelivered':
       return fi
         ? 'Palaavan tiedustelijan piirros oli väärennetty, mutta tiedustelija ei ehtinyt tuoda sitä.'
         : "The returning scout's sketch was forged, but the scout did not make it back.";
     case 'envoyFakeBridge':
-      return fi
+      return (fi
         ? 'Tiedustelijan piirroksessa oli silta kohdassa, jossa siltaa ei ole.'
-        : "The scout's sketch showed a bridge where there is none.";
+        : "The scout's sketch showed a bridge where there is none.") + late;
     case 'envoyFakeArmy':
-      return fi
+      return (fi
         ? `Oikean sillan luona ei ollut piirrokseen merkittyä ${m.count} joukon armeijaa.`
-        : `The army of ${m.count} units marked by the real bridge was not there.`;
+        : `The army of ${m.count} units marked by the real bridge was not there.`) + late;
     case 'envoyRemovedMarks':
-      return fi
+      return (fi
         ? (m.count === 1
           ? 'Väärän sillan läheltä oli pyyhitty pois yksi oikea vihollinen.'
           : `Väärän sillan läheltä oli pyyhitty pois ${m.count} oikeaa vihollista.`)
         : (m.count === 1
           ? '1 real enemy near the fake bridge had been erased.'
-          : `${m.count} real enemies near the fake bridge had been erased.`);
+          : `${m.count} real enemies near the fake bridge had been erased.`)) + late;
     case 'forgeryOrder': {
       if (fi) {
         const who = m.by === 'me' ? 'Väärensit' : m.by === 'ally' ? 'Liittolaisesi väärensi' : 'Vihollinen väärensi';

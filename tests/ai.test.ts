@@ -10,7 +10,7 @@ import { createTraining, machineFor, runTraining } from '../src/ai/training';
 import { attackBudget, createWar, guessFoe, pickWave, runWar, waveCap } from '../src/ai/war';
 import { BUILDINGS, FOOD_MAX } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
-import { T, TPS, idx, type BuildingKind, type BuildingView, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
+import { MAP_SIZE, T, TPS, idx, type BuildingKind, type BuildingView, type CommandSpec, type Game, type GameView, type Mark, type OwnView, type ProductKind, type UnitKind } from '../src/sim/types';
 import { playAis } from './ai-match';
 
 const files = readdirSync('src/ai').map((name) => ({ name, text: readFileSync(`src/ai/${name}`, 'utf8') }));
@@ -408,6 +408,7 @@ describe('hyökkäysaallot ja vaikeustasot', () => {
         unit(v, 1, 'commander', { x: v.base.x, y: v.base.y, live: true }),
         ...Array.from({ length: 20 }, (_, i) => unit(v, 200 + i, 'swordsman', { x: v.base.x + 2, y: v.base.y + 2, live: true, state: 'idle', hp: 100, maxHp: 100 })),
       ];
+      v.chart.buildings.set(900, { id: 900, kind: 'main', x: MAP_SIZE - bx - 3, y: MAP_SIZE - by - 3, size: 3, tick: 1 }); // tukikohta on löydetty: tuntemattomaan ei hyökätä heti
     });
     const m = createMind(s.game, SKILLS.normal, new Dice('rytmi')), w = createWar(m);
     const firstCap = attackBudget(m, w, 40, 0);

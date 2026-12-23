@@ -216,7 +216,8 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
       return 'ok';
     },
     reveal: () => ({
-      terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), fakeBridgeTiles: [], fakeMarks: [], mines: [],
+      terrain: truth, units: view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })), buildings: view.buildings.map((b) => ({ ...b, team: 0 as const })), mines: [],
+      fakes: Array.from({ length: Number(q.get('lies') ?? 45) }, (_, i) => ({ by: (i % 3 ? 0 : 1) as 0 | 1, delivered: true, ...(i % 3 ? { units: [0, 1, 2].map((k) => ({ kind: 'swordsman' as const, x: 8 + (i * 37) % 78 + k, y: 8 + (i * 53) % 78, faction: 'brute' as const })) } : { order: { kind: 'attack' as const, from: { x: 10 + (i * 29) % 60, y: 40 }, to: { x: 24 + (i * 29) % 60, y: 30 }, was: { x: 10 + (i * 29) % 60, y: 52 } } }) })),
       lies: Array.from({ length: Number(q.get('lies') ?? 45) }, (_, i) => `${4 + i}:${String((i * 7) % 60).padStart(2, '0')} ${i % 3 ? 'Sinä lisäsit vihollisen karttaan 3 miekkamiestä.' : 'Vihollinen muutti lähettisi käskyn: Liiku vaihtui Hyökkäykseksi, ja paikka siirtyi 14 ruutua itään.'}`),
     }),
     finish(): void { view.result = 'won'; },

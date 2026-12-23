@@ -24,7 +24,7 @@ import { T, type BuildingKind, type OwnView, type QueueStep, type Vec } from '..
 import { hold, release } from './air';
 import { digAhead } from './economy';
 import type { Threat } from './defence';
-import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, type Fleet } from './fleet';
+import { anchorage, createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, type Fleet } from './fleet';
 import { MINUTE, SECOND, centreOf, distanceTo, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace, explore, type Field } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
@@ -201,6 +201,7 @@ export interface Naval {
   numbered: number;              // Isles.version, jonka saarinumeroita muisti käyttää
   nextSettle: number; nextRescue: number; watchAt: number; repairAt: number; askedAt: number;
   recalled: Map<number, number>; // pimeässä seisova laiva → milloin se kutsuttiin kotiin (recallShips)
+  mended: Map<number, { hp: number; tick: number; moved: boolean }>; // laiva → viimeisin korjauskäsky ja laivan kunto silloin (repairShips)
   shipGoal: number;
   saving: boolean;               // uuden saaren päärakennukseen säästetään (vain varat puuttuvat)
   waitFrom: number; waitSeen: number; // milloin valmis hyökkäysaalto alkoi odottaa laivoja ja milloin se viimeksi odotti
@@ -215,7 +216,7 @@ const fleets = new WeakMap<Mind, Naval>();
 export function createNaval(m: Mind, war: War): Naval {
   const [lo, hi] = m.skill.isles;
   const nav: Naval = {
-    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), spots: new Map(), numbered: m.isles?.version ?? 0, recalled: new Map(),
+    war, voyages: [], plan: lo + (hi > lo ? Math.floor(m.dice.next() * (hi - lo + 1)) : 0), claimed: new Map(), tries: new Map(), failed: new Map(), spots: new Map(), numbered: m.isles?.version ?? 0, recalled: new Map(), mended: new Map(),
     nextSettle: 0, nextRescue: 0, watchAt: -1e9, repairAt: -1e9, askedAt: -1e9, shipGoal: 0, saving: false, waitFrom: 0, waitSeen: -1e9, seaFrom: 0, seaSeen: -1e9, expand: false, settler: false, fleet: createFleet(),
     stats: { settles: 0, settled: 0, invasions: 0, landings: 0, evacuations: 0, rescues: 0, flights: 0, noShore: 0, waits: {}, holds: {} },
   };
@@ -422,7 +423,7 @@ export function embark(
   const drop = to.drop.slice(0, loaded.length);
   while (drop.length < loaded.length) drop.push(drop[drop.length - 1]);
   const homeYard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
-  const back = homeYard ? centreOf(homeYard) : pickup[0];
+  const back = homeYard ? anchorage(m) ?? centreOf(homeYard) : pickup[0]; // odotuspaikka, johon rannasta ei ylletä
   loaded.forEach((s, i) => order(m, [s], 'move', [pickup[i]]));
   for (const s of loaded) {
     const group = used.filter((u) => seat.get(u.id) === s.id);
@@ -1142,7 +1143,7 @@ function watchShores(m: Mind, nav: Naval, threat: Threat | null): void {
 function recallShips(m: Mind, nav: Naval): void {
   const yard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
   if (!yard || m.tick % (10 * SECOND) >= m.skill.pace) return;
-  const busy = busyIds(nav), home = centreOf(yard);
+  const busy = busyIds(nav), home = anchorage(m) ?? centreOf(yard);
   const lost = ships(m).filter((u) => !u.live && !busy.has(u.id) && !(u.cargo?.length) && m.tick - u.seenAt > 40 * SECOND && gap(u, home) > 12
     && m.tick - (nav.recalled.get(u.id) ?? -1e9) > 2 * MINUTE);
   for (const u of lost) nav.recalled.set(u.id, m.tick);
@@ -1164,15 +1165,29 @@ function bringBack(m: Mind, nav: Naval, busy: ReadonlySet<number>, home: Vec): v
 
 /** Vaurioituneet laivat korjataan telakalla: ne ovat koneita eivätkä parane itsestään. */
 function repairShips(m: Mind, nav: Naval): void {
+  // Korjaus auttoi: merkintä pois, jotta myöhemmin uudestaan vaurioitunut laiva voidaan taas ajaa rantaan.
+  for (const u of nav.mended.size > 0 ? m.v.own : []) { const last = nav.mended.get(u.id); if (last && u.hp > last.hp) nav.mended.delete(u.id); }
   if (m.tick - nav.repairAt < 8 * SECOND || m.tick - m.alarm < 10 * SECOND || m.v.resources.gold < 80 || m.workers.some((u) => u.job === 'repair')) return;
   nav.repairAt = m.tick;
   const busy = busyIds(nav), yard = ready(m, 'shipyard')[0];
   if (!yard) return;
   // Kuljetuslaivat ja sota-alukset (vartiossa tai korjattavana telakan edustalla).
-  const broken = least(m.v.own.filter((u) => isShip(u.kind) && !u.thrall && u.live && !busy.has(u.id) && u.hp < u.maxHp * 0.6 && gap(u, centreOf(yard)) < 10 && u.state === 'idle'), (u) => u.hp / u.maxHp);
+  const hurt = m.v.own.filter((u) => isShip(u.kind) && !u.thrall && u.live && !busy.has(u.id) && u.hp < u.maxHp * 0.6 && gap(u, centreOf(yard)) < 10 && u.state === 'idle');
+  // Edellinen korjaus ei auttanut: laiva on liian kaukana rannasta. Se ajetaan kerran rantaan, ja sillä välin korjataan muita.
+  const fails = (u: OwnView): boolean => { const last = nav.mended.get(u.id); return !!last && u.hp <= last.hp && m.tick - last.tick < 3 * MINUTE; };
+  const adrift = hurt.find((u) => fails(u) && !nav.mended.get(u.id)!.moved);
+  if (adrift) {
+    const at = landings(m, homeIsle(m), 1, m.home, (p) => gap(p, adrift))[0], last = nav.mended.get(adrift.id)!;
+    last.moved = true; // rannassa korjausta yritetään heti uudestaan (tick)
+    if (at && gap(at, adrift) > 0.5) { last.tick = -1e9; m.game.command({ unitIds: [adrift.id], kind: 'move', points: [at], returnHome: false }); }
+    return;
+  }
+  const broken = least(hurt.filter((u) => !fails(u)), (u) => u.hp / u.maxHp);
   if (!broken) return;
   const worker = least(m.workers.filter((u) => u.live && (u.job === 'gold' || u.job === 'wood') && !u.carrying && sameIsle(m, u, centreOf(yard))), (u) => gap(u, broken));
-  if (worker && gap(worker, broken) < 25) m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [] });
+  if (!worker || gap(worker, broken) >= 25) return;
+  nav.mended.set(broken.id, { hp: broken.hp, tick: m.tick, moved: nav.mended.get(broken.id)?.moved ?? false });
+  m.game.command({ unitIds: [worker.id], kind: 'repair', targetId: broken.id, points: [] });
 }
 
 /** Liittolaisen saari ei ole vihollisen koti. */

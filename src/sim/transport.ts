@@ -152,10 +152,11 @@ export function boardStep(w: World, u: Unit): void {
 const REFETCH_REACH = 20; // ruutua: näin läheltä laivaa juuri maihin nousseet matkustajat kuulevat uuden käskyn laivalta
 
 /**
- * Kaukaisen lautan uusi käsky (purku tunnettuun rantaan tai siirto tuntemattomaan paikkaan) tuli perille. Jos matkustajat ehtivät jo nousta maihin, lautta ei lähde tyhjänä: he saavat
- * käskynsä laivalta ja nousevat takaisin kyytiin, ja lautta odottaa heitä kuten noutorannassa (ferryHold). Uudemman käskyn saaneet,
- * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos lautta on jo lähtenyt purkupaikasta (Unit.landing), se palaa ensin
- * sinne. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää purkurantaan, jossa se on, tai muualta jatkaa klikattuun paikkaan.
+ * Kaukaisen lautan uusi käsky (purku tunnettuun rantaan tai siirto tuntemattomaan paikkaan) tuli perille. Jos matkustajat ehtivät
+ * jo nousta maihin, lautta ei lähde tyhjänä: he saavat käskynsä laivalta ja nousevat takaisin kyytiin, ja lautta odottaa heitä
+ * kuten noutorannassa (ferryHold). Uudemman käskyn saaneet, kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos
+ * lautta on jo lähtenyt purkupaikasta (Unit.landing), se palaa ensin sinne. Jos ketään ei ole haettavana, purkamaan käsketty
+ * lautta jää purkurantaan, jossa se on, tai muualta jatkaa klikattuun paikkaan.
  */
 export function refetch(w: World, c: Unit): void {
   const { mates, ...s } = c.current!, mine = mates!.find((m) => m.ship === c.id);
