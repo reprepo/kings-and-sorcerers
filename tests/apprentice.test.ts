@@ -4,12 +4,13 @@ import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { parseClientMessage } from '../src/net/protocol';
-import { APPRENTICE_CONTROL, BUILDINGS, FORGE, MANA, PROMOTION, SPELLS, TRAINING } from '../src/sim/data';
-import { forgeLetter, openLetter } from '../src/sim/deceit';
+import { APPRENTICE_CONTROL, BUILDINGS, FORGE, MANA, PROMOTION, PUPIL_FORGE, SPELLS, TRAINING } from '../src/sim/data';
+import { forgeLetter, forgeSketch, openLetter, openSketch } from '../src/sim/deceit';
+import { castNow } from '../src/sim/magic';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { rectDist } from '../src/sim/places';
 import { capture } from '../src/sim/snapshot';
-import { TPS, type OwnView, type UnitKind } from '../src/sim/types';
+import { T, TPS, idx, type MapEdit, type OwnView, type UnitKind } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import { type Building, type Unit } from '../src/sim/world';
 import { castLines, pickCaster, spellFail, type SpellTarget } from '../src/ui/magic';
@@ -111,6 +112,97 @@ describe('oppilaan loitsut', () => {
 
   it('oppilasta ei voi kouluttaa missään rakennuksessa', () => {
     expect(Object.values(BUILDINGS).some((b) => b.makes.includes('apprentice'))).toBe(false);
+  });
+});
+
+describe('oppilaan väärentämä kartta', () => {
+  /** Tiedustelija kaapataan paikassa (10,5; 40,5). full = se on nähnyt koko kartan, ja kaukana siinä on rakennus, joukko, metsää ja miina. */
+  function caught(kind: 'apprentice' | 'sorcerer' = 'apprentice', full = true): { a: Arena; s: Unit; p: Unit } {
+    const a = duel('blank'), s = a.put(1, 'scout', 10.5, 40.5), p = a.put(0, kind, 13.5, 40.5), c = s.sketch!;
+    s.stance = a.me.king.stance = 'dontAttack';
+    p.mana = 50;
+    a.run(1);
+    if (full) {
+      c.terrain.fill(T.GRASS); c.seenAt.fill(1);
+      for (let x = 70; x < 90; x++) c.terrain[idx(x, 40)] = T.FOREST;
+      for (const [id, x] of [[9001, 30], [9002, 72]] as const) {
+        c.buildings.set(id, { id, kind: 'farm', x, y: 44, size: 2, tick: 1 });
+        for (const t of [idx(x, 44), idx(x + 1, 44), idx(x, 45), idx(x + 1, 45)]) c.terrain[t] = T.BUILDING;
+        c.marks.set(id + 10, { id: id + 10, kind: 'commander', x: x + 0.5, y: 36.5, tick: 1 });
+        c.seaMines.set(id + 20, { id: id + 20, x: x + 0.5, y: 34.5 });
+        c.mines.push({ tile: idx(x, 50), x, y: 50, gold: 500, workers: 3, tick: 1 });
+      }
+    }
+    castNow(a.w, p, s, 'mindControl');
+    a.run(1);
+    return { a, s, p };
+  }
+  const tile = (x: number, y: number, value: number = T.WATER): MapEdit => ({ type: 'terrain', tile: idx(x, y), value });
+
+  it('kartasta näkyy vain 50 ruutua kaappauspaikan ympäriltä', () => {
+    const { a, s } = caught(), c = openSketch(a.w, 0, s.id)!, at = s.thrall!.limit!;
+    expect(a.view(0).own.find((u) => u.id === s.id)!.thrall!.limit).toEqual(at);
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+      const near = Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y) <= PUPIL_FORGE.see, i = idx(x, y);
+      if ((c.terrain[i] !== T.UNKNOWN) !== near || (c.seenAt[i] >= 0) !== near) throw new Error(`ruutu ${x},${y}`);
+    }
+    expect([[...c.buildings.keys()], [...c.marks.keys()], [...c.seaMines.keys()], c.mines.map((m) => m.x)]).toEqual([[9001], [9011], [9021], [30]]);
+    expect([s.sketch!.buildings.size, s.sketch!.marks.size]).toEqual([2, 2]); // piirros itse ei muutu katsomisesta
+  });
+
+  it('karttaa voi muuttaa 70 ruudun päähän, ja omat muutokset näkyvät myös 50 ruudun takana', () => {
+    const { a, s } = caught(), at = s.thrall!.limit!;
+    const far: MapEdit[] = [
+      tile(Math.floor(at.x) + 71, 40), { type: 'addMark', kind: 'archer', x: at.x + 70.5, y: at.y },
+      { type: 'addBuilding', kind: 'main', x: Math.floor(at.x) + 69, y: 40 }, { type: 'addMine', x: at.x + 70.5, y: at.y },
+    ];
+    for (const e of far) expect(forgeSketch(a.w, 0, s.id, [e]), JSON.stringify(e)).toBe('notPossible');
+    expect(a.w.forgeries).toEqual([]);
+    expect(forgeSketch(a.w, 0, s.id, [tile(75, 41), { type: 'addMark', kind: 'archer', x: 68.5, y: 40.5 }, { type: 'addBuilding', kind: 'farm', x: 66, y: 42 }, { type: 'addMine', x: 75.5, y: 41.5 }])).toBe('ok');
+    const c = openSketch(a.w, 0, s.id)!;
+    expect([c.terrain[idx(75, 41)], c.terrain[idx(76, 41)], c.terrain[idx(66, 42)]]).toEqual([T.WATER, T.UNKNOWN, T.BUILDING]);
+    expect([[...c.marks.values()].filter((m) => m.kind === 'archer').length, c.buildings.size, c.seaMines.size]).toEqual([1, 2, 2]);
+    expect(s.sketch!.terrain[idx(75, 41)]).toBe(T.WATER);
+  });
+
+  it('näkymättömän alueen muuttaminen ei kerro, mitä siellä on', () => {
+    const probe = (full: boolean): unknown => {
+      const { a, s } = caught('apprentice', full), out: unknown[] = [];
+      const tries: MapEdit[][] = [
+        [{ type: 'addMine', x: 72.5, y: 41.5 }], [tile(72, 40, T.FOREST)], [tile(73, 40, T.GRASS)], [tile(72, 44)], [{ type: 'addBuilding', kind: 'farm', x: 73, y: 45 }],
+        [{ type: 'removeBuilding', id: 9002 }], [{ type: 'removeMark', id: 9012 }], [{ type: 'removeMine', id: 9022 }], [{ type: 'addMark', kind: 'archer', x: 74.5, y: 38.5 }],
+      ];
+      for (const edits of tries) out.push(forgeSketch(a.w, 0, s.id, edits));
+      const c = openSketch(a.w, 0, s.id)!, latest = Math.max(...c.seenAt);
+      for (let y = 0; y < 96; y++) for (let x = 62; x < 96; x++) { const i = idx(x, y); if (c.terrain[i] !== T.UNKNOWN) out.push([x, y, c.terrain[i], c.seenAt[i] === latest]); }
+      out.push([...c.buildings.values()].filter((b) => b.x > 61).map((b) => [b.kind, b.x, b.y, b.tick === latest]), [...c.marks.values()].filter((m) => m.x > 61).map((m) => [m.kind, m.x, m.tick === latest]));
+      return out;
+    };
+    expect(probe(true)).toEqual(probe(false));
+  });
+
+  it('näkymätön rakennus jää maalatun alle myös perille menevässä piirroksessa', () => {
+    const { a, s } = caught();
+    expect(forgeSketch(a.w, 0, s.id, [tile(72, 44)])).toBe('ok');
+    expect(s.sketch!.buildings.has(9002)).toBe(false);
+    expect([s.sketch!.terrain[idx(72, 44)], s.sketch!.terrain[idx(73, 45)]]).toEqual([T.WATER, T.GRASS]);
+    expect(openSketch(a.w, 0, s.id)!.terrain[idx(73, 45)]).toBe(T.UNKNOWN);
+  });
+
+  it('raja koskee myös hallinnan päätyttyä ehtivää luonnosta', () => {
+    const { a, s } = caught(), x = Math.floor(s.thrall!.limit!.x);
+    s.thrall!.until = a.w.tick + 1;
+    a.run(3);
+    expect(s.thrall).toBeNull();
+    expect(forgeSketch(a.w, 0, s.id, [tile(x + 71, 40)])).toBe('notPossible');
+    expect(forgeSketch(a.w, 0, s.id, [tile(x + 68, 40)])).toBe('ok');
+  });
+
+  it('velhon hallinnassa rajoja ei ole', () => {
+    const { a, s } = caught('sorcerer'), c = openSketch(a.w, 0, s.id)!;
+    expect(a.view(0).own.find((u) => u.id === s.id)!.thrall!.limit).toBeUndefined();
+    expect([c.buildings.size, c.marks.size, c.terrain[idx(95, 95)]]).toEqual([2, 2, T.GRASS]);
+    expect(forgeSketch(a.w, 0, s.id, [tile(95, 95)])).toBe('ok');
   });
 });
 

@@ -905,6 +905,62 @@ Yksikään ottelu ei muuttunut ratkaisevasti: korjatut tilanteet ovat harvinaisi
 
 Edellisen kierroksen havainto varhaisista raunioista selvisi: Classic h4-f3:ssa p0 kirjaa p1:n kodin tuhotuksi 4,6 minuutin kohdalla, koska sen tiedustelijan piirroksessa kodin ruudut on nähty tyhjinä. Simulaatio piirtää rakennuksen ruudut tyhjiksi vain hallitun tiedustelijan piirrokseen tai sokealla alueella (`src/sim/scouts.ts`, `drawHeld` ja `hideFootprints`), eli vihollisen huijaus toimii tekoälyyn kuten ihmiseen. Se on tarkoituksellista, eikä sitä muutettu.
 
+## Ilmainen väärennys ja kartalta pyyhityn unohtaminen (23.12.2026)
+
+Käyttäjän pyynnöstä kartan väärennys ei maksa enää manaa, oppilas näkee 50 ja muuttaa 70 ruutua kaappauspaikan ympärillä, ja kartalta pyyhitty joukko tai rakennus unohtuu vastaanottajalta kokonaan (ihmiseltä ja tekoälyltä). Kolmen vaikean tekoälyn FFA (Noble, Brute, Noble), kartta 166, raja 50 min, pohja 5f61974. h4-f20…f23 eivät olleet mukana kehityksessä.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f0 | ratkaisematta | ratkaisematta |
+| h4-f1 | p0, 25,3 | p0, 45,0 |
+| h4-f2 | p1, 27,3 | p1, 41,7 |
+| h4-f3 | p2, 40,2 | p2, 36,5 |
+| h4-f4 | ratkaisematta | p1, 46,7 |
+| h4-f20 | p0, 11,3 | p0, 33,3 |
+| h4-f21 | p0, 26,3 | p0, 29,4 |
+| h4-f22 | ratkaisematta | p2, 48,8 |
+| h4-f23 | p0, 24,9 | p0, 32,5 |
+
+- **Tulos 1:** ratkesi 6/9 → 8/9, mutta keskikesto nousi 33,9 → 40,4 min (ratkeamaton = 50 min).
+
+Toinen mittaus, pohja aa7ea39, raja 60 min, mukana tekoälyn tahti (alla). Se jäi kesken: mainin h4-f5:tä ja h4-f20:tä ei ajettu.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f0 | p2, 53,6 | ratkaisematta (jumi, ei ratkennut 80 minuutissakaan) |
+| h4-f1 | p0, 25,3 | p0, 45,0 |
+| h4-f2 | p1, 27,3 | ratkaisematta |
+| h4-f3 | p2, 40,2 | p2, 25,3 |
+| h4-f4 | p1, 58,7 | p1, 47,1 |
+| h4-f5 | ei ajettu | p1, 50,0 |
+
+- **Tulos 2:** ratkesi 5/5 → 3/5 niistä siemenistä, jotka ajettiin molemmilla. h4-f0 ei ratkennut 60 minuutissa, vaikka unohtaminen otettiin pois.
+
+Kolmas mittaus, pohja 2d1a3a2, raja 60 min. Siemeniä ei ollut käytetty aiemmin. Siemenet ja sääntö päätettiin ennen ajoja: haara menee mainiin, jos se ratkaisee enintään 2 ottelua vähemmän kuin main.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f30 | ratkaisematta | ratkaisematta |
+| h4-f31 | p2, 53,3 | p0, 58,3 |
+| h4-f32 | p0, 41,9 | p0, 40,6 |
+| h4-f33 | ratkaisematta | p0, 33,3 |
+| h4-f34 | p0, 32,4 | p0, 28,4 |
+| h4-f35 | ratkaisematta | p0, 42,9 |
+| h4-f36 | p0, 46,4 | p0, 46,4 |
+| h4-f37 | ratkaisematta | ratkaisematta |
+| h4-f38 | p0, 36,7 | p0, 23,8 |
+| h4-f39 | p0, 40,2 | p0, 45,5 |
+| h4-f40 | ratkaisematta | p2, 41,0 |
+| h4-f41 | p1, 34,7 | p1, 30,2 |
+
+- **Tulos 3:** ratkesi 7/12 → 10/12, ja keskikesto oli 48,8 → 42,5 min (ratkeamaton = 60 min).
+- **Yhteenveto:** mittaukset osoittavat eri suuntiin, ja yksittäisen siemenen tulos vaihtuu lähes mistä tahansa muutoksesta. Uudet säännöt eivät näytä huonontavan otteluiden ratkeamista, mutta pieni ero suuntaan tai toiseen jää kohinaan.
+- **Tekoälyn tahti** (`deceit.ts`, `SKETCH`): sääntö on kaikille ilmainen, mutta tekoäly väärentää kuin ennen, eli velholla on oltava 20 manaa ja väliä on vähintään 40 s. Tahti ei palauttanut h4-f1:n (45,0 min) eikä h4-f2:n kestoa. Se jätettiin varovaisena oletuksena.
+- **Jumi h4-f0:ssa:** kaikilta loppui kulta, eikä kukaan hyökännyt 69. minuutin jälkeen. Se on kirjattu omana vikanaan avointen asioiden listaan (kohta T).
+- **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi).
+- **`tests/ai-ffa-end.test.ts`:** siemen h4-f0 → h4-f35. h4-f0 jumittuu eri vikaan (kohta T). h4-f35:ssä p0 etsii viimeisen vihollisen kuningasta raunioilta 33,7–42,9 minuutissa, ja testi vaatii nyt, että etsintä alkoi raunioilta.
+- **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.
+
 ## Saaristoon lisää saaria (23.12.2026)
 
 Käyttäjän pyynnöstä Saaristossa on noin 1,5-kertaisesti saaria, enimmäkseen pieniä ja keskikokoisia (`EXTRA_SHARE`, `archipelago.ts`). Uudet saaret lisätään vanhan asettelun jälkeen, joten kodit, niiden kaivokset ja muut saaret ovat ennallaan. Saaria kartalla (30 siementä kokoa kohti, pelaajamäärän mukaan): iso 8,2–13,0 → 12,5–20,0, valtava 10,9–13,8 → 16,6–20,0 ja jättimäinen 19,4–23,1 → 27,9–34,8. Maata tuli 2–5 prosenttiyksikköä lisää.

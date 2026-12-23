@@ -232,6 +232,7 @@ export interface Errand extends Dispatch { chief: Unit }
  *  Omistajan käskyt menevät sille. Paikka ja kunto päivittyvät oikeasta. */
 export interface Thrall {
   until: number; total: number; by: number; struck: boolean; readonly shadow: Unit; // total = koko kesto askelina, by = loitsinut sorcerer, struck = on lyönyt omistajan puolta
+  limit?: Vec;   // kaappauspaikka, kun oppilas otti piirtäjän hallintaan: piirros näkyy ja muuttuu vain sen ympäriltä (PUPIL_FORGE)
   wait?: number; // automaattihallinnan saalis odottaa velhon luona, kunnes isäntä käskee sitä. Arvo on orderSeq kaappaushetkellä
 }
 
@@ -240,7 +241,7 @@ export interface Promotion { left: number; total: number; cost: Cost }
 
 /** Viimeisin hetki, jolloin hallitsija olisi voinut väärentää yksikön piirroksen tai käskyn, ja sorcerer, jonka mana siihen kuluu.
  *  Kesken jäänyt muokkaus ehtii tämän avulla perille (deceit.ts). */
-export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit }
+export interface Pen { tick: number; by: PlayerId; thing: Chart | Courier; caster: Unit; limit?: Vec }
 
 export interface Unit {
   readonly id: number; owner: PlayerId;

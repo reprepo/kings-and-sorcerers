@@ -1,7 +1,7 @@
 // Väärentäminen: hallitun scoutin piirros ja hallitun lähetin käsky (docs/VAIHE3.md), ja niiden paljastaminen ottelun lopuksi.
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
 import { formatLieMsg, type LieMsg } from '../i18n';
-import { BUILDINGS, FORGE, SEA_MINE, TRAINING, isForger } from './data';
+import { BUILDINGS, FORGE, PUPIL_FORGE, SEA_MINE, TRAINING, forgeReaches, isForger } from './data';
 import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
@@ -22,6 +22,7 @@ export interface Forgery {
   tiles: Map<number, { was: number; now: number }>;
   marks: Map<number, Mark>; goneMarks: UnitKind[]; goneIds?: Set<number>; // goneIds = poistettujen oikeiden joukkojen ja rakennusten tunnukset
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
+  drawn?: Set<number>; // oppilaan hallinnassa muutetut ruudut: hän näkee ne myös PUPIL_FORGE.see-rajan takana
   mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
 
@@ -69,20 +70,20 @@ const sketchOf = (u: Unit): Chart | null => (u.courier ? null : u.sketch);
 /** Muistaa joka askeleella, että väärentäminen onnistui vielä nyt ja kenen manalla. */
 export function notePen(w: World, u: Unit): void {
   const thing = openOrder(u) ?? (sketches(u.kind) ? sketchOf(u) : null), caster = thing && casterFor(w, u);
-  if (caster) u.pen = { tick: w.tick, by: u.master, thing: thing!, caster };
+  if (caster) u.pen = { tick: w.tick, by: u.master, thing: thing!, caster, ...(u.thrall?.limit ? { limit: u.thrall.limit } : {}) };
 }
 
 /**
  * Kuka väärentää ja kenen manalla. late = muokkaus jäi kesken, kun hallinta tai kantama loppui tai sorcerer kuoli: pelaaja saa siitä
  * tiedon myöhässä, joten hänen luonnoksensa kelpaa vielä hetken, jos yksikkö kantaa yhä samaa piirrosta tai käskyä.
  */
-function penOf<C extends Chart | Courier>(w: World, me: PlayerId, id: number, load: (u: Unit) => C | null): { u: Unit; thing: C; caster: Unit; late: boolean } | 'notPossible' | 'far' {
+function penOf<C extends Chart | Courier>(w: World, me: PlayerId, id: number, load: (u: Unit) => C | null): { u: Unit; thing: C; caster: Unit; late: boolean; limit?: Vec } | 'notPossible' | 'far' {
   const u = w.byId.get(id), thing = u && !u.dead ? load(u) : null;
   if (!u || !thing || (u.thrall && u.master !== me)) return 'notPossible';
   const caster = u.thrall && casterFor(w, u);
-  if (caster) return { u, thing, caster, late: false };
+  if (caster) return { u, thing, caster, late: false, limit: u.thrall!.limit };
   const { pen } = u;
-  if (pen && pen.by === me && pen.thing === thing && w.tick - pen.tick <= FORGE.graceSeconds * TPS) return { u, thing, caster: pen.caster, late: true };
+  if (pen && pen.by === me && pen.thing === thing && w.tick - pen.tick <= FORGE.graceSeconds * TPS) return { u, thing, caster: pen.caster, late: true, limit: pen.limit };
   return u.thrall ? 'far' : 'notPossible';
 }
 
@@ -94,9 +95,37 @@ export const copyOf = (c: Chart): Chart => ({
   mines: c.mines.map((m) => ({ ...m })), seaMines: new Map([...c.seaMines].map(([id, m]) => [id, { ...m }])),
 });
 
+/**
+ * Piirros sellaisena kuin oppilaan hallinnassa sen näkee: vain lähellä kaappauspaikkaa oleva ja se, minkä pelaaja on itse lisännyt.
+ * Kauempana olevasta ei saa jäädä mitään jälkeä, ei edes tietoa siitä, onko tiedustelija käynyt siellä.
+ */
+function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
+  const out = copyOf(sketch), N = w.mapSize, f = forgeryOf(w, sketch), own = f?.by === me ? f : undefined, shown = new Set(own?.drawn);
+  const r2 = PUPIL_FORGE.see ** 2;
+  const near = (x: number, y: number): boolean => (x + 0.5 - limit.x) ** 2 + (y + 0.5 - limit.y) ** 2 <= r2;
+  for (const [id, b] of out.buildings) {
+    const tiles = tilesOf(b, N);
+    if (own?.houses.has(id) || tiles.some((t) => near(t % N, Math.floor(t / N)))) for (const t of tiles) shown.add(t);
+    else out.buildings.delete(id);
+  }
+  let latest = 0;
+  for (let t = 0; t < out.terrain.length; t++) {
+    if (near(t % N, Math.floor(t / N))) latest = Math.max(latest, out.seenAt[t]);
+    else if (!shown.has(t)) { out.terrain[t] = T.UNKNOWN; out.seenAt[t] = -1; }
+  }
+  for (const t of shown) if (out.terrain[t] !== T.UNKNOWN && !near(t % N, Math.floor(t / N))) out.seenAt[t] = latest;
+  const close = (p: Vec): boolean => near(Math.floor(p.x), Math.floor(p.y));
+  for (const [id, m] of out.marks) if (!close(m)) { if (own?.marks.has(id)) m.tick = latest; else out.marks.delete(id); }
+  for (const [id, b] of out.buildings) if (own?.houses.has(id) && !tilesOf(b, N).every((t) => near(t % N, Math.floor(t / N)))) b.tick = latest;
+  out.mines = out.mines.filter((m) => close(m));
+  for (const [id, m] of out.seaMines) if (!close(m) && !own?.mines.has(id)) out.seaMines.delete(id);
+  return out;
+}
+
 export function openSketch(w: World, me: PlayerId, unitId: number): Chart | null {
   const u = heldBy(w, me, unitId);
-  return u?.sketch && editionOf(w, u)?.what === 'sketch' ? copyOf(u.sketch) : null;
+  if (!u?.sketch || editionOf(w, u)?.what !== 'sketch') return null;
+  return u.thrall!.limit ? nearSketch(w, me, u.sketch, u.thrall!.limit) : copyOf(u.sketch);
 }
 
 const PAINTS: readonly number[] = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN];
@@ -112,6 +141,12 @@ function liveryOf(w: World, me: PlayerId, faction?: Faction): Livery {
   return { owner: o.id, faction: o.faction, color: o.color };
 }
 
+/** Milloin tiedustelija näki ruudut viimeksi. Näkemätön saa piirroksen tuoreimman ajan. */
+function ageAt(sketch: Chart, tiles: readonly number[], latest: number): number {
+  const seen = Math.max(...tiles.map((t) => sketch.seenAt[t]));
+  return seen < 0 ? latest : seen;
+}
+
 /** Muutos sellaisena kuin se tehdään piirrokseen. null = mahdoton, 'none' = ei mitään tehtävää, 'covered' = rakennus on tiellä. */
 function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number, livery: (faction?: Faction) => Livery): Edit | null | 'none' | 'covered' {
   const N = mapSizeOf(sketch.terrain);
@@ -124,16 +159,14 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number,
     case 'addMark': {
       if (!has(STATS, e.kind) || !inside(e, N)) return null;
       // Aito merkintä on yhtä vanha kuin ruutu, jossa se on.
-      const seen = sketch.seenAt[idx(Math.floor(e.x), Math.floor(e.y), N)];
-      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: seen < 0 ? latest : seen, ...livery(isTrainable(e.kind) ? TRAINING[e.kind].faction : undefined) } };
+      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: ageAt(sketch, [idx(Math.floor(e.x), Math.floor(e.y), N)], latest), ...livery(isTrainable(e.kind) ? TRAINING[e.kind].faction : undefined) } };
     }
     case 'addBuilding': {
       if (!has(BUILDINGS, e.kind) || !Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
       const { size } = BUILDINGS[e.kind], box = { x: e.x, y: e.y, size };
       if (!inMap(e.x, e.y, N) || !inMap(e.x + size - 1, e.y + size - 1, N)) return null;
       if (tilesOf(box, N).some(covered)) return 'covered';
-      const seen = Math.max(...tilesOf(box, N).map((t) => sketch.seenAt[t]));
-      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: seen < 0 ? latest : seen, ...livery() } };
+      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: ageAt(sketch, tilesOf(box, N), latest), ...livery() } };
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
     case 'removeBuilding': return sketch.buildings.has(e.id) ? { type: 'removeBuilding', id: e.id } : 'none';
@@ -149,26 +182,40 @@ const MAX_FAKE_MINES = 5 * SEA_MINE.max; // enempää ei mahdu uskottavaan kartt
 export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEdit[]): ForgeResult {
   const pen = penOf(w, me, unitId, sketchOf);
   if (typeof pen === 'string') return pen;
-  const { u, thing: sketch, caster: sorcerer, late } = pen;
+  const { u, thing: sketch, late, limit } = pen, N = w.mapSize;
 
   // Väärennetty saa numeron isännän joukkojen sarjasta, koska aidotkin merkinnät ovat siitä. Numerot kuluvat vasta lopuksi.
   const { ids } = w.players[me], draft = copyOf(sketch), latest = newest(sketch);
+  // Oppilaan muutokset tarkistetaan siitä, mitä hän näkee: vastaus ei saa kertoa mitään näkymättömästä.
+  const seen = limit ? nearSketch(w, me, sketch, limit) : draft, touched: number[] = [];
   let next = ids.next;
   const steps: { edit: Edit; mark?: Mark; house?: BuildingMark }[] = [], was = new Map<number, number>();
   for (const e of edits) {
-    const edit = edited(draft, e, latest, () => next++, (faction) => liveryOf(w, me, faction));
+    const edit = edited(seen, e, latest, () => next++, (faction) => liveryOf(w, me, faction));
     // Vapautunut scout on voinut jo nähdä rakennuksen, joka hallinnan aikana oli piilossa: totuus jää silloin voimaan.
-    if (edit === null || (edit === 'covered' && !late)) return 'notPossible';
+    if (edit === null || (edit === 'covered' && !late) || !forgeReaches(limit, e, N)) return 'notPossible';
     if (edit === 'none' || edit === 'covered') continue;
-    const house = edit.type === 'removeBuilding' ? draft.buildings.get(edit.id)! : edit.type === 'addBuilding' ? edit.mark : undefined;
-    for (const t of edit.type === 'terrain' ? [edit.tile] : house ? tilesOf(house, w.mapSize) : []) if (!was.has(t)) was.set(t, draft.terrain[t]);
-    steps.push({ edit, house, ...(edit.type === 'removeMark' ? { mark: draft.marks.get(edit.id)! } : {}) });
-    forge(draft, [edit], latest);
+    const take = (one: Edit): number[] => {
+      const house = one.type === 'removeBuilding' ? draft.buildings.get(one.id)! : one.type === 'addBuilding' ? one.mark : undefined;
+      const tiles = one.type === 'terrain' ? [one.tile] : house ? tilesOf(house, N) : [];
+      for (const t of tiles) if (!was.has(t)) was.set(t, draft.terrain[t]);
+      steps.push({ edit: one, house, ...(one.type === 'removeMark' ? { mark: draft.marks.get(one.id)! } : {}) });
+      forge(draft, [one], latest);
+      return tiles;
+    };
+    if (limit) {
+      const over = edit.type === 'terrain' ? [edit.tile] : edit.type === 'addBuilding' ? tilesOf(edit.mark, N) : [];
+      // Rakennus, jota oppilas ei näe, jää maalatun alle: torjunta paljastaisi sen.
+      for (const b of [...draft.buildings.values()]) if (!seen.buildings.has(b.id) && tilesOf(b, N).some((t) => over.includes(t))) take({ type: 'removeBuilding', id: b.id });
+      // Aito merkintä on yhtä vanha kuin ruutunsa, myös silloin, kun oppilas ei näe ruutua.
+      if (edit.type === 'addMark') edit.mark.tick = ageAt(draft, [idx(Math.floor(edit.mark.x), Math.floor(edit.mark.y), N)], latest);
+      if (edit.type === 'addBuilding') edit.mark.tick = ageAt(draft, over, latest);
+      forge(seen, [edit], latest);
+    }
+    touched.push(...take(edit));
   }
   if (steps.length === 0) return 'ok';
   if (steps.filter((s) => s.edit.type === 'addMine').length > MAX_FAKE_MINES) return 'notPossible';
-  if (sorcerer.mana < FORGE.sketchMana) return 'mana';
-  sorcerer.mana -= FORGE.sketchMana;
 
   ids.next = next;
   u.pen = null; // yksi keskeytys, yksi väärennös
@@ -185,6 +232,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi
     } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) f.goneMines++;
   }
+  if (limit) { f.drawn ??= new Set(); for (const t of touched) f.drawn.add(t); }
   for (const [t, value] of was) {
     const first = f.tiles.get(t)?.was ?? value, now = sketch.terrain[t];
     if (first === now) f.tiles.delete(t); else f.tiles.set(t, { was: first, now });

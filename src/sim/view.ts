@@ -62,6 +62,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
       burrowed: g.burrowed, mana: isCaster(g.kind) ? g.mana : null, hidden: tick < g.cloakUntil || (night && g.kind === 'spy' && !(g.live && tick - (w.byId.get(g.id)?.foughtAt ?? -1e9) < SPY_EXPOSED_TICKS)) ? 'cloak' : null, looks: g.looks,
       thrall: held?.thrall ? {
         until: held.thrall.until, total: held.thrall.total, edit: editionOf(w, held),
+        ...(held.thrall.limit ? { limit: held.thrall.limit } : {}),
         ...(w.colored && heldOwner ? { faction: heldOwner.faction, color: heldOwner.color } : {}),
       } : null, live: g.live, seenAt: g.seenAt, missing: g.missing, awaiting: awaiting !== null && awaiting.has(g.id),
     };
