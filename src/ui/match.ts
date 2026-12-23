@@ -2030,7 +2030,6 @@ export class Match {
     this.refresh();
   }
 
-  /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa. */
   /** Oikea klikkaus varastoon: kantavat vievät kuormansa. Jos rakennus on vaurioitunut, rakentajat korjaavat sen sitten, ja
    *  tyhjin käsin olevat aloittavat korjauksen heti. */
   private issueDeliver(b: BuildingView, shift: boolean): void {
@@ -2038,7 +2037,8 @@ export class Match {
     const fix: StepIntent | undefined = isDamaged(b) && (!tut || tut.commands.repair) ? { type: 'repair', buildingId: b.id, at } : undefined;
     this.issue({ type: 'deliver', buildingId: b.id, at }, shift, !fix, fix);
   }
-  /** after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
+  /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa.
+   *  after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
   private issue(intent: StepIntent, shift: boolean, othersMove = false, after?: StepIntent): void {
     if (this.ended) return;
     const tut = this.tutorialPerms();
@@ -2118,8 +2118,13 @@ export class Match {
     const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
     const going = given.filter((s) => s.kind !== 'none' && s.kind !== 'stop' && !s.append), near = (a: Vec | undefined, b: Vec | undefined): boolean => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) <= SAME_CLICK;
-    const party = (s: CommandSpec): number[] => [...new Set(going.filter((o) => o !== s && near(o.points[0], s.points[0])).flatMap((o) => o.unitIds))];
-    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true, ...(going.includes(s) && party(s).length > 0 ? { party: party(s) } : {}) }) }));
+    const party = (s: CommandSpec): number[] => !going.includes(s) ? [] : [...new Set(going.filter((o) => o !== s && near(o.points[0], s.points[0])).flatMap((o) => o.unitIds))];
+    const specs = given.map((s): CommandSpec => {
+      const spec = birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : { ...s };
+      if (s.append) return spec;
+      const mates = party(s);
+      return { ...spec, ferry: true, ...(mates.length > 0 ? { party: mates } : {}) };
+    });
     if (specs.length) this.soundCommand(specs);
     this.lineOrders.sent(specs, this.view.tick);
     for (const spec of specs) {
