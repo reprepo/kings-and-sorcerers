@@ -158,6 +158,26 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     }
   });
 
+  it.each([false, true])('muut aloituspaikat nähtiin vasta tukikohdan jälkeen (maasto pyyhitään: %s): pyyhitty paikka on silti arvauksista viimeinen', (terrain) => {
+    const f = field('classic');
+    byScout(f); f.look(30); seeOthers(f);
+    wipe(f, terrain);
+    expect(f.m.foeHomes.length).toBe(3);
+    expect(f.m.foeHomes.findIndex(isFoe)).toBe(2);
+    expect(isFoe(foeBase(f.m))).toBe(false);
+  });
+
+  it.each([false, true])('viimeinen näkemätön arvaus osoittautuu tyhjäksi vasta pyyhkimisen jälkeen (maasto pyyhitään: %s): pyyhittyyn paikkaan palataan vasta kauemmin sitten nähdyn jälkeen', (terrain) => {
+    const f = field('classic'), { chart } = f.a.b, [early, late] = CORNERS;
+    const empty = (p: Vec): void => { drawDisc(chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick); f.a.b.chartVersion++; f.look(1); f.look(1); };
+    byScout(f); f.look(30); empty(early!); f.look(30);
+    wipe(f, terrain);
+    expect(f.m.foeHomes.length).toBe(1); // vain näkemätön paikka
+    expect(gap(f.m.foeHomes[0]!, late!)).toBeLessThan(6);
+    f.look(30); empty(late!);
+    expect(f.m.foeHomes.map((p) => (isFoe(p) ? 'pyyhitty' : gap(p, early!) < 6 ? 'aiemmin' : 'juuri'))).toEqual(['aiemmin', 'pyyhitty', 'juuri']);
+  });
+
   it('FFA: kahden viimeisen pelaajan ottelussa pyyhittyä tukikohtaa ei luulla raunioiksi', () => {
     const f = field('classic', [], true);
     seeOthers(f); byScout(f);
@@ -228,7 +248,7 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
   it('kuvasta jatkettu tekoäly etsii samassa järjestyksessä kuin alkuperäinen', () => {
     const f = field('classic');
     seeOthers(f); byScout(f); wipe(f, false);
-    const KEYS = ['foes', 'foeBuildings', 'guesses', 'homeSpots', 'foeHomes', 'foeHomesChecked', 'forgotAt', 'homesFrom', 'foeGone', 'clearedBuildings', 'landAt', 'foeSeenAt'] as const;
+    const KEYS = ['foes', 'foeBuildings', 'guesses', 'homeSpots', 'foeHomes', 'foeHomesChecked', 'forgotAt', 'wiped', 'homesFrom', 'foeGone', 'clearedBuildings', 'landAt', 'foeSeenAt'] as const;
     const stateOf = (m: Mind): Record<string, unknown> => Object.fromEntries(KEYS.map((k) => [k, m[k]]));
     const copy: Record<string, unknown> = {};
     openImage(takeImage([stateOf(f.m)]), [copy]);
