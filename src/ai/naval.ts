@@ -325,6 +325,8 @@ function silentShips(m: Mind, nav: Naval): number {
 export const glutted = (m: Mind): boolean => m.skill.landing !== 'bare' && m.v.resources.gold > 1500
   && (m.v.resources.foodUsed >= FOOD_MAX - 12 || sum(m.soldiers, (u) => foodOf(u.kind)) >= BIG_ARMY);
 const BIG_ARMY = 100; // ruokaa sotilaissa: enempää kuin tämä ei mahdu laivoihin kerralla
+/** Saaristo: kultaa on reilusti yli varausten (tavallinen ja vaikea), joten armeijaa kasvatetaan nopeammin (training.ts). */
+export const awash = (m: Mind): boolean => X(m, 'i') && m.isles !== null && m.skill.landing !== 'bare' && m.v.resources.gold - m.reserve.gold > 1500;
 
 /** Laivoja yksi valtausta varten, ja hyökkäyksiin niin monta, että aalto mahtuu kyytiin (enintään tason raja). */
 function shipGoal(m: Mind, nav: Naval): number {

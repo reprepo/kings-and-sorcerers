@@ -4,7 +4,7 @@ import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type
 import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { jobless, fieldFrom, foeBase, foePower, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
-import { isleOf, navalWants, ownIsles, sameIsle, settledIsles, shipyardSpot, X } from './naval';
+import { awash, isleOf, navalWants, ownIsles, sameIsle, settledIsles, shipyardSpot, X } from './naval';
 import { towerWanted } from './research';
 import { foodOf, isTower } from './stats';
 
@@ -219,7 +219,7 @@ const beside = (cost: Int32Array, i: number, N: number): boolean =>
 /** Parakkien enimmäismäärä: päärakennuksen taso avaa lisäparakit (1 / 2 / 4), vaikeustaso rajaa katon. */
 export function barracksCap(m: Mind): number {
   const tier = ready(m, 'castle').length > 0 ? 4 : ready(m, 'fortress').length > 0 ? 2 : 1;
-  return Math.min(m.skill.barracks, tier);
+  return Math.min(m.skill.barracks, tier) + (tier === 4 && awash(m) ? 2 : 0);
 }
 
 /** Mitä seuraavaksi, tärkein ensin. */

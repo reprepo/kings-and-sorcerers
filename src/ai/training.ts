@@ -8,7 +8,7 @@ import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { warshipProduct } from './fleet';
-import { X, glutted, settledIsles, shipProduct, shipsWanted } from './naval';
+import { X, awash, glutted, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -175,13 +175,16 @@ export function runTraining(m: Mind, t: Training): void {
     }
   }
 
-  if (!danger && m.tick < t.restUntil) return;
+  // Laajentuneen saarivaltakunnan tulot eivät mahdu eriin ja taukoihin: kulta kasautui kymmeniin tuhansiin, ja armeija jäi
+  // vanhan kokoiseksi. Kun kultaa on reilusti yli varausten, koulutetaan ilman taukoja.
+  const rich = awash(m);
+  if (!danger && !rich && m.tick < t.restUntil) return;
 
   // Sykäyksittäinen koulutus: tehdään yksi erä kerrallaan ja pidetään sitten tauko, paitsi hädässä.
   let longest = 0;
   const orderTroop = (b: BuildingView, kind: TrainableKind): 'done' | 'ok' | 'no' => {
     if (!buy(b, kind)) return 'no';
-    if (danger) return 'ok';
+    if (danger || rich) return 'ok';
     const secs = Math.min(24, trainInfo(kind, v.faction).seconds);
     if (secs > longest) longest = secs;
     if (++t.burst >= skill.trainBurst) {
@@ -198,7 +201,7 @@ export function runTraining(m: Mind, t: Training): void {
     if (late > 0) wish = { ...wish, giant: wish.giant * (1 + late * (skill.upgrades >= 3 ? 4.5 : 3)) };
   }
   // Rauhan aikana yksi kerrallaan, jotta erien väliin jää oikea tauko; hädässä rikas pitää jonossa kaksi.
-  const depth = danger && v.resources.gold > 600 ? 2 : 1;
+  const depth = rich || (danger && v.resources.gold > 600) ? 2 : 1;
   const shooters = unitCount(m, 'archer') + unitCount(m, 'centaur'); // kilpimies suojaa ampujia: ensin on oltava ketä suojata
   const lack = (k: TrainableKind): number => (unitCount(m, k) * TRAINING[k].food) / wish[k]!;
   // Talli tekee ratsuväkeä ja kentaureja vain, kun ne ovat kahden eniten puuttuvan joukossa, kuten parakit varojen ollessa
