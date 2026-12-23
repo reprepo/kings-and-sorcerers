@@ -589,6 +589,7 @@ function edgeSpot(w: World, u: Unit, at: Vec, radius: number, range: number, mos
 function goesToShoot(w: World, u: Unit, a: ActiveOrder, gapFrom: (p: Vec) => number, range: number, at: Vec = a.center, size = 0, radius = 0): boolean {
   if (a.aimed || crosses(u) || u.rooted || u.landed || wayOf(u) !== 'walk') return false;
   if (!u.goal || u.goal !== u.spot || gapFrom(u.spot) > range + radius + SHOT_SEARCH) {
+    if ((w.tick + u.id) % THINK_EVERY !== 0) return false; // iso ryhmä ei hae ja suunnittele samalla askeleella
     const own = a.points[a.points.length - 1], gap = gapFrom(u), left = pathLeft(u);
     if (u.goal !== own || !(u.partial || left > gap + ROUNDABOUT)) return false;
     const most = Math.max(0, gap - range) * Math.SQRT2 + ROUNDABOUT;
