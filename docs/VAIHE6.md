@@ -927,3 +927,24 @@ Käyttäjän pyynnöstä kartan väärennys ei maksa enää manaa, oppilas näke
 - **Päätös:** säännöt menivät mainiin, koska käyttäjä pyysi ne.
 - **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi).
 - **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.
+
+## Saaristoon lisää saaria (23.12.2026)
+
+Käyttäjän pyynnöstä Saaristossa on noin 1,5-kertaisesti saaria, enimmäkseen pieniä ja keskikokoisia (`EXTRA_SHARE`, `archipelago.ts`). Uudet saaret lisätään vanhan asettelun jälkeen, joten kodit, niiden kaivokset ja muut saaret ovat ennallaan. Saaria kartalla (30 siementä kokoa kohti, pelaajamäärän mukaan): iso 8,2–13,0 → 12,5–20,0, valtava 10,9–13,8 → 16,6–20,0 ja jättimäinen 19,4–23,1 → 27,9–34,8. Maata tuli 2–5 prosenttiyksikköä lisää.
+
+Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartta vaihtui:
+
+| Taso, siemen | Vanha kartta | Uusi kartta |
+|---|---|---|
+| Tavallinen saari12 | 29,4 | 30,6 |
+| Tavallinen saari13 | 34,7 | ratkaisematta (jatkettuna 49,3) |
+| Tavallinen saari14 | 30,9 | 38,7 |
+| Tavallinen saari15 | 30,8 | 40,2 |
+| Vaikea saari0 | 19,4 | 24,5 |
+| Vaikea saari1 | 26,1 | 25,3 |
+| Vaikea saari2 | 26,0 | 31,4 |
+
+- **Tulos:** ottelut pitenevät, tavallisella tasolla keskimäärin noin 7–8 minuuttia ja vaikealla noin 3. Voittaja pysyi kuudessa ottelussa seitsemästä. saari13:ssa voittaja vaihtui, eikä ottelu ollut jumissa: se ratkesi, kun raja nostettiin 70 minuuttiin.
+- **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
+- **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
+- **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.

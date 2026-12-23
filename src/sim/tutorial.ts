@@ -1210,8 +1210,8 @@ export class TutorialDirector {
           0,
           'Move your king & explore the camera',
           'Liikuta kuningasta ja tutki kameraa',
-          'You begin with your King. Right-click the illuminated spot near the gold mine (or press Move [M] and click) to move your King there. You can zoom with the scroll wheel and pan with arrow keys or the middle mouse button.',
-          'Aloitat pelin kuninkaallasi. Klikkaa hiiren oikealla valaistua kohtaa kultakaivoksen vieressä (tai paina Liiku [M] ja klikkaa) siirtääksesi kuninkaan. Voit zoomata rullalla ja siirtää karttaa nuolilla tai rulla pohjassa.',
+          'You begin with your King. Right-click the illuminated spot near the gold mine to move your King there, or press Move [M] and click the spot. You can zoom with the scroll wheel and pan with arrow keys or the middle mouse button.',
+          'Aloitat pelin kuninkaallasi. Siirrä kuningas klikkaamalla hiiren oikealla valaistua kohtaa kultakaivoksen vieressä, tai paina Liiku [M] ja klikkaa kohtaa. Voit zoomata rullalla ja siirtää karttaa nuolilla tai rulla pohjassa.',
           [{ id: 'move', done: this.kingMoved, labelEn: 'Move the King toward the gold mine', labelFi: 'Siirrä kuningas kohti kultakaivosta' }],
           { at: MAIN_SPOT, radius: 4.5, key: 'move' },
           { tipEn: 'If your King dies, you lose the match!', tipFi: 'Jos kuninkaasi kuolee, häviät ottelun!' },
@@ -1414,8 +1414,8 @@ export class TutorialDirector {
           3,
           'Repel the raid & repair damaged buildings',
           'Torju hyökkäys ja korjaa vauriot',
-          'Enemy raiders are crossing the bridge! Select your soldiers and right-click the raiders (or use Attack area [A] / Fight [F]). Your Archer Tower helps too! Afterward, select a worker or the King and click Repair [R] (or right-click) on the damaged building.',
-          'Vihollisen hyökkääjät ylittävät sillan! Valitse sotilaasi ja klikkaa hyökkääjiä oikealla (tai käytä Hyökkää alueelle [A] / Taistele [F]). Jousitornisi auttaa! Valitse lopuksi työläinen tai kuningas ja korjaa vaurioitunut rakennus (Korjaa [R] tai oikea klikkaus).',
+          'Enemy raiders are crossing the bridge! Select your soldiers and right-click the raiders, or use Attack area [A] or Fight [F]. Your Archer Tower helps too! Afterward, select a worker or the King and click Repair [R] (or right-click) on the damaged building.',
+          'Vihollisen hyökkääjät ylittävät sillan! Valitse sotilaasi ja klikkaa hyökkääjiä oikealla, tai käytä käskyä Hyökkää alueelle [A] tai Taistele [F]. Jousitornisi auttaa! Valitse lopuksi työläinen tai kuningas ja korjaa vaurioitunut rakennus: paina Korjaa [R] tai klikkaa oikealla.',
           [
             { id: 'defend', done: raidersDefeated, labelEn: 'Defeat the enemy raiding party', labelFi: 'Torju vihollisen hyökkäysjoukko' },
             { id: 'repair', done: this.repairChipped && !damaged, labelEn: 'Repair the damaged building', labelFi: 'Korjaa vaurioitunut rakennus' },
@@ -1430,15 +1430,15 @@ export class TutorialDirector {
           4,
           'Formations, stances & queuing',
           'Muodostelmat, käytöstilat ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, D holds position). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, D pitää paikan). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change stance: [L] cycles stances, [D] holds position. Patrol [P] loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa: [L] vaihtaa tilaa, [D] pitää paikan. Partioi [P] kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
             { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Hold position', labelFi: 'Vaihda käytöstilaa tai pidä paikka' },
             { id: 'queue', done: this.didQueue, labelEn: 'Queue orders by holding Shift', labelFi: 'Luo käskyjono pitämällä Shift pohjassa' },
           ],
           { at: STAGING_SPOT, radius: 6.0, key: 'tactics' },
-          { tipEn: 'Return home (H) walks units back after orders; right-clicking an ally makes units Follow and guard them.', tipFi: 'Palaa kotiin (H) palauttaa joukot käskyn jälkeen; oman joukon oikea klikkaus käskee seuraamaan ja vartioimaan sitä.' },
+          { tipEn: 'Return home [H] walks units back after orders; right-clicking an ally makes units Follow and guard them.', tipFi: 'Palaa kotiin [H] palauttaa joukot käskyn jälkeen; oman joukon oikea klikkaus käskee seuraamaan ja vartioimaan sitä.' },
         );
 
       case 'messengers_minicommander': {
