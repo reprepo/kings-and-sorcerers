@@ -657,13 +657,13 @@ function workTarget(u: Vec, job: Job, tiles: Uint8Array, buildings: readonly Sit
   return best;
 }
 
-const WAIST = 0.3; // näin suuri osa vartalon korkeudesta jaloista mitattuna on veden alla
+const WAIST = 0.3, DEPTH = 0.36; // veden alla on näin suuri osa kuvasta, mutta enintään DEPTH ruutua: keihäs tekee kuvasta vartaloa korkeamman
 const cuts = new WeakMap<Texture, { texture: Texture; ax: number; ay: number }>();
 /** Kuva vyötäröstä ylöspäin: leikkauskohta on joukon paikassa, joten vartalo näyttää seisovan vedessä. */
-function waistUp(p: { texture: Texture; ax: number; ay: number }): { texture: Texture; ax: number; ay: number } {
+function waistUp(p: { texture: Texture; ax: number; ay: number; w: number }): { texture: Texture; ax: number; ay: number } {
   let c = cuts.get(p.texture);
   if (!c) {
-    const f = p.texture.frame, h = Math.max(1, Math.round(f.height * p.ay * (1 - WAIST)));
+    const f = p.texture.frame, body = f.height * p.ay, h = Math.max(1, Math.round(body - Math.min(body * WAIST, (DEPTH * f.width) / p.w)));
     c = { texture: new Texture({ source: p.texture.source, frame: new Rectangle(f.x, f.y, f.width, h) }), ax: p.ax, ay: 1 };
     cuts.set(p.texture, c);
   }
