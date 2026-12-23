@@ -199,14 +199,15 @@ function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: 
 }
 
 /**
- * Scoutin tutkimat paikat Saaristossa sillan paikkojen muodossa: near = oman saaren rantaruutu lähimpänä vapaata saarta,
+ * Scoutin tutkimat paikat Saaristossa sillan paikkojen muodossa: near = oman saaren rantaruutu lähimpänä vapaata saarta (ei aloitussaarta),
  * far = sen saaren lähin ranta (scout näkee vastarannan salmen yli). Sillan ruutuja ei ole.
  */
 function shoresOf(w: World, islands: readonly IslandSpec[], p: Player): { first: BridgeSite; second: BridgeSite } {
   const N = w.mapSize, { island } = w.regions, own = island[tileOf(p.base, N)];
   const centre = (t: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
-  // Jokaiselle vapaalle saarelle sen lähin ruutu aloituspaikasta.
-  const near = islands.filter((s) => s.player === null).map((s) => {
+  // Jokaiselle vapaalle saarelle sen lähin ruutu aloituspaikasta. Aloitussaaret ohitetaan, myös tyhjät: muuten kohteen valinta
+  // kertoisi, mitkä niistä ovat käytössä.
+  const near = islands.filter((s) => s.kind !== 'start').map((s) => {
     const id = island[tileOf(s.at, N)];
     let best = -1, bestD = Infinity;
     for (let t = 0; t < island.length; t++) {

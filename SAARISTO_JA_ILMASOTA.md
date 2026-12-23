@@ -56,7 +56,7 @@ Eteneminen ottelussa:
 
 * Jokainen aloittaa omalta saareltaan, myös 2 vs. 2 -pelin liittolaiset. Liittolaisten saaret ovat vierekkäin, kun aloitustapa on "sides". *(ehdotus)*
 * Aloitussaaret ovat yhtä hyviä: sama määrä kultaa, puuta ja rakennustilaa.
-* Aloitussaaria on aina **kaksi enemmän kuin pelaajia** (käyttäjän idea 23.12.2026), ja pelaajat arvotaan niille. Oma paikka ei siis kerro, missä vastustaja on: 1v1:ssä hän voi olla kolmella muulla saarella. Tyhjäksi jäänyt aloitussaari on tavallinen vapaa saari, ja siellä on samat kaksi kaivosta ja metsät kuin kotisaarella. Aloitustavalla "sides" liittolaiset ovat aina kehän vierekkäisillä paikoilla.
+* Aloitussaaria on aina **kaksi enemmän kuin pelaajia** (käyttäjän idea 23.12.2026), ja pelaajat arvotaan niille. Oma paikka ei siis kerro, missä vastustaja on: 1v1:ssä hän voi olla kolmella muulla saarella. Tyhjäksi jäänyt aloitussaari on tavallinen vapaa saari, ja siellä on samat kaksi kaivosta ja metsät kuin kotisaarella. Aloitustavalla "sides" 2 vs. 2 -pelin liittolaiset ovat aina kehän vierekkäisillä paikoilla. Muissa joukkuepeleissä puolet ovat kehällä omina ryhminään, mutta ryhmän sisällä voi olla tyhjä aloitussaari. Alun scout ei tutki aloitussaaria, joten sen piirros ei kerro, mitkä niistä ovat tyhjiä.
 * Mahdolliset aloituspaikat laskee `islandAnchors` (`src/sim/types.ts`), jota sekä kartan luonti että tekoäly käyttävät. Tekoäly tietää paikat mutta ei sitä, mitkä ovat käytössä.
 * Kun pelaajia on vähintään neljä, kahden tyhjän aloitussaaren välissä ei ole vain yhtä pelaajaa: hän saisi molemmat ja joku muu ei kumpaakaan.
 * Matka lähimmälle vapaalle saarelle saa erota pelaajien välillä enintään 25 %. Muuten kartta arvotaan uudelleen. *(ehdotus)*

@@ -59,6 +59,18 @@ describe('Saariston asetelma', () => {
     expect('mapKind' in c.seat(0).view()).toBe(false);
   });
 
+  it('scout ei tutki aloitussaaria: kohteesta ei voi päätellä, mikä niistä on tyhjä', () => {
+    for (const players of [2, 4, 5, 6]) for (let k = 0; k < 4; k++) {
+      const { world: w, envoys } = createScenario(islands(`vuoto${k}`, 'large', { ffa: true, players: Array.from({ length: players }, (_, t) => seat(t)) }));
+      const starts = new Set(w.islands.filter((i) => i.kind === 'start').map((i) => w.regions.island[tileOf(i.at, w.mapSize)]));
+      for (const e of envoys) for (const site of [e.fake, e.real]) {
+        const isle = w.regions.island[tileOf(site.far, w.mapSize)];
+        expect(isle).not.toBe(0);
+        expect(starts.has(isle)).toBe(false);
+      }
+    }
+  });
+
   it('palaava scout tutkii oman saaren rannan ja näkee lähimmän vapaan saaren rannan salmen yli', () => {
     const s = createScenario(islands('tiedustelu', 'huge')), w = s.world, p = w.players[0], N = w.mapSize;
     const own = w.regions.island[tileOf(p.base, N)], e = s.envoys[0];
