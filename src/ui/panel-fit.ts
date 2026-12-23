@@ -1,8 +1,10 @@
 // Paneelin leveys: sisältö, joka ei mahdu matalaan ikkunaan yhtenä palstana, levitetään kahteen tai kolmeen palstaan
 // vierittämisen sijaan. Rakennusnapit näkyvät siis aina heti, kun kuningas tai työläinen valitaan.
 
-/** Kokeillaan järjestyksessä: yksi palsta, kaksi kapeaa (näytön keskikohta jää näkyviin), kaksi, kolme, ja kolme ilman yksittäisten lajien omia osia. */
-const LEVELS = ['', 'leveys-2 kapeat', 'leveys-2', 'leveys-3', 'leveys-3 karsittu'];
+/** Kokeillaan järjestyksessä: yksi palsta, kaksi kapeaa (näytön keskikohta jää näkyviin), kaksi, kaksi joista rakentamisen palsta on leveä,
+ *  kolme, ja kolme ilman yksittäisten lajien omia osia. */
+const BUILDER = 'leveys-3 rakentaja'; // vain, kun paneelissa on rakennusvalikko
+const LEVELS = ['', 'leveys-2 kapeat', 'leveys-2', BUILDER, 'leveys-3', 'leveys-3 karsittu'];
 const CHECK_MS = 250; // saman valinnan sisältö tarkistetaan enintään näin usein, jotta iso taistelu ei hidastu
 
 type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
@@ -29,7 +31,7 @@ export class PanelFit {
   private boxes = new WeakSet<HTMLElement>();
   private watch: ResizeObserver | null = null;
   private last: { box: HTMLElement; selection: string } | null = null;
-  /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .kapeat, .leveys-3, .karsittu). */
+  /** corner = paneelin nurkkaus, jonka leveys vaihtuu (style.css: .leveys-2, .kapeat, .leveys-3, .rakentaja, .karsittu). */
   constructor(private corner: HTMLElement) {}
 
   /** Mitataan vain, kun valinta, ikkuna tai sisältö muuttuu. Saman valinnan aikana paneeli vain levenee, jottei se
@@ -55,7 +57,7 @@ export class PanelFit {
     let level = key === this.key ? this.level : 0;
     this.key = key; this.content = content;
     this.set(level);
-    while (level < LEVELS.length - 1 && this.overflows(box, level)) this.set(++level);
+    while (level < LEVELS.length - 1 && (this.overflows(box, level) || (LEVELS[level] === BUILDER && !box.querySelector<HTMLElement>('.rakenna')?.offsetHeight))) this.set(++level);
     this.level = level;
     this.corner.parentElement?.style.setProperty('--kulma-korkeus', `${this.corner.offsetHeight}px`); // ilmoitukset ja ryhmäpalkki leveimmän paneelin yläpuolella
   }
@@ -65,7 +67,7 @@ export class PanelFit {
     if (this.last) this.update(this.last.box, this.last.selection);
   }
   private set(level: number): void {
-    this.corner.classList.remove('leveys-2', 'leveys-3', 'kapeat', 'karsittu');
+    this.corner.classList.remove('leveys-2', 'leveys-3', 'kapeat', 'rakentaja', 'karsittu');
     if (level) this.corner.classList.add(...LEVELS[level]!.split(' '));
   }
   private overflows(box: HTMLElement, level: number): boolean {

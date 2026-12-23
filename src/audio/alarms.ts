@@ -23,8 +23,8 @@ export class Alarms {
 
   reset(): void { this.rung = []; }
 
-  /** Soiko varoitus viimeisen välin aikana: silloin vähäisemmät ilmoitukset samasta asiasta jätetään pois. */
-  recent(tick: number): boolean { return this.rung.some((r) => tick - r.tick < ALARM_GAP); }
+  /** Soiko samasta paikasta varoitus viimeisen välin aikana: silloin vähäisemmät ilmoitukset samasta asiasta jätetään pois. */
+  recent(tick: number, at?: Vec): boolean { return this.rung.some((r) => tick - r.tick < ALARM_GAP && (!at || !r.at || Math.hypot(at.x - r.at.x, at.y - r.at.y) <= ALARM_NEAR)); }
 
   /** Tärkein nyt soitettava varoitus, tai null. Ruudun ulkopuolinen kohde menee samanarvoisen näkyvän edelle. */
   pick(threats: readonly Threat[], tick: number, cam: CameraView): { alarm: Alarm; opts: PlayOptions } | null {

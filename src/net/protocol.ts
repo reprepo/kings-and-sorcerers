@@ -14,7 +14,8 @@ export const LIMITS = {
   message: 128 * 1024,   // tavua
   perSecond: 60,
   name: 20, seed: 40, chat: 200,
-  units: 400, points: 200, steps: 64, edits: 2000,
+  // Pitkä muuri portteineen ja pitkä Shift-jono mahtuvat yhteen käskyyn. Koko viestin raja (message) pitää käskyn silti pienenä.
+  units: 400, points: 1000, steps: 400, edits: 2000,
   pingText: 60, strokePoints: 64, // pingin teksti ja yhden piirrosviestin pisteet
 } as const;
 /** Sulkemisen syyt, joiden jälkeen selain ei yritä uudestaan. */
