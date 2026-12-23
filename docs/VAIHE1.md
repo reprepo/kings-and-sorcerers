@@ -82,6 +82,7 @@ Takaa-ajo katkeaa noin 9 ruudun jälkeen, ja joukko jatkaa käskyään tai palaa
 ## Asetelma
 
 - Seedistä syntyvä 96×96 kartta: linnat vastakkaisissa kulmissa, niiden välissä joki. Sillalle sopivia kohtia on kolme: kahdessa on silta, yhdessä ei.
+- Joki on kaikkialla vähintään kolme ruutua leveä, myös vinottain, haaroissa ja luotojen kohdalla (käyttäjän päätös 23.12.2026): eri rantojen rantavedet eivät kosketa toisiaan edes kulmastaan, joten joen yli ei pääse kahlaamalla (`mapgen.ts`, `widenRivers`; testi `river-width`).
 - Pelaaja: pääkomentaja, 10 miekkamiestä, 6 jousimiestä, 3 scoutia. Neljäs scout on jo palaamassa.
 - **Valmiiksi väärennetty kartta:** neljännen scoutin piirroksessa on olematon silta kolmannessa kohdassa ja keksitty vihollisarmeija oikean sillan luona. Muuten piirros on tosi. Peli ei kerro väärennöksestä ennen ottelun loppua.
 - Vihollinen: pääkomentaja, vartiot ja partioita. Vihollinen ei hyökkää tukikohtaan, vaan puolustaa ja partioi. *(oletus)*

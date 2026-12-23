@@ -465,6 +465,8 @@ export class SeaPlayer {
     this.move(this.own('flagship'), gunLine);
     this.order(this.own('battleship'), { kind: 'attack', ground: true, points: [{ x: 70, y: 15 }] });
     yield* this.manage(12);
+    // Meritaistelu on voinut viedä lippulaivan kauas: tykkikäsky vasta asemassa, muuten se jäisi ampumaan 16 ruudun päästä kesken matkan.
+    yield* this.upTo(MINUTE, () => over() || flag() === undefined || gap(flag()!, gunLine) < 4);
     this.order(this.own('flagship'), { kind: 'attack', ground: true, points: [{ x: 70, y: 15 }] });
     yield* this.manage(15);
     this.order(this.own('flagship'), { kind: 'attack', ground: true, points: [{ x: 72, y: 18 }] });
