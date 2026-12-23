@@ -488,6 +488,38 @@ describe('autolautta', () => {
     expect(wood.x).toBeGreaterThan(45);
   }, 240_000);
 
+  it('sekavalinta toiselta saarelta: tyhjä työläinen pääsee samaan lauttaan kuin kantaja, vaikka käskyjä on kaksi', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, ship = a.put(0, 'transportShip', 33.5, 16.5);
+    const full = a.put(0, 'worker', 50.5, 18.5), empty = a.put(0, 'worker', 51.5, 19.5), before = a.me.gold;
+    a.put(0, 'minicommander', 52.5, 18.5); // yhteys toiselle saarelle
+    full.carrying = 'gold';
+    a.run(1);
+    a.command({ unitIds: [full.id], kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true });
+    a.command({ unitIds: [empty.id], kind: 'move', points: [centreOf(main)], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    for (const u of [full, empty]) expect(u.current).toMatchObject({ kind: 'board', targetId: ship.id });
+    a.until(() => a.me.gold > before && empty.x < 31 && empty.aboard === 0, 240 * TPS);
+  }, 240_000);
+
+  it('sekavalinta: täyteen lauttaan ei oteta enempää, ja muille kerrotaan, ettei kuljetusta ole', () => {
+    const a = setup(), ship = a.put(0, 'transportShip', 33.5, 16.5), us = squad(a, 10), more = a.put(0, 'swordsman', 24.5, 22.5);
+    a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(false);
+    a.command({ unitIds: [more.id], points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+    expect(more.current?.kind).toBe('move');
+    expect(ship.queue[0]?.riders?.ids).toHaveLength(10);
+  });
+
+  it('myöhemmin käsketty ryhmä ei nouse jo aiemmin kutsuttuun lauttaan', () => {
+    const a = setup(), us = squad(a, 2);
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.command({ unitIds: [us[0].id], points: [TARGET], ferry: true });
+    a.run(10);
+    a.command({ unitIds: [us[1].id], points: [TARGET], ferry: true });
+    expect(noCarrier(a)).toBe(true);
+  });
+
   it('kuorman palautusnappi ei tuo lauttaa, jos sukkula palvelee työläistä', () => {
     const a = forest(), ship = a.put(0, 'transportShip', 33.5, 16.5), [u] = squad(a, 1, 'worker'), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
     a.command({ unitIds: [u.id], kind: 'gather', points: [{ x: 62.5, y: 20.5 }], ferry: true });
