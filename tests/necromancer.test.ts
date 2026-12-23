@@ -11,10 +11,10 @@ import { forgeLetter } from '../src/sim/deceit';
 import { release } from '../src/sim/magic';
 import { startCourier } from '../src/sim/messengers';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
-import { T, TPS, idx, type CommandSpec, type PlayerId, type SpellKind, type UnitKind, type Vec } from '../src/sim/types';
+import { T, TPS, idx, type CommandSpec, type PlayerId, type SpellKind, type UnitKind, type UpgradeKind, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import { buildOmniscientView } from '../src/sim/view';
-import { damageOf, maxHpOf, type Unit } from '../src/sim/world';
+import { damageOf, maxHpOf, rangeOf, refreshPower, type Unit } from '../src/sim/world';
 import { judgeCorpse, skeletonText } from '../src/ui/corpse-cast';
 import { autocastOf, buildCommand, isCommandable, nextAutocast, pickBox, recipients } from '../src/ui/logic';
 import { spellFail } from '../src/ui/magic';
@@ -24,6 +24,7 @@ import { DUEL, FOUR, arena, gap, type Arena } from './arena';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 
+type Upgrades = Record<UpgradeKind, number>;
 const duel = (shape?: (t: Uint8Array) => void): Arena => arena('true', shape, undefined, { seats: DUEL, seasons: false, dayNight: false });
 const necro = (a: Arena, x: number, y: number, by: PlayerId = 0): Unit => { const u = a.put(by, 'necromancer', x, y); u.mana = 100; return u; };
 const kill = (...us: Unit[]): void => { for (const u of us) { u.hp = 0; u.dead = true; } };
@@ -135,6 +136,32 @@ describe('nosta kaatunut', () => {
     // Näkymät kertovat saman keston, eikä luuranko vie ruokaa.
     expect(a.own(s!)).toMatchObject({ hp: 80, maxHp: 80, raised: { by: m.id, until: s!.raised!.until } });
     expect(knownFoodUsed(a.w, a.b)).toBe(food);
+  });
+
+  it('luurankojousimies ampuu nostajansa jousilla ja nuolilla: kaatuneen omistajan nuolet eivät periydy, aseet periytyvät', () => {
+    // Vahinko sekunnissa suhteessa kehittämättömän jousimiehen vahinkoon.
+    const share = (mine: Partial<Upgrades>, theirs: Partial<Upgrades>, kind: 'archer' | 'centaur' = 'archer', owner: PlayerId = 1): { share: number; range: number } => {
+      const a = duel(), m = necro(a, 20.5, 15.5);
+      Object.assign(a.foe.upgrades, theirs); refreshPower(a.foe);
+      Object.assign(a.me.upgrades, mine); refreshPower(a.me);
+      const s = rise(a, m, kind, owner), old = STATS[kind].weapon!, own = STATS.skeletonArcher.weapon!, by = a.w.players[owner]!.multipliers.damage;
+      const rate = (x: typeof old): number => (x.dmgMin + x.dmgMax) / 2 / x.cooldown;
+      return { share: (damageOf(a.w, s) * rate(own)) / rate(old) / by, range: rangeOf(a.w, s) };
+    };
+    const near = (got: { share: number; range: number }, share: number, range: number): void => { expect(got.share).toBeCloseTo(share, 9); expect(got.range).toBeCloseTo(range, 9); };
+    near(share({}, {}), 0.6, 5.5);
+    near(share({ bows: 3, arrows: 3 }, {}), 0.6 * 1.3, 7);
+    near(share({}, { bows: 3, arrows: 3 }), 0.6, 5.5);
+    near(share({ bows: 1, arrows: 1 }, { bows: 3, arrows: 3, weapons: 2 }, 'centaur'), 0.6 * 1.3, 6);
+    near(share({ arrows: 3, weapons: 3 }, {}, 'archer', 0), 0.6 * 1.6, 5.5); // oma kaatunut: lisä tulee kerran
+  });
+
+  it('kesken luurangon elinajan valmistunut kehitys vaikuttaa siihen heti, mutta ei lähitaistelijaan', () => {
+    const a = duel(), m = necro(a, 20.5, 15.5), archer = rise(a, m, 'archer'), sword = rise(a, m, 'swordsman');
+    const was = [damageOf(a.w, archer), damageOf(a.w, sword)] as const, reach = rangeOf(a.w, sword);
+    Object.assign(a.me.upgrades, { bows: 2, arrows: 2 }); refreshPower(a.me);
+    expect(damageOf(a.w, archer) / was[0]).toBeCloseTo(1.2, 9);
+    expect([damageOf(a.w, sword), rangeOf(a.w, sword), rangeOf(a.w, archer)]).toEqual([was[1], reach, 6.5]);
   });
 
   it('vihollinen näkee luurangon oikean keston mutta ei muuta', () => {

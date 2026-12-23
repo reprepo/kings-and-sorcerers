@@ -40,16 +40,16 @@ describe('sahan kehitykset', () => {
     expect(buy(a, mill, 'bows')).toBe('limit');
   });
 
-  it('jouset pidentävät jousimiehen ja kentaurin kantamaa, eivät muiden, ja nuolet lisäävät vahinkoa aseiden päälle', () => {
+  it('jouset pidentävät jousimiehen, kentaurin ja luurankojousimiehen kantamaa, eivät muiden, ja nuolet lisäävät vahinkoa aseiden päälle', () => {
     const a = arena();
     levels(a, { bows: 3, arrows: 3, weapons: 3 });
     const { power } = a.me;
-    for (const k of ['archer', 'centaur'] as const) {
+    for (const k of ['archer', 'centaur', 'skeletonArcher'] as const) {
       expect(power[k].weapon!.range, k).toBeCloseTo(STATS[k].range + 1.5, 9);
       expect(power[k].damage, k).toBeCloseTo(1.6, 9);
       expect(STATS[k].weapon!.range, k).toBe(STATS[k].range); // taulukko ei muutu
     }
-    for (const k of ['skeletonArcher', 'swordsman', 'catapult'] as UnitKind[]) {
+    for (const k of ['skeleton', 'swordsman', 'catapult'] as UnitKind[]) {
       expect(power[k].weapon).toBe(STATS[k].weapon);
       expect(power[k].damage).toBeCloseTo(1.3, 9);
     }

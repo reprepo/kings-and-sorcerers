@@ -10,7 +10,7 @@ import { CAST_GAP, MANA_WAIT, endCast, shows } from './magic';
 import { follow, followOrder, halt, holdPost, plan } from './movement';
 import { slotsAround } from './path';
 import { T, TPS, idx, inMap, type Chart, type CorpseView, type LetterView, type PlayerId, type SkeletonKind, type SpellKind, type Team, type UnitKind, type Vec } from './types';
-import { CORPSE_WEAPON, STATS, hasMainGun } from './units';
+import { CORPSE_WEAPON, STATS, UPGRADE_STEP, hasMainGun, usesBow } from './units';
 import { blast } from './weapons';
 import type { Crews, UnitCrews } from './workers';
 import { addUnit, cloaked, dist, vec, type Courier, type News, type Unit, type World } from './world';
@@ -86,20 +86,23 @@ const RIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>(['cavalry', 'minicommand
 export const skeletonOf = (k: UnitKind): SkeletonKind => (k === 'archer' || k === 'centaur' ? 'skeletonArcher' : RIDERS.has(k) ? 'skeletonRider' : 'skeleton');
 export const skeletonsOf = (w: World, by: Unit): number => w.units.reduce((n, u) => n + (u.raised?.by === by.id && !u.dead ? 1 : 0), 0);
 
-/** Kesto ja vahinkokerroin alkuperäisen joukon arvoista sen omistajan kertoimilla. Vahinko lasketaan sekuntia kohti, koska luurangon ase on omanlaisensa. */
-function strengthOf(w: World, c: Corpse, kind: SkeletonKind): { hp: number; damage: number } {
-  const power = w.players[c.owner]!.power[c.kind], old = hasMainGun(c.kind) ? STATS[c.kind].weapon : null, own = STATS[kind].weapon!, hit = (own.dmgMin + own.dmgMax) / 2;
-  const perSecond = old ? ((old.dmgMin + old.dmgMax) / 2 / old.cooldown) * power.damage : 0;
+/** Kesto ja vahinkokerroin alkuperäisen joukon arvoista sen omistajan kertoimilla. Vahinko lasketaan sekuntia kohti, koska luurangon ase on omanlaisensa.
+ *  Nuolet eivät periydy: luuranko ampuu nostajansa nuolia, joten arrow lisätään vasta luurangon omistajan tason mukaan (damageOf). */
+function strengthOf(w: World, c: Corpse, kind: SkeletonKind): { hp: number; damage: number; arrow: number } {
+  const p = w.players[c.owner]!, power = p.power[c.kind], old = hasMainGun(c.kind) ? STATS[c.kind].weapon : null, own = STATS[kind].weapon!, hit = (own.dmgMin + own.dmgMax) / 2;
+  const share = old ? ((old.dmgMin + old.dmgMax) / 2 / old.cooldown) * RAISED.damage * own.cooldown : 0;
+  const arrow = usesBow(c.kind) ? p.multipliers.damage * UPGRADE_STEP.arrows : 0;
   return {
     hp: Math.max(1, Math.round(power.hp * RAISED.hp)),
-    damage: Math.max(RAISED.minHit, perSecond * RAISED.damage * own.cooldown) / hit,
+    damage: Math.max(RAISED.minHit, share * (power.damage - arrow * p.upgrades.arrows)) / hit,
+    arrow: (share * arrow) / hit,
   };
 }
 
-/** Luurangon arvo taistelussa: kesto kertaa vahinko sekunnissa. */
-function worthOf(w: World, c: Corpse): number {
+/** Luurangon arvo taistelussa pelaajalle by: kesto kertaa vahinko sekunnissa. */
+function worthOf(w: World, c: Corpse, by: PlayerId): number {
   const kind = skeletonOf(c.kind), s = strengthOf(w, c, kind), own = STATS[kind].weapon!;
-  return (s.hp * s.damage * (own.dmgMin + own.dmgMax)) / 2 / own.cooldown;
+  return (s.hp * (s.damage + s.arrow * w.players[by]!.upgrades.arrows) * (own.dmgMin + own.dmgMax)) / 2 / own.cooldown;
 }
 
 function raise(w: World, by: Unit, c: Corpse): void {
@@ -202,7 +205,7 @@ export function raiseNearby(w: World, u: Unit): void {
   for (const c of w.corpses) {
     const d = dist(u, c);
     if (d > range || (isReadable(c.kind) && w.players[c.owner]!.team !== u.team)) continue;
-    const worth = worthOf(w, c);
+    const worth = worthOf(w, c, u.master);
     if (worth < bestWorth || (worth === bestWorth && d >= bestD) || !sees(w, u, c)) continue;
     best = c; bestWorth = worth; bestD = d;
   }
