@@ -132,3 +132,26 @@ it('oikean rakennuksen paikalle väärennetty ja taas poistettu rakennus ei jät
   expect(forgeSketch(a.w, 1, s.id, [...sketchOf(a, s).buildings.keys()].map((id) => ({ type: 'removeBuilding', id })))).toBe('ok');
   expect(ground(sketchOf(a, s), tiles)).toEqual(tiles.map(() => T.GRASS));
 });
+it('toisen väärentäjän rakennuksen poisto jättää saman jäljen kuin oikean, joten väärennöstä ei erota', () => {
+  const a = arena('blank', (t) => { for (const i of box(44, 52, 3)) t[i] = T.FOREST; }, undefined, { seats: FFA, faction: 'brute' }), s = a.put(0, 'scout', 50.5, 50.5), real = a.raise('barracks', 52, 45, 1);
+  a.run(12); control(a, s, { x: 46.5, y: 50.5 }, 2);
+  expect(ground(sketchOf(a, s), box(44, 52, 3))).toEqual(box(44, 52, 3).map(() => T.FOREST));
+  expect(forgeSketch(a.w, 2, s.id, [{ type: 'addBuilding', kind: 'barracks', x: 44, y: 52 }])).toBe('ok');
+  letGo(a, s); control(a, s, { x: s.x + 4, y: s.y }, 1);
+  const ids = [...sketchOf(a, s).buildings.keys()];
+  expect(ids).toHaveLength(2);
+  expect(forgeSketch(a.w, 1, s.id, ids.map((id) => ({ type: 'removeBuilding', id })))).toBe('ok');
+  expect(ground(sketchOf(a, s), box(44, 52, 3))).toEqual(ground(sketchOf(a, s), box(real.x, real.y, 3)));
+});
+it('oman rakennuksen alta palaa se, mitä väärentäjä itse näki: oma tai toisen maalaama järvi, ei alkuperäinen metsä', () => {
+  for (const painter of [1, 2] as const) {
+    const a = arena('blank', (t) => { for (const i of box(44, 52, 3)) t[i] = T.FOREST; }, undefined, { seats: FFA, faction: 'brute' }), s = a.put(0, 'scout', 50.5, 50.5), site = box(44, 52, 3);
+    a.run(12); control(a, s, { x: 46.5, y: 50.5 }, painter);
+    expect(forgeSketch(a.w, painter, s.id, paint(site, T.WATER))).toBe('ok');
+    if (painter !== 1) { letGo(a, s); control(a, s, { x: s.x + 4, y: s.y }, 1); }
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'addBuilding', kind: 'barracks', x: 44, y: 52 }])).toBe('ok');
+    const [id] = sketchOf(a, s).buildings.keys();
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeBuilding', id: id! }])).toBe('ok');
+    expect(ground(sketchOf(a, s), site)).toEqual(site.map(() => T.WATER));
+  }
+});
