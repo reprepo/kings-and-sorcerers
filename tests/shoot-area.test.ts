@@ -113,6 +113,20 @@ describe('sulava jää', () => {
     expect(wet).toBe(0); // ei takaisin jäälle
     expect(t.hp).toBeLessThan(hp);
   });
+  // Kohde on sulavan jään takana kantaman ulkopuolella: ampuja odottaa reunalla eikä kulje jään ja rannan väliä.
+  for (const from of ['ranta', 'jää'] as const) for (const bridge of [true, false]) it(`leveän jään takana oleva klikattu kohde: ampuja odottaa rannalla (lähtö: ${from}, silta ${bridge})`, () => {
+    const a = arena('true', (t) => { for (let y = 0; y < MAP_SIZE; y++) for (let x = SHORE; x < SHORE + 8; x++) t[idx(x, y)] = bridge && Math.abs(y - 50) < 1 ? T.BRIDGE : T.WATER; }, undefined, { seasons: false, dayNight: false }), k = a.me.king;
+    k.x = k.post.x = 29.5; k.y = k.post.y = 26.5; a.run(1);
+    setTutorialClimate(a.w, 'winter', false); setTutorialClimate(a.w, 'spring', false, { thawWarning: true }); a.run(1);
+    const us = [0, 1].map((i) => a.put(0, 'archer', from === 'ranta' ? SHORE - 3.5 : SHORE + 1.5, ROW + i)), t = dummy(a, SHORE + 9.5, ROW);
+    a.put(0, 'scout', SHORE - 1.5, ROW - 5); a.run(5);
+    a.command({ unitIds: us.map((u) => u.id), kind: 'attack', points: [{ x: t.x, y: t.y }], targetId: t.id });
+    let turns = 0; const was = us.map((u) => onIce(a, u)), hp = t.hp;
+    a.run(60 * TPS, () => us.forEach((u, i) => { const now = onIce(a, u); if (now !== was[i]) turns++; was[i] = now; }));
+    expect(turns).toBeLessThanOrEqual(from === 'ranta' ? 0 : 2); // jäältä kerran rantaan
+    expect(us.some((u) => u.dead)).toBe(false);
+    if (bridge) expect(t.hp).toBeLessThan(hp); // sulamisen jälkeen sillan kautta
+  });
   it('varoitus ja jään pettäminen: ampuja on jo maalla, rantaruudun miekkamies jää kahlaamaan ja kauempana oleva hukkuu', () => {
     const a = frozen(), shooter = a.put(0, 'archer', SHORE + 0.5, ROW), near = a.put(0, 'swordsman', SHORE + 0.5, ROW + 4), far = a.put(0, 'swordsman', SHORE + 1.5, ROW + 8);
     a.run(6 * TPS);

@@ -76,8 +76,14 @@ export function canSee(w: World, u: Unit, t: Vec): boolean {
   return false;
 }
 
-/** Hoitaa taistelun tälle askeleelle. Palauttaa true, jos yksikkö taistelee eikä siksi jatka matkaa. */
+/** Hoitaa taistelun tälle askeleelle. Palauttaa true, jos yksikkö taistelee tai odottaa jään reunalla eikä siksi jatka matkaa. */
 export function fightStep(w: World, u: Unit): boolean {
+  if (battleStep(w, u)) return true;
+  if (!waitsAtIce(w, u)) return false;
+  halt(u);
+  return true;
+}
+function battleStep(w: World, u: Unit): boolean {
   if (u.cool > 0) u.cool--;
   const weapon = weaponOf(w, u), { shore } = STATS[u.kind];
   if (!weapon && !shore) return false;
@@ -456,7 +462,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
       const far = roundabout(u, dist(u, t));
       if (far && (u.spot = crosses(u) ? null : shotSpot(w, u, (p) => dist(p, t), range))) plan(w, u, u.spot);
       if (u.active) banked(u.active, u.spot, far);
-      if (overIce(w, u)) { u.rejected.set(t.id, w.tick + REJECT_TICKS); u.target = 0; u.spot = null; halt(u); return; }
+      if (overIce(w, u)) { awaitThaw(w, u); u.rejected.set(t.id, w.tick + REJECT_TICKS); u.target = 0; u.spot = null; halt(u); return; }
     }
   }
   const toSpot = u.goal !== null && u.goal === u.spot;
@@ -652,6 +658,22 @@ function leavesIce(w: World, u: Unit, weapon: Weapon): boolean {
   if (!u.active && u.target === 0) u.post = vec(u.goal ?? u); // jouten seissyt jää rantaan
   return true;
 }
+/**
+ * Klikattua kohdetta ampuva ei astu maalta sulavalle jäälle vaan odottaa sen reunalla. Muuten se kulkisi edestakaisin: jäällä se kääntyisi
+ * takaisin rantaan (leavesIce) ja rannalla käskyn matka jatkuisi jäälle. Reitti haetaan uudestaan välein, ja sillan kautta pääsee yhä.
+ */
+function waitsAtIce(w: World, u: Unit): boolean {
+  const a = u.active;
+  if (!iceRisky(w) || a?.kind !== 'attack' || a.targetId === 0 || u.rooted || u.landed || wayOf(u) !== 'walk' || onIce(w, u, u)) return false;
+  const weapon = weaponOf(w, u);
+  if (!weapon || weapon.look === 'melee') return false;
+  const until = u.rejected.get(-a.targetId); // miinusmerkkinen tunnus = odotus jään reunalla
+  if (until !== undefined && until > w.tick) return true;
+  if (until !== undefined && !u.goal) plan(w, u, vec(a.points[a.leg])); // odotus päättyi: reitti katsotaan ennen kuin otetaan askeltakaan
+  if (!u.goal || !(u.path.length > u.pathI ? u.path.slice(u.pathI, u.pathI + 3).some((t) => u.nav[t] === T.ICE) : onIce(w, u, u.goal))) return false;
+  return awaitThaw(w, u);
+}
+const awaitThaw = (w: World, u: Unit): true => { if (u.active?.targetId) u.rejected.set(-u.active.targetId, w.tick + REJECT_TICKS); return true; };
 const onIce = (w: World, u: Unit, p: Vec): boolean => u.nav[tileOf(p, w.mapSize)] === T.ICE;
 /** Veisikö kohteen luo suunniteltu reitti ampujan maalta sulavalle jäälle. */
 const overIce = (w: World, u: Unit): boolean =>
@@ -1089,7 +1111,7 @@ function siegeStep(w: World, u: Unit, prime: Building | undefined): boolean {
     plan(w, u, u.spot);
     const aim = roundabout(u, d) ? shotSpot(w, u, (p) => rectDist(p, b), weapon.range) : null;
     if (aim) { u.spot = aim; plan(w, u, aim); }
-    if (overIce(w, u)) { u.siege = 0; u.spot = null; halt(u); return false; }
+    if (overIce(w, u)) { awaitThaw(w, u); u.siege = 0; u.spot = null; halt(u); return false; }
   }
   if (follow(w, u) && !(wayOf(u) === 'walk' && inch(w, u))) { halt(u); u.spot = null; u.misses = (u.misses + 1) % 8; }
   return true;
