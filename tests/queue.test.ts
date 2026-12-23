@@ -293,3 +293,169 @@ it('esikatselu kulkee jonon paikkojen kautta', () => {
   const path = a.preview([u], p(25.5, 20.5), p(25.5, 12.5), p(35.5, 12.5));
   expect(path).toEqual([p(20.5, 20.5), p(25.5, 20.5), p(25.5, 12.5), p(35.5, 12.5)]);
 });
+
+describe('jonon edelle otettu käsky', () => {
+  it('tehdään heti, ja keskeytynyt vaihe ja muu jono jatkuvat sen jälkeen', () => {
+    const a = arena(), u = a.put(0, 'swordsman', 20.5, 20.5);
+    const [first, second, now] = [p(28.5, 20.5), p(28.5, 14.5), p(20.5, 26.5)];
+    a.command({ unitIds: [u.id], points: [first], then: [move(second.x, second.y)] });
+    a.run(5);
+    a.command({ unitIds: [u.id], points: [now], first: true });
+    expect(routeOf(a.view(), u)!.stops.map((s) => s.at)).toEqual([now, first, second]);
+    const seen: Vec[] = [];
+    a.until(() => { const next = [now, first, second][seen.length]; if (next && gap(u, next) < 0.5) seen.push(next); return u.current === null; });
+    expect(seen).toEqual([now, first, second]);
+  });
+
+  it('toistossa edelle otettu käsky tehdään vain kerran', () => {
+    const a = arena(), u = a.put(0, 'swordsman', 20.5, 20.5);
+    a.command({ unitIds: [u.id], points: [p(24.5, 20.5)], repeat: true, then: [move(24.5, 24.5)] });
+    a.command({ unitIds: [u.id], points: [p(18.5, 20.5)], first: true });
+    a.until(() => gap(u, p(18.5, 20.5)) < 0.3);
+    a.run(2);
+    expect([u.current!, ...u.queue].map((s) => s.dest.x)).toEqual([24.5, 24.5]);
+  });
+
+  it('kesken oleva rakennus jatkuu, eikä siitä makseta kahdesti', () => {
+    const a = arena();
+    a.me.gold = 1000; a.me.wood = 1000;
+    const u = a.put(0, 'worker', 20.5, 20.5);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [p(22, 20)] });
+    a.until(() => (a.w.buildings.find((b) => b.kind === 'farm')?.progress ?? 0) > 0.2);
+    const { gold, wood } = a.me;
+    a.command({ unitIds: [u.id], points: [p(20.5, 26.5)], first: true });
+    a.until(() => gap(u, p(20.5, 26.5)) < 0.5);
+    expect(a.w.buildings.find((b) => b.kind === 'farm')!.done).toBe(false);
+    a.until(() => a.w.buildings.some((b) => b.kind === 'farm' && b.done));
+    expect([a.me.gold, a.me.wood]).toEqual([gold, wood]);
+    expect(a.w.buildings.filter((b) => b.kind === 'farm')).toHaveLength(1);
+  });
+
+  it('kaukainen saa sen lähetiltä, ja omistaja näkee järjestyksen heti', () => {
+    const a = arena(), u = a.put(0, 'swordsman', 50.5, 40.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    a.command({ unitIds: [u.id], points: [p(53.5, 40.5)], then: [move(53.5, 75.5), move(20.5, 75.5), move(53.5, 75.5), move(60.5, 75.5)] });
+    a.until(() => couriers(a).length === 0);
+    const before = routeOf(a.view(), u)!.stops.map((s) => s.at);
+    a.command({ unitIds: [u.id], points: [p(45.5, 60.5)], first: true });
+    expect(routeOf(a.view(), u)!.stops.map((s) => s.at)).toEqual([p(45.5, 60.5), ...before]);
+    a.until(() => u.current?.once === true);
+    expect(u.queue.at(-1)!.dest).toEqual(p(60.5, 75.5));
+    a.until(() => couriers(a).length === 0);
+    a.until(() => !u.current);
+    expect(gap(u, p(60.5, 75.5))).toBeLessThan(1);
+  });
+
+  it('korvaava käsky, joka annettiin aiemmin mutta saapui myöhemmin, jää edelle otetun perään', () => {
+    const a = arena(), u = a.put(0, 'swordsman', 20.5, 20.5);
+    receiveOrder(a.w, u, give(a, u, { points: [p(30.5, 20.5)] }));
+    const older = give(a, u, { points: [p(20.5, 12.5)] }), added = give(a, u, { points: [p(12.5, 24.5)], append: true }), now = give(a, u, { points: [p(24.5, 24.5)], first: true });
+    receiveOrder(a.w, u, now);
+    receiveOrder(a.w, u, added);
+    expect([u.current!, ...u.queue].map((s) => s.dest)).toEqual([p(24.5, 24.5), p(30.5, 20.5), p(12.5, 24.5)]);
+    receiveOrder(a.w, u, older);
+    expect([u.current!, ...u.queue].map((s) => s.dest)).toEqual([p(24.5, 24.5), p(20.5, 12.5), p(12.5, 24.5)]);
+  });
+});
+
+describe('rakennus jonossa', () => {
+  const rich = (a: Arena): void => { a.me.gold = 2000; a.me.wood = 2000; };
+  const farms = (a: Arena) => a.w.buildings.filter((b) => b.kind === 'farm');
+
+  it('toisen työläisen jonossa olevaan paikkaan saa rakentaa heti, ja jonossa ollut käsky raukeaa ilman kulua', () => {
+    const a = arena();
+    rich(a);
+    const slow = a.put(0, 'worker', 20.5, 20.5), quick = a.put(0, 'worker', 18.5, 22.5);
+    a.command({ unitIds: [slow.id], kind: 'build', building: 'barracks', points: [p(22, 18)], then: [{ kind: 'build', building: 'farm', points: [p(20, 23)] }, move(20.5, 26.5)] });
+    a.command({ unitIds: [quick.id], kind: 'build', building: 'farm', points: [p(20, 23)] });
+    a.until(() => farms(a)[0]?.done === true);
+    expect(slow.queue).toHaveLength(2);
+    const { gold, wood } = a.me;
+    a.until(() => a.w.buildings.some((b) => b.kind === 'barracks' && b.done));
+    a.run(3);
+    expect(slow.current?.kind).toBe('move'); // valmiille paikalle ei kävellä turhaan
+    expect(farms(a)).toHaveLength(1);
+    expect([a.me.gold, a.me.wood]).toEqual([gold, wood]);
+  });
+
+  it('kesken olevaan samaan rakennukseen jonossa ollut käsky muuttuu auttamiseksi', () => {
+    const a = arena();
+    rich(a);
+    const one = a.put(0, 'worker', 20.5, 20.5), two = a.put(0, 'worker', 18.5, 22.5);
+    a.command({ unitIds: [one.id], points: [p(23.5, 15.5)], then: [{ kind: 'build', building: 'farm', points: [p(20, 23)] }] });
+    a.command({ unitIds: [two.id], kind: 'build', building: 'farm', points: [p(20, 23)] });
+    let crew = 0;
+    a.until(() => { crew = Math.max(crew, farms(a)[0]?.builders ?? 0); return farms(a)[0]?.done === true; });
+    expect(crew).toBe(2);
+    expect(farms(a)).toHaveLength(1);
+  });
+
+  it('eri rakennus samassa paikassa: jonossa ollut raukeaa hiljaa, eikä sen haamu jää kartalle', () => {
+    const a = arena();
+    rich(a);
+    const one = a.put(0, 'worker', 20.5, 20.5), two = a.put(0, 'worker', 18.5, 22.5);
+    a.command({ unitIds: [one.id], points: [p(23.5, 15.5)], then: [{ kind: 'build', building: 'farm', points: [p(21, 24)] }, { kind: 'move', points: [p(24.5, 20.5)] }] });
+    a.command({ unitIds: [two.id], kind: 'build', building: 'barracks', points: [p(20, 23)] });
+    a.until(() => a.w.buildings.some((b) => b.kind === 'barracks'));
+    expect(a.view().plannedBuilds).toEqual([]);
+    const before = a.texts().length;
+    a.until(() => one.current?.dest.x === 24.5);
+    expect(farms(a)).toHaveLength(0);
+    expect(a.texts()).toHaveLength(before);
+  });
+
+  it('unqueue poistaa yhden rakennuksen jonosta, myös sen, jota kohti ollaan menossa', () => {
+    const a = arena();
+    rich(a);
+    const u = a.put(0, 'worker', 20.5, 20.5);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [p(30, 20), p(32, 20), p(34, 20)], then: [{ kind: 'build', building: 'barracks', points: [p(30, 24)] }] });
+    a.run(5);
+    const cut = (building: 'farm' | 'barracks', x: number, y: number): void => a.command({ unitIds: [u.id], kind: 'none', unqueue: { building, x, y } });
+    const left = (): string[] => a.view().plannedBuilds!.map((b) => `${b.kind} ${b.x},${b.y}`);
+    cut('farm', 32, 20);
+    expect(left()).toEqual(['farm 30,20', 'farm 34,20', 'barracks 30,24']);
+    cut('farm', 30, 20);
+    expect(left()).toEqual(['farm 34,20', 'barracks 30,24']);
+    cut('barracks', 30, 24);
+    expect(left()).toEqual(['farm 34,20']);
+    a.until(() => farms(a).some((b) => b.done));
+    a.run(20);
+    expect(farms(a).map((b) => b.x)).toEqual([34]);
+    expect(a.w.buildings.some((b) => b.kind === 'barracks')).toBe(false);
+  });
+
+  it('viimeisen poisto jättää työläisen aiempaan työhönsä tai paikalleen', () => {
+    const a = arena();
+    rich(a);
+    const u = a.put(0, 'worker', 20.5, 20.5);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [p(30, 20)] });
+    a.run(5);
+    a.command({ unitIds: [u.id], kind: 'none', unqueue: { building: 'farm', x: 30, y: 20 } });
+    a.run(100);
+    expect(farms(a)).toHaveLength(0);
+    expect(u.build).toBeNull();
+    expect(a.view().plannedBuilds).toEqual([]);
+  });
+
+  it('kaukaiselle poisto menee lähetillä, näkyy heti ja kestää käskyjen väärän järjestyksen', () => {
+    const a = arena();
+    rich(a);
+    const u = a.put(0, 'worker', 50.5, 15.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y); a.put(0, 'messenger', a.me.king.x, a.me.king.y + 1);
+    a.command({ unitIds: [u.id], kind: 'build', building: 'farm', points: [p(54, 15), p(56, 15)] });
+    a.command({ unitIds: [u.id], kind: 'none', unqueue: { building: 'farm', x: 54, y: 15 } });
+    expect(a.view().plannedBuilds).toEqual([{ kind: 'farm', x: 56, y: 15, by: [u.id] }]);
+    const [build, cut] = a.b.pending.map((q) => q.order);
+    receiveOrder(a.w, u, cut);
+    receiveOrder(a.w, u, build);
+    a.until(() => farms(a).some((b) => b.done));
+    expect(farms(a).map((b) => b.x)).toEqual([56]);
+  });
+
+  it('poisto ei lähetä viestinviejää joukolle, jonka jonossa rakennusta ei ole', () => {
+    const a = arena(), u = a.put(0, 'worker', 50.5, 15.5);
+    a.put(0, 'messenger', a.me.king.x, a.me.king.y);
+    a.command({ unitIds: [u.id], kind: 'none', unqueue: { building: 'farm', x: 54, y: 15 } });
+    expect(couriers(a)).toHaveLength(0);
+  });
+});

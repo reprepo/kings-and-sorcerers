@@ -25,7 +25,7 @@ function setTopLabel(btn: HTMLButtonElement, label: string, key: string): void {
 }
 
 /** Yläpalkin tiivistysasteet: kukin aste lisää edellisten päälle, kunnes palkki mahtuu pikkukartan ja reunan väliin. */
-export const TOP_BAR_LEVELS = 5;
+export const TOP_BAR_LEVELS = 8;
 
 /** Nopeuden valinta. Sama palikka alkuvalikossa, yläpalkissa ja taukovalikossa. */
 export class SpeedPicker {
@@ -518,9 +518,14 @@ export class Hud {
       this.allyKey = key;
       this.allyRows = allies.map((a) => {
         const text = h('span', { class: 'liittolainen-tila' });
-        const gold = button('', () => this.act.donate?.('gold', a.id)), wood = button('', () => this.act.donate?.('wood', a.id));
+        const [gold, wood] = (['gold', 'wood'] as const).map((what) => {
+          const b = button('', () => this.act.donate?.(what, a.id));
+          b.firstElementChild!.append(h('span', { class: 'maara' }, `+${DONATE_AMOUNT}`), icon(what)); // kuvake sanan sijaan: palkki pysyy yhdellä rivillä
+          return b;
+        }) as [HTMLButtonElement, HTMLButtonElement];
         return { id: a.id, name: '', el: h('div', { class: 'liittolainen-rivi' }, text, gold, wood), text, gold, wood };
       });
+      for (const row of this.allyRows) this.labelAllyRow(row);
       this.allyBox.replaceChildren(...this.allyRows.map((row) => row.el));
       this.allyBox.classList.toggle('monta', allies.length > 1);
     }
@@ -543,15 +548,14 @@ export class Hud {
   }
   private labelAllyRow(row: AllyRow): void {
     const fi = getLang() === 'fi', to = row.name;
-    setText(row.gold.firstElementChild!, fi ? `+${DONATE_AMOUNT} kultaa` : `+${DONATE_AMOUNT} gold`);
-    setAttr(row.gold, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
-    setText(row.wood.firstElementChild!, fi ? `+${DONATE_AMOUNT} puuta` : `+${DONATE_AMOUNT} wood`);
-    setAttr(row.wood, 'title', fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
+    for (const a of ['title', 'aria-label']) setAttr(row.gold, a, fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
+    for (const a of ['title', 'aria-label']) setAttr(row.wood, a, fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
   }
 
   /**
    * Yläpalkki mahtuu pikkukartan ja oikean reunan väliin: tiivistetään askel kerrallaan
-   * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, lopulta kahdelle riville).
+   * (välit ja pikanäppäimet, nimet kuvakkeiksi, lyhyet nopeudet, Koti-nappi pois, liittolaisten nimet lyhyemmiksi ja
+   * äänisäätimet vain valikkoon, lahjoitusnapit kuvakkeiksi, nimet väritäpliksi, lopulta kahdelle riville).
    * Mitataan vain, kun leveys, kieli tai palkin sisältö muuttuu.
    */
   fitTopBar(force = false): void {
@@ -560,7 +564,7 @@ export class Hud {
     const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
     let mask = 0;
     for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
-    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${thralls ? thralls.offsetWidth : 0}`;
+    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
     // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.
@@ -594,7 +598,7 @@ export class Hud {
     this.fitTopBar();
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
-  setGuide(text: string | null, note = tr('Hold Shift to queue orders.', 'Pidä Shift pohjassa, niin käsky menee jonoon.')): void {
+  setGuide(text: string | null, note = tr('Hold Shift to queue the order, Space to do it first.', 'Shift pohjassa käsky menee jonoon, välilyönti pohjassa jonon edelle.')): void {
     show(this.aimSign, text !== null);
     setText(this.aimNote, note);
     if (text) setText(this.aimText, text);

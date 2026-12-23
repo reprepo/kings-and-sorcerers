@@ -1,7 +1,7 @@
 // Griippiratsastajat (Noble; UUDET_JOUKOT.md, luku 10): tavallinen iskee työläisten kimppuun, vaikea ajaa myös viestinviejiä,
 // tiedustelijoita ja viestikyyhkyjä. Hyökkäyksen aikana kotona ne puolustavat, katapultit ensin. Haavoittunut laskeutuu kotona lepäämään.
-import { isCarrierOfNews, isMain, missingResearch } from '../sim/data';
-import type { OwnView, Vec } from '../sim/types';
+import { isMain, missingResearch } from '../sim/data';
+import type { OwnView, UnitKind, Vec } from '../sim/types';
 import { aaRisk, flightPath } from './air';
 import { MINUTE, SECOND, centreOf, gap, least, middle } from './geo';
 import { minute, order, unitCount, type Mind } from './mind';
@@ -63,9 +63,11 @@ function rest(m: Mind, u: OwnView): boolean {
   return false;
 }
 
+/** Tiedon kantajat, joihin griippi osuu (sim/griffins.ts, snatches). Tiedustelukoneeseen ja tiedustelulaivaan se ei yllä. */
+const PREY: ReadonlySet<UnitKind> = new Set<UnitKind>(['scout', 'messenger', 'pigeon']);
 /** Vaikea: lähelle osuva viestinviejä, viestikyyhky tai tiedustelija kiinni, jos sen luona ei ole ampujia. */
 function snatch(m: Mind, g: Griffins, u: OwnView): boolean {
-  const prey = least(m.v.enemies.filter((e) => isCarrierOfNews(e.kind) && gap(e, u) < 15 && aaRisk(m, e) < 0.8), (e) => gap(e, u) - (e.kind === 'scout' ? 0 : 4));
+  const prey = least(m.v.enemies.filter((e) => PREY.has(e.kind) && gap(e, u) < 15 && aaRisk(m, e) < 0.8), (e) => gap(e, u) - (e.kind === 'scout' ? 0 : 4));
   if (!prey) return false;
   if (u.state !== 'fighting' || m.tick % (2 * SECOND) < SECOND) { g.caught++; order(m, [u], 'attack', [{ x: prey.x, y: prey.y }], { targetId: prey.id, stance: 'fireAtWill', returnHome: true }); }
   return true;
