@@ -1,11 +1,11 @@
 // Merelle lähtemisen puhdas käyttöliittymälogiikka: rannan etsiminen laivan kyytiin nousua ja maihinnousua varten. Ei DOMia.
 // Säännöt seuraavat simulaatiota (sim/transport.ts): laivaan noustaan ja siitä lasketaan maihin SHIP_REACH-etäisyydeltä.
 import { tr } from '../i18n';
-import { isShip } from '../sim/data';
-import { strikeSpot } from '../sim/path';
+import { canRow, isShip, WADING } from '../sim/data';
+import { shallow, strikeSpot } from '../sim/path';
 import { SHIP_REACH, SHORE_INSET } from '../sim/transport';
-import { T, type UnitKind, type Vec } from '../sim/types';
-import { SPOT_SLACK, STATS, strikeRange, strikesFromShore } from '../sim/units';
+import { mapSizeOf, T, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { canWade, SPOT_SLACK, STATS, strikeRange, strikesFromShore } from '../sim/units';
 import { canHit, canAttack, canHitBuildings, targetLayer } from './logic';
 import { helpOnArchipelago } from './names';
 
@@ -73,6 +73,24 @@ export function nearestSea(known: KnownAt, p: Vec, reach = 6): Vec | null {
     if (q < d && q <= reach) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
   }
   return best;
+}
+
+// ---- Kahlaaminen ----
+
+/** Kahlaamisen haitat: kursorin varoitus ja paneelin tilarivin vihje. */
+export const wadingCost = (): string => tr(
+  `In shallow water: ${Math.round((1 - WADING.speed) * 100)}% slower, takes ${Math.round((WADING.hurt - 1) * 100)}% more damage`,
+  `Rantavedessä ${Math.round((1 - WADING.speed) * 100)} % hitaampi ja kärsii ${Math.round((WADING.hurt - 1) * 100)} % enemmän vahinkoa`);
+
+/** Kuinka moni valituista kahlaa juuri nyt. Vain yhteydessä olevista tiedetään. */
+export const wadingCount = (known: KnownAt, units: readonly OwnView[]): number => units.filter((u) => u.live && !u.aboard && !u.rowing && !u.burrowed
+  && canWade(u.kind) && known(Math.floor(u.x), Math.floor(u.y)) === T.WATER).length;
+
+/** Viekö käsky kohtaan p jonkun valituista rantaveteen (sama sääntö kuin sim/orders.ts). Saariston soutajat menevät veneellä. */
+export function ordersIntoWater(terrain: Uint8Array, units: readonly { kind: UnitKind; burrowed?: boolean }[], p: Vec, attack: boolean, boats: boolean): boolean {
+  const n = mapSizeOf(terrain), x = Math.floor(p.x), y = Math.floor(p.y);
+  if (x < 0 || y < 0 || x >= n || y >= n || !shallow(terrain, y * n + x, n)) return false;
+  return units.some((u) => !u.burrowed && (attack ? strikesFromShore : canWade)(u.kind) && !(boats && canRow(u.kind)));
 }
 
 // ---- Miksi laiva ei ammu ----

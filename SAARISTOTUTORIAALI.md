@@ -148,7 +148,7 @@ Jokaisessa vaiheessa on otsikko, lyhyt ohje, tarkistuslista, lavavalo kohteeseen
 **14. Talvi ja jää**
 * Tapahtuma: talvi alkaa, ja jokaisen saaren ympärille jäätyy 3 ruudun reunus.
 * Tehtävä: aja laiva jään läpi.
-* Opetus: laivat kulkevat jäässä puolella nopeudella ja jättävät avoimen railon. Jäällä voi kävellä, mutta railoon joutunut hukkuu.
+* Opetus: laivat kulkevat jäässä puolella nopeudella ja jättävät avoimen railon. Jäällä voi kävellä, mutta railoon joutunut hukkuu, ellei ole aivan rannassa.
 * Valmis, kun laiva on rikkonut jäätä, tai **Jatka**-napista.
 
 **15. Rannan tulitus**

@@ -13,8 +13,8 @@ const p = (x: number, y: number): Vec => ({ x, y });
 /** Meri sarakkeissa 40..60, maata molemmin puolin. Rantavesi on sarakkeissa 40 ja 60. */
 const strait = (t: Uint8Array): void => { for (let y = 0; y < MAP_SIZE; y++) for (let x = 40; x <= 60; x++) t[idx(x, y)] = T.WATER; };
 /** Kenttä, jossa käskyt menevät perille heti ja kuninkaat ovat kaukana. */
-const beach = (shape: (t: Uint8Array) => void = strait): Arena => {
-  const a = arena('true', shape, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+const beach = (shape: (t: Uint8Array) => void = strait, lie?: (chart: Uint8Array) => void): Arena => {
+  const a = arena('true', shape, lie, { mapKind: 'archipelago', seasons: false, dayNight: false });
   a.raise('futuristicTech', 4, 4);
   return a;
 };
@@ -298,3 +298,52 @@ describe('joki, laiva joessa ja vihollinen vastarannalla', () => {
     expect(ship.hp).toBeLessThan(1e6);
   });
 });
+
+describe('hyökkääjän reittiviiva', () => {
+  const lineLength = (path: Vec[]): number => path.slice(1).reduce((n, q, i) => n + gap(q, path[i]), 0);
+  /** Hyökkäyskäsky kohteeseen. Joka askeleelta: viivan pituus, suora matka kohteeseen, ja kuinka pitkän matkan joukko oikeasti kulki. */
+  const follow = (a: Arena, u: ReturnType<Arena['put']>, foe: ReturnType<Arena['put']>): { detour: number; ends: number; walked: number; lines: number } => {
+    a.command({ unitIds: [u.id], kind: 'attack', points: [p(foe.x, foe.y)], targetId: foe.id });
+    const seen = { detour: 0, ends: 0, walked: 0, lines: 0 }, hp = foe.hp;
+    for (let i = 0; i < 12 * TPS; i++) {
+      const before = p(u.x, u.y);
+      a.run(1);
+      seen.walked += gap(before, u);
+      const path = a.view().routes.find((r) => r.unitIds.includes(u.id))?.path;
+      if (foe.hp === hp || !path) continue; // vasta kun kohdetta lyödään
+      seen.lines++;
+      seen.detour = Math.max(seen.detour, lineLength(path) - gap(u, foe));
+      seen.ends = Math.max(seen.ends, gap(path.at(-1)!, foe));
+    }
+    return seen;
+  };
+  it('laivaa lyövän viiva menee suoraan laivaan eikä kierrä tuntemattoman meren kautta', () => {
+    for (const kind of ['spearman', 'swordsman', 'cavalry'] as const) for (const x of [40.5, 41.5]) {
+      // Pelaajan kartalla meri on tuntematonta kauempana rannasta, joten kävelyreitin haku luulee pääsevänsä sen yli.
+      const a = beach(strait, (c) => { for (let y = 0; y < MAP_SIZE; y++) for (let sx = 42; sx <= 60; sx++) c[idx(sx, y)] = T.UNKNOWN; });
+      const u = a.put(0, kind, 36.5, 30.5), r = follow(a, u, target(a, x, 30.5));
+      expect(r.lines, `${kind} ${x}`).toBeGreaterThan(TPS);
+      expect(r.detour, `${kind} ${x}`).toBeLessThan(0.5);
+      expect(r.ends, `${kind} ${x}`).toBeLessThan(0.5);
+      expect(r.walked, `${kind} ${x}`).toBeLessThan(8); // joukko itse ei kierrä
+    }
+  });
+  it('joen yli ampuvan viiva menee suoraan kohteeseen eikä sillan kautta', () => {
+    const a = beach((t) => { for (let y = 0; y < MAP_SIZE; y++) for (let x = 40; x <= 43; x++) t[idx(x, y)] = y === 60 ? T.BRIDGE : T.WATER; });
+    const r = follow(a, a.put(0, 'archer', 37.5, 30.5), target(a, 44.5, 30.5, 'giant'));
+    expect(r.lines).toBeGreaterThan(TPS);
+    expect(r.detour).toBeLessThan(0.5);
+    expect(r.ends).toBeLessThan(0.5);
+  });
+  it('jonossa oleva seuraava käsky näkyy viivassa kohteen jälkeen', () => {
+    const a = beach(), ship = target(a, 41.5, 30.5), u = a.put(0, 'swordsman', 37.5, 30.5);
+    a.command({ unitIds: [u.id], kind: 'attack', points: [p(41.5, 30.5)], targetId: ship.id });
+    a.command({ unitIds: [u.id], points: [p(30.5, 36.5)], append: true });
+    a.run(6 * TPS);
+    expect(ship.hp).toBeLessThan(1e6);
+    const path = a.view().routes.find((r) => r.unitIds.includes(u.id))!.path;
+    expect(gap(path[1]!, ship)).toBeLessThan(0.5);
+    expect(gap(path.at(-1)!, p(30.5, 36.5))).toBeLessThan(1);
+  });
+});
+

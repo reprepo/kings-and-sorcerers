@@ -37,7 +37,7 @@ import {
 } from './logic';
 import { nearestSanctum, nextPupil, promoteShortage, pupilsOf } from './promote';
 import { canForge, castGuide, spellsFor, type SpellTarget, thrallHelp } from './magic';
-import { allShips, beyondWading, boardWarning, cannotHitReason, nearestSea, unloadSpot, unloadWarning, type KnownAt } from './sea';
+import { allShips, beyondWading, boardWarning, cannotHitReason, nearestSea, ordersIntoWater, unloadSpot, unloadWarning, wadingCost, wadingCount, type KnownAt } from './sea';
 import { ThrallList } from './magic-panel';
 import { EndScreen, PauseMenu } from './menus';
 import { isLitAt, Minimap } from './minimap';
@@ -609,7 +609,7 @@ export class Match {
       carrier: nextCarrier(own, units, this.view.climate, this.pigeonsAllowed()),
       leaders: own.filter((u) => isLeader(u.kind)).length, soldiers: allSoldiers(own).length,
       idleScouts: idleUnits(own, 'scout').length, idleWorkers: idleUnits(own, 'worker').length,
-      tutorial: tutPerms, mapKind: this.view.mapKind,
+      tutorial: tutPerms, mapKind: this.view.mapKind, wading: wadingCount(this.knownAt, units),
     });
     if (this.tutorialState && this.tutorialPanel) {
       const slow = this.tutorialSpotlightIntensity(performance.now()) > 0.05 && this.tutorialState.slowMoHint && !this.editor;
@@ -3067,6 +3067,9 @@ export class Match {
       const hitters = target && armed ? units.filter((u) => u.id !== target.id).map((u) => u.kind) : [];
       const why = target && armed ? cannotHitReason(hitters, { offshore: beyondWading(this.view.chart.terrain, hitters, target), unit: target.unit, rowing: target.rowing, landed: target.landed, building: !!target.building }) : null;
       if (why) lines.push({ text: why, cls: 'attack' });
+      // Vain siirtymiskäsky: metsään, kaivokselle, kyytiin ja kohteen luo mennään maata pitkin.
+      const walk = !foe && !raze && !this.placing && !this.picking && (aim === 'move' || aim === 'attack' || aim === 'fight' || aim === 'patrol' || (!aim && !this.friendlyAt(this.input.x, this.input.y)));
+      if (walk && ordersIntoWater(this.view.chart.terrain, units, this.renderer.screenToTile(this.input.x, this.input.y), aim === 'attack', this.view.mapKind === 'archipelago')) lines.push({ text: wadingCost(), cls: 'attack' });
       if (this.unreachable) lines.push({ text: tr('Cannot reach here according to your map', 'Kartan mukaan tänne ei pääse'), cls: '' });
       const n = this.collected.length;
       if (n) {
