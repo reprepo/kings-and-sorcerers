@@ -2,7 +2,7 @@
 // mitä scoutit tuovat tukikohtaan ja mitä palaavat lähetit kertovat.
 import { formatLogMsg, type LogMsg } from '../i18n';
 import { clampAreaRadius } from './area';
-import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
+import { canPlaceOn, dropInherited, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
@@ -1113,6 +1113,7 @@ export function transferEstate(w: World, fallen: Player, heir: Player): void {
   fallen.wood = 0;
 
   const ground = w.ground[heir.team], hb = heir.belief, fb = fallen.belief;
+  dropInherited(w, fallen.id, heir.id);
   for (const o of w.buildings) if (o.owner === fallen.id) o.owner = heir.id;
   for (const t of fallen.ours) {
     heir.ours.add(t);

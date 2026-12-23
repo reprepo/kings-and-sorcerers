@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, T, idx } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
-import { arena, gap, river, type Arena } from './arena';
+import { train } from '../src/sim/buildings';
+import { RESEARCH } from '../src/sim/data';
+import { FOUR, arena, gap, river, type Arena } from './arena';
 
 const CALM = { seasons: false, dayNight: false };
 /** Kuningas käskyn saajan viereen, jotta käsky menee perille heti eikä viestinviejällä. */
@@ -100,5 +102,42 @@ describe('ampuminen joen yli', () => {
     expect(t.hp).toBeLessThan(full);
     expect(east).toBeLessThan(40);
     expect(Math.abs(u.y - 60.5)).toBeLessThan(2);
+  });
+});
+
+describe('lähtijän keskeneräinen kehitys', () => {
+  /** 2v2: pelaaja 2 lähtee, kun sen sepällä on asekehitys tekeillä. own = perijän oma sama kehitys on myös tekeillä. */
+  const leave = (mine: 0 | 1 | 2 | 3, his: 0 | 1 | 2, own = false): { a: Arena; before: number } => {
+    const a = arena('true', undefined, undefined, { ...CALM, seats: FOUR }), heir = a.w.players[0]!, gone = a.w.players[2]!;
+    const smiths = ([[22, 14, 0], [22, 50, 2]] as const).map(([x, y, p]) => { a.raise('fortress', x, y + 6, p); return a.raise('blacksmith', x, y, p); });
+    for (const p of [heir, gone]) p.gold = p.wood = 5000;
+    heir.upgrades.weapons = mine; gone.upgrades.weapons = his;
+    expect(train(a.w, 2, smiths[1]!.id, 'weapons', 0)).toBe('ok');
+    if (own) expect(train(a.w, 0, smiths[0]!.id, 'weapons', 0)).toBe('ok');
+    a.run(5);
+    const before = heir.gold + gone.gold;
+    gone.left = true; gone.king.hp = 0; gone.king.dead = true;
+    a.run(5);
+    return { a, before };
+  };
+  it.each([[3, 0, 3], [2, 0, 2], [1, 1, 2]] as const)('perijän taso %i, lähtijällä kesken tason %i jälkeinen: lopuksi %i', (mine, his, end) => {
+    const { a, before } = leave(mine, his), heir = a.w.players[0]!;
+    if (end === mine) expect(heir.gold).toBeGreaterThan(before); // turha kehitys palautettiin
+    a.run(5000);
+    expect(heir.upgrades.weapons).toBe(end);
+  });
+  it('sama kehitys kummallakin kesken nostaa vain yhden tason', () => {
+    const { a } = leave(1, 1, true);
+    a.run(5000);
+    expect(a.w.players[0]!.upgrades.weapons).toBe(2);
+  });
+  it('tutkimus, joka perijällä jo on, ei tule listaan toiseen kertaan', () => {
+    const a = arena('true', undefined, undefined, { ...CALM, seats: FOUR }), heir = a.w.players[0]!, gone = a.w.players[2]!;
+    const smith = a.raise('blacksmith', 22, 50, 2), kind = Object.keys(RESEARCH)[0] as keyof typeof RESEARCH;
+    heir.research.push(kind);
+    smith.queue.push({ kind, left: 40, total: 40, cost: { gold: 100, wood: 0 } });
+    gone.left = true; gone.king.hp = 0; gone.king.dead = true;
+    a.run(100);
+    expect(heir.research.filter((k) => k === kind)).toHaveLength(1);
   });
 });
