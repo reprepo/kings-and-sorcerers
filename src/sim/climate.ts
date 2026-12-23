@@ -368,10 +368,11 @@ function meltAllIce(w: World): void {
   announceAll(w, { k: 'iceThawed' }, 'info');
 }
 
-/** Jää petti rannassa: joukko jää kahlaamaan rantaveteen eikä huku. */
+/** Jää petti rannassa: joukko jää kahlaamaan rantaveteen eikä huku. Jos sen paikka oli jäällä, uusi paikka on lähin maa: joutilas nousee sinne itse. */
 export function staysAfloat(w: World, u: Unit, t: number): boolean {
   if (!shallow(w.ground[u.team], t, w.mapSize)) return false;
   u.wading = true;
+  if (w.ground[u.team][tileOf(u.post, w.mapSize)] === T.WATER) u.post = slotsAround(w.ground[u.team], u, 1)[0] ?? u.post;
   return true;
 }
 

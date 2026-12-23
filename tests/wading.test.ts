@@ -197,6 +197,8 @@ describe('jää', () => {
     drownAt(a.w, new Set(tiles));
     expect(near.dead).toBe(false);
     expect(far.dead).toBe(true);
+    a.run(4 * TPS); // joutilas nousee itse, vaikka sen paikka oli jäällä
+    expect(wet(a, near)).toBe(false);
     a.command({ unitIds: [near.id], points: [p(36.5, 30.5)] });
     a.run(8 * TPS);
     expect(gap(near, p(36.5, 30.5))).toBeLessThan(1);
