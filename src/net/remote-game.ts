@@ -28,11 +28,9 @@ export interface FrameStep { steps: number; alpha: number }
 /** Koordinaatti sadasosan tarkkuudella. Ruutu ei vaihdu pyöristyksessä. */
 const compact = (v: number): number => { const r = Math.round(v * 100) / 100; return Math.floor(r) === Math.floor(v) ? r : Math.floor(v * 100) / 100; };
 const compactAll = (ps: readonly Vec[]): Vec[] => ps.map((p) => ({ x: compact(p.x), y: compact(p.y) }));
+const compactStep = <S extends Pick<CommandSpec, 'points' | 'line'>>(s: S): S => ({ ...s, points: compactAll(s.points), ...(s.line ? { line: compactAll(s.line) } : {}) });
 /** Käsky lyhyemmin koordinaatein: pitkä jono mutkikkaita linjoja ylittäisi muuten viestin rajan (LIMITS.message), ja palvelin katkaisisi yhteyden. */
-export const compactSpec = (s: CommandSpec): CommandSpec => ({
-  ...s, points: compactAll(s.points), ...(s.line ? { line: compactAll(s.line) } : {}),
-  ...(s.then ? { then: s.then.map((q) => ({ ...q, points: compactAll(q.points), ...(q.line ? { line: compactAll(q.line) } : {}) })) } : {}),
-});
+export const compactSpec = (s: CommandSpec): CommandSpec => ({ ...compactStep(s), ...(s.then ? { then: s.then.map(compactStep) } : {}) });
 
 export class RemoteGame implements Game {
   /** Väärennöksen lopullinen vastaus palvelimelta. */

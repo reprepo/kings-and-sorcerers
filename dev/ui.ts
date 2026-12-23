@@ -1,6 +1,6 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
 // Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
-//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate (vuodenaika ja vuorokausi)
+//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate[=winter|thaw] (vuodenaika ja vuorokausi, lumisade tai jään sulamisvaroitus)
 //   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
@@ -44,7 +44,8 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     view.allies = view.players.slice(1, mates + 1).map(({ id, faction, color, name }) => ({ id, faction, color, name, kingAlive: true, linked: true }));
     view.ally = view.allies[0]!;
   }
-  if (q.has('climate')) view.climate = { seasons: true, dayNight: true, season: 'autumn', seasonTick: 0, seasonLeft: 125 * TPS, weather: 'clear', isNight: false, dayTick: 900, dayPhase: 0.2, nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1 };
+  const thaw = q.get('climate') === 'thaw', cold = thaw || q.get('climate') === 'winter';
+  if (q.has('climate')) view.climate = { seasons: true, dayNight: true, season: cold ? 'winter' : 'autumn', seasonTick: 0, seasonLeft: 125 * TPS, weather: cold ? 'snow' : 'clear', isNight: false, dayTick: 900, dayPhase: 0.2, nightFactor: 0, thawWarning: thaw, thawLeft: thaw ? 12 * TPS : 0, sightMul: 1, lightMul: 1, commandMul: 1 };
   const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
   const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
     const u: OwnView = {

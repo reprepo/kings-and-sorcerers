@@ -1,9 +1,9 @@
 // Valikkojen testisivu ilman elävää taustaa ja palvelinta: aukeaa heti myös koneella, jolla ei ole näytönohjainta.
-// Osoitteen valinnat: ?lang=fi|en  &view=alku|verkko  &room=<nimi alla olevasta listasta>
+// Osoitteen valinnat: ?lang=fi|en  &view=alku|verkko  &room=<nimi alla olevasta listasta>  &error=<palvelimen virheen avain, esim. notReady>
 // window.valikot: menu, online, lobby.set(patch) vaihtaa aulan tilan, calls (aulan kutsut)
 import '@fontsource/im-fell-english/latin-400.css';
 import '../src/ui/style.css';
-import { setLang } from '../src/i18n';
+import { netErrorText, setLang } from '../src/i18n';
 import type { LobbyClient, LobbyState } from '../src/net/client';
 import type { RoomView, SeatView } from '../src/net/protocol';
 import { ensureInkFilters } from '../src/ui/ink';
@@ -69,5 +69,6 @@ ui.append(menu.el, onlineMenu.el);
 menu.setShowcase({ seed: 'a3srcsg' } as Parameters<StartMenu['setShowcase']>[0]);
 const room = q.get('room');
 go(q.get('view') === 'verkko' || room !== null);
-if (room !== null) lobby.set(ROOMS[room] ?? ROOMS.duel!);
+const error = q.get('error') as Parameters<typeof netErrorText>[0] | null;
+if (room !== null) lobby.set({ ...(ROOMS[room] ?? ROOMS.duel!), ...(error ? { error: netErrorText(error, 'en') } : {}) }); // palvelin lähettää virheet englanniksi
 Object.assign(window, { valikot: { menu, online: onlineMenu, lobby, calls, ROOMS } });

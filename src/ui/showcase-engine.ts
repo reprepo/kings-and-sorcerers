@@ -3,7 +3,7 @@
 // piirrolta. Jos workeria ei saada, sama moottori pyörii pääsäikeessä pienellä aikabudjetilla.
 // Ei DOMia eikä piirtoa: piirrettävä näkymä ja kameran kohde lähetetään viesteinä (EngineOut).
 import { createAi, type Ai, type Level } from '../ai/index';
-import { isCaster } from '../sim/data';
+import { isCaster, isShip, SHIPS } from '../sim/data';
 import { createShowcase, type Stage } from '../sim/game';
 import { ARCHIPELAGO_MIN_SIZE, MAP_SIZE, mapSizeOf, TPS, type Chart, type Faction, type Game, type GameView, type MapKind, type PlayerId, type Season, type ShowcaseMatch, type UnitKind, type Vec } from '../sim/types';
 import { isSoldier, randomSeed } from './logic';
@@ -236,7 +236,6 @@ export function pickFocus(view: GameView, mode: ShowcaseMode): Vec {
 
 // ---- Haettavien klippien tunnistus ----
 
-const SHIPS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'fighterShip', 'antiAirShip', 'battleship', 'flagship', 'fireShip', 'submarine', 'minelayer', 'scoutShip']);
 const NOT_RAIDERS: ReadonlySet<UnitKind> = new Set<UnitKind>([...SHIPS, 'fighter', 'bomber', 'airTransport', 'scoutPlane', 'worker', 'messenger']);
 
 /** Tunnistettu tapahtuma. own = tapahtuma näkyy parhaiten näkymän omalle pelaajalle (puolustaja, laivaston tai rakennuksen omistaja). */
@@ -272,8 +271,8 @@ export function findClip(view: GameView, wanted: readonly ClipKind[]): ClipEvent
   const sea = view.mapKind === 'archipelago';
 
   if (sea && wanted.includes('naval')) {
-    const mine = view.own.filter((u) => SHIPS.has(u.kind));
-    const theirs = view.enemies.filter((u) => SHIPS.has(u.kind));
+    const mine = view.own.filter((u) => isShip(u.kind));
+    const theirs = view.enemies.filter((u) => isShip(u.kind));
     const d2Max = SKIRMISH_DIST * SKIRMISH_DIST;
     const pts = new Map<object, FocusPoint>();
     for (const a of mine) {
