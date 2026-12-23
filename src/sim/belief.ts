@@ -1114,7 +1114,9 @@ function trackKings(w: World, b: Belief): void {
   const rivals = w.players.filter((p) => p.team !== team);
   for (const m of b.chart.marks.values()) {
     const owner = m.kind === 'commander' ? m.owner ?? (rivals.length === 1 ? rivals[0]!.id : undefined) : undefined;
-    if (owner !== undefined) seen(owner, m.tick);
+    if (owner === undefined) continue;
+    seen(owner, m.tick);
+    if (b.kingsDown.has(owner)) { b.chart.marks.delete(m.id); b.chartVersion++; } // kaatuneeksi tiedettyä ei jätetä kartalle
   }
 }
 
