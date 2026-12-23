@@ -9,7 +9,7 @@ import { MINUTE, SECOND, gap } from './geo';
 import { createGriffins, runGriffins, type Griffins } from './griffins';
 import { SKILLS, type Level } from './levels';
 import { createMages, runMages, type Mages } from './mages';
-import { askSilent, createMind, foeBase, look, type Mind } from './mind';
+import { askSilent, createMind, foeSite, look, type Mind } from './mind';
 import { forgetFleet, type FleetStats } from './fleet';
 import { createMinelayer, runMinelayer, type Minelayer } from './minelayer';
 import { createNaval, fleeBySea, forgetNaval, kingAbroad, runNaval, type Naval } from './naval';
@@ -38,7 +38,8 @@ export interface AiThought {
   threatAgo: number | null;                          // askelia siitä, kun kotona nähtiin uhka
   beaten: boolean;                                   // uskoo vihollisen tukikohdan olevan hävitetty
   saving: { gold: number; wood: number };            // tähän säästetään
-  home: Vec; foeBase: Vec; target: Vec | null; expansion: Vec | null;
+  home: Vec; foeBase: Vec | null; guesses: Vec[]; target: Vec | null; expansion: Vec | null;
+  // foeBase = tiedossa oleva tukikohta, null = ei tiedetä. guesses = aloituspaikat, joista sitä silloin etsitään
   building: { kind: BuildingKind; at: Vec }[];       // tilatut työmaat
   foes: { kind: UnitKind; x: number; y: number; tick: number; seen: boolean; sketch: boolean }[];
   foeBuildings: { kind: BuildingKind; x: number; y: number; size: number }[];
@@ -92,11 +93,11 @@ export function createAi(opts: { seed: string; level: Level; shift?: number }): 
     },
     think(): AiThought | null {
       if (!memory.brain) return null;
-      const { m, war, economy } = memory.brain;
+      const { m, war, economy } = memory.brain, site = foeSite(m);
       return {
         level: opts.level, phase: war.phase, launches: war.launches, force: war.force.size, soldiers: m.soldiers.length, workers: m.workers.length,
         threatAgo: m.alarm > 0 ? m.tick - m.alarm : null, beaten: m.beaten, saving: { ...m.reserve },
-        home: { ...m.home }, foeBase: { ...foeBase(m) }, target: war.target && { ...war.target }, expansion: economy.expansion && { ...economy.expansion },
+        home: { ...m.home }, foeBase: site && { ...site }, guesses: site ? [] : m.foeHomes.map((p) => ({ ...p })), target: war.target && { ...war.target }, expansion: economy.expansion && { ...economy.expansion },
         building: economy.projects.map((p) => ({ kind: p.kind, at: { ...p.at } })),
         foes: [...m.foes.values()].map(({ kind, x, y, tick, seen, sketch }) => ({ kind, x, y, tick, seen, sketch })),
         foeBuildings: [...m.foeBuildings.values()].map(({ kind, x, y, size }) => ({ kind, x, y, size })),

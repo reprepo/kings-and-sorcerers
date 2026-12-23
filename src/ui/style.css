@@ -1262,7 +1262,7 @@ input::placeholder { color: #75603f; }
 .loppu.tappio h1 { color: var(--punainen); }
 /* Sivussa pitkä lista vierittyy kortin ympäriltä, jotta revitty reuna ei leikkaudu */
 .loppu.sivussa { inset: 6px auto auto 6px; display: block; max-height: calc(100vh - 12px); overflow: auto; padding: 6px; pointer-events: auto; }
-.loppu.sivussa .kortti { width: 372px; padding: 18px 22px 22px; }
+.loppu.sivussa .kortti { width: 440px; padding: 18px 22px 22px; }
 .loppu.sivussa h1 { font-size: 34px; }
 .valheet + .pino { display: grid; grid-template-columns: 1fr 1fr; }
 .valheet[hidden] + .pino { grid-template-columns: 1fr; }
@@ -1465,14 +1465,19 @@ input::placeholder { color: #75603f; }
 @media (min-width: 2100px) { .minimap { top: 10px; } }
 @media (min-width: 1540px) { .ui-piilotettu .minimap { top: 10px; } }
 
-/* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin */
-.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 8px 2px 2.4em; max-height: max(140px, calc(100vh - 545px)); overflow-y: auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
+/* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin. Korkeuden laskee PagedList.fill. */
+.valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 6px 2px 2.1em; overflow: hidden auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
 .valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .valheet .selaus[hidden] { display: none; }
 .valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
 .valheet .selaus button[aria-disabled='true'] { opacity: .45; cursor: default; }
 .valheet ol li { margin: 0; padding: 4px 0; }
 .valheet ol li + li { border-top: 1px solid #3b2a1a33; }
+/* Rivi on nappi, joka näyttää kartalla vain sen väärennöksen. Pallo on tekijän väri, sama kuin kehä kartalla. */
+.valherivi { display: grid; grid-template-columns: 11px 1fr; gap: 8px; width: 100%; min-height: 0; padding: 2px 4px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: left; }
+.valherivi .tekija { width: 11px; height: 11px; margin-top: .3em; box-sizing: border-box; border: 1.5px solid var(--muste); border-radius: 50%; }
+button.valherivi:hover { background: #3b2a1a1f; }
+button.valherivi[aria-pressed='true'] { background: var(--muste); color: var(--pergamentti-vaalea); }
 
 /* ---- Verkkopeli ---- */
 .kortti.verkko { width: min(1080px, 100%); }
@@ -1548,7 +1553,6 @@ input.koodi::placeholder { opacity: .45; }
   .huone .huonepaa { padding-bottom: 6px; }
   .kortti.huone .ryhma.valintalaatikko { padding-block: 3px; }
   .huone .palstat { margin-top: 0; }
-  .valheet ol { max-height: max(140px, calc(100vh - 485px)); }
   .huone .puolen-otsikko { min-height: 24px; }
   .huone .paikka { min-height: 37px; padding-block: 1px; row-gap: 2px; }
   .huone .paikka button { min-height: 28px; padding-block: 2px; }

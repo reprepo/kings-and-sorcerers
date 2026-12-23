@@ -2,8 +2,8 @@
 import { formatLieMsg } from '../i18n';
 import { buildingView, gearSeen, canPlace, commandUnits, donateResources, planFormation, planRoute, refresh, syncHoldings } from './belief';
 import { canTrain, cancelBuild, cancelTrain, cancelTrainKind, missingFor, setProdMode, setQuota, setRally, setRepeat, train } from './buildings';
-import { forgeLetter, forgeSketch, forgeryLieEntries, openLetter, openSketch } from './deceit';
-import { lieEntriesOf } from './envoy';
+import { forgeLetter, forgeSketch, forgeryReports, openLetter, openSketch } from './deceit';
+import { lieEntriesOf, placesOf } from './envoy';
 import { corpseView } from './corpses';
 import { perchOf, roosting } from './pigeons';
 import { areaView } from './weather';
@@ -18,7 +18,7 @@ import { createSeaDirector, SEA_SEED } from './tutorial-sea';
 import { createSpecialDirector, SPECIAL_SEED } from './tutorial-special';
 import { iceRisky, type ClimateOptions } from './climate';
 import { stepScenario } from './sim';
-import { MAP_SIZE, T, type BuildingKind, type Chart, type CommandSpec, type DevHandle, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialPart, type TutorialUiEvent, type UnitKind, type Vec } from './types';
+import { MAP_SIZE, type BuildingKind, type Chart, type CommandSpec, type DevHandle, type Faction, type ForgeResult, type Game, type GameView, type Letter, type LetterView, type MapEdit, type MatchHandle, type MatchSetup, type PlaceResult, type PlayerId, type ProdMode, type ProductKind, type RallyPoint, type RevealView, type ShowcaseMatch, type SpectatorMode, type TrainResult, type TutorialGame, type TutorialPart, type TutorialUiEvent, type UnitKind, type Vec } from './types';
 import { buildOmniscientView, buildSpectatorView, buildView, sideOf } from './view';
 import type { Player } from './world';
 
@@ -345,8 +345,8 @@ function createSeat(seed: string, s: Scenario, match: MatchHandle, me: PlayerId,
 /** Koko totuus ottelun päätyttyä, myös se mitä piiloteltiin: miinat, ansat, kotona olevat kyyhkyt, ruumiit ja säävelhon loitsut. */
 export function revealOf(s: Scenario, me: PlayerId): RevealView {
   const w = s.world;
-  const { team } = w.players[me], told = s.envoys.map((e) => e.deception), fakes = w.forgeries;
-  const lieEntries = [...s.envoys.flatMap(lieEntriesOf), ...forgeryLieEntries(w, me)];
+  const { team } = w.players[me], reports = forgeryReports(w, me);
+  const lieEntries = [...s.envoys.flatMap(lieEntriesOf), ...reports.map((r) => r.entry)];
   return {
     mapSize: w.mapSize,
     ...(w.mapKind === 'classic' ? {} : { mapKind: w.mapKind }),
@@ -370,9 +370,8 @@ export function revealOf(s: Scenario, me: PlayerId): RevealView {
     seaMines: w.seaMines.filter((m) => !m.gone).map((m) => ({ id: m.id, team: sideOf(team, m), x: m.x, y: m.y })),
     corpses: w.corpses.map((c) => corpseView(w, team, c)),
     spellAreas: w.spellAreas.map((a) => areaView(w, a)),
-    fakeBridgeTiles: [...told.flatMap((d) => d.fakeBridgeTiles), ...fakes.flatMap((f) => [...f.tiles].filter(([, t]) => t.now === T.BRIDGE).map(([i]) => i))],
-    fakeMarks: [...told.flatMap((d) => d.fakeMarks), ...fakes.flatMap((f) => [...f.marks.values()])].map(({ x, y }) => ({ x, y })),
     lies: lieEntries.map((m) => formatLieMsg(m)),
     lieEntries,
+    fakes: [...s.envoys.flatMap((e) => placesOf(w, e)), ...reports.map((r) => r.at)],
   };
 }
