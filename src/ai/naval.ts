@@ -228,7 +228,7 @@ export const navalOf = (m: Mind): Naval | undefined => fleets.get(m);
 
 const SHIP = 'transportShip';
 const ships = (m: Mind): OwnView[] => m.v.own.filter((u) => u.kind === SHIP && !u.thrall && !isGone(m, u));
-const busyIds = (nav: Naval): Set<number> => {
+export const busyIds = (nav: Naval): Set<number> => {
   const out = new Set<number>();
   for (const v of nav.voyages) { for (const id of v.ships) out.add(id); for (const id of v.riders) out.add(id); for (const id of v.fliers) out.add(id); }
   return out;

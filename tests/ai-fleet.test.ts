@@ -6,7 +6,7 @@ import { anchorage, escortVoyage, fleetGoal, shoreGate, sweepGate, warshipProduc
 import { createAi, type Level } from '../src/ai/index';
 import { isleAt } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, look, type Mind } from '../src/ai/mind';
+import { createMind, look, order, type Mind } from '../src/ai/mind';
 import { beaches, createNaval, embark, runNaval, type Naval } from '../src/ai/naval';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
@@ -358,6 +358,36 @@ describe('meren hallinta', () => {
     until(() => false, 15);
     expect(repairs(410)).toBeLessThanOrEqual(3);
     expect(to(s, 410).filter((o) => o.kind === 'move')).toHaveLength(1);
+  });
+});
+
+describe('lyövät joukot rannassa', () => {
+  // Lyövät maajoukot kahlaavat laivan kimppuun (23.12.2026, tests/wading.test.ts).
+  const away = (level: Level, kind: UnitKind, at: Vec): CommandSpec[] => {
+    const { s, m, nav } = port(level, (v) => v.enemies.push(enemy(900, kind, at.x, at.y)));
+    nav.nextSettle = nav.nextRescue = Infinity; // laiva on joutilas: ei uusia matkoja
+    think(s, m, nav);
+    return to(s, 300).filter((o) => o.kind === 'move');
+  };
+  it('joutilas kuljetuslaiva siirtyy avoveteen viiden ruudun päähän, kun vieressä on vihollisen lyövä joukko', () => {
+    const foe = { x: 56.5, y: 79.5 };
+    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
+      const [go] = away(level, 'swordsman', foe);
+      expect(go, level).toBeDefined();
+      expect(gap(go!.points[0]!, foe), level).toBeGreaterThanOrEqual(5);
+    }
+  });
+  it('maajoukkoja ei käsketä rantaveteen: maali siirtyy viereiseen maaruutuun, laivan maali ei', () => {
+    const { s, m } = port('hard'), N = m.mapSize;
+    const wet = [...m.land.keys()].find((t) => m.land[t] === T.WATER && m.land[t - 1] === T.GRASS)!, at = { x: (wet % N) + 0.5, y: Math.floor(wet / N) + 0.5 };
+    s.orders.length = 0;
+    order(m, [{ id: 200 }, { id: 201 }], 'move', [at]);
+    order(m, [{ id: 300 }], 'move', [at]);
+    expect(s.orders[0]!.points).toEqual([{ x: at.x - 1, y: at.y }]);
+    expect(s.orders[1]!.points).toEqual([at]);
+  });
+  it('kaukana oleva lyövä joukko ei liikuta laivaa', () => {
+    expect(away('hard', 'swordsman', { x: 62.5, y: 78.5 })).toEqual([]);
   });
 });
 

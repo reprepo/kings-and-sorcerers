@@ -246,8 +246,8 @@ describe('itse valittu laiva', () => {
   }, 120_000);
 
   /** Lautta on viemässä kolmea joukkoa saarelle C ja melkein perillä: käsky saarelle B tavoittaa sen vasta purun jälkeen. */
-  const late = (kind: 'swordsman' | 'worker', couriers: number): { a: Arena; s: Unit; us: Unit[] } => {
-    const a = setup(), s = ship(a), us = squad(a, 3, kind);
+  const late = (kind: 'swordsman' | 'worker', couriers: number, lie?: (chart: Uint8Array) => void): { a: Arena; s: Unit; us: Unit[] } => {
+    const a = setup(lie), s = ship(a), us = squad(a, 3, kind);
     a.command({ unitIds: ids(us), points: [ON_C], ferry: true });
     a.until(() => s.cargo.length === 3, 90 * TPS);
     a.until(() => gap(s, ON_C) < 14 || s.cargo.length < 3, 90 * TPS);
@@ -269,6 +269,27 @@ describe('itse valittu laiva', () => {
     a.command({ unitIds: ids(us), kind: 'gather', points: [TREE], ferry: true });
     a.until(() => onC(us), 60 * TPS);
     a.until(() => onB(us) && us.some((u) => u.carrying === 'wood'), 240 * TPS);
+  }, 120_000);
+
+  /** Saari B on omistajalle sumua: sen rantaa ei tunneta. */
+  const fog = (chart: Uint8Array): void => { for (let y = 0; y < 50; y++) for (let x = 40; x < 96; x++) chart[idx(x, y)] = T.UNKNOWN; };
+  it('tuntemattomaan paikkaan käsketty kaukainen lautta hakee maihin ehtineet joukot ruumaan ja menee sinne päin lasteineen', () => {
+    const { a, s, us } = late('worker', 1, fog);
+    a.command({ unitIds: [s.id], points: [ON_B], ferry: true });
+    a.until(() => onC(us), 60 * TPS); // vanha käsky ehti ensin
+    a.until(() => s.y < 45, 180 * TPS);
+    expect(s.cargo.length).toBe(3);
+    a.until(() => gap(s, ON_B) < 14, 90 * TPS);
+    expect(s.cargo.length).toBe(3);
+  }, 120_000);
+
+  it('tuntemattomaan paikkaan käsketty lautta lähtee ilman joukkoja, jos ne eivät ole enää rannassa', () => {
+    const { a, s, us } = late('worker', 1, fog);
+    a.command({ unitIds: [s.id], points: [ON_B], ferry: true });
+    a.until(() => onC(us), 60 * TPS);
+    for (const u of us) { u.dead = true; u.hp = 0; }
+    a.until(() => s.y < 45, 180 * TPS);
+    expect(s.cargo).toEqual([]);
   }, 120_000);
 
   it('jos haettavia ei ole, kaukainen lautta jää rantaan eikä aja tyhjänä uudelle saarelle', () => {

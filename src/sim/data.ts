@@ -381,6 +381,8 @@ export const canRow = (k: UnitKind): boolean => ROWERS.has(k);
 export const ROW_SPEED = 1.8;
 /** Laivan nopeuskerroin jäässä. Laiva rikkoo jään (railo), paitsi sukellusvene, joka sukeltaa jään alta täydellä nopeudella. */
 export const SHIP_ICE_SPEED = 0.5;
+/** Kahlaaminen rantavedessä (path.ts, shallow): nopeuden ja kärsityn vahingon kerroin. */
+export const WADING = { speed: 0.5, hurt: 1.25 } as const;
 
 /** Koneen täyden korjauksen hinta ja kesto sekunteina (sama kaava kuin rakennuksissa). */
 export function machineRepairValue(kind: UnitKind, faction: Faction): { cost: Cost; seconds: number } {
