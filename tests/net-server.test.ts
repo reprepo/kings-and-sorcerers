@@ -11,6 +11,7 @@ import { WebSocket as Raw } from 'ws';
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import { ViewDecoder, unpack } from '../src/net/codec';
 import { FRAME, LIMITS, type ServerMessage } from '../src/net/protocol';
+import { Hub } from '../src/server/hub';
 import { startHost, type Host, type HostOptions } from '../src/server/host';
 import type { MatchLike } from '../src/server/runner';
 import { createMatch } from '../src/sim/game';
@@ -70,6 +71,21 @@ async function begin(a: LobbyClient, b: LobbyClient): Promise<void> {
 }
 const king = (v: GameView) => v.own.find((u) => u.kind === 'commander')!;
 const drain = (c: LobbyClient): GameView => { const g = c.state.game!; for (let v; v !== g.view();) { v = g.view(); g.step(); } return g.view(); };
+
+describe('raskaat käskyt', () => {
+  it('toistetut suuret käskyt hylätään, mutta yksi pitkä jono ja pitkä muuri menevät läpi', () => {
+    const inbox: string[] = [], hub = new Hub({ createMatch });
+    const link = hub.connect({ send: (d) => { if (typeof d === 'string') inbox.push(d); }, close: () => {}, buffered: 0 });
+    const slow = (): number => inbox.filter((d) => d.includes('"slow"')).length;
+    const p = { x: 5, y: 5 }, wall = { unitIds: [1], kind: 'build', building: 'wall', points: Array.from({ length: LIMITS.points }, () => p) };
+    const long = { unitIds: [1], kind: 'move', points: [p], then: Array.from({ length: LIMITS.steps }, () => ({ kind: 'move', points: [p] })) };
+    link.message(JSON.stringify({ t: 'cmd', spec: wall })); link.message(JSON.stringify({ t: 'cmd', spec: long }));
+    expect(slow()).toBe(0);
+    for (let i = 0; i < 5; i++) link.message(JSON.stringify({ t: 'cmd', spec: long }));
+    expect(slow()).toBe(1); // kerrotaan kerran
+    hub.dispose();
+  });
+});
 
 describe('odotushuone', () => {
   it('kartan koodin vaihto ja heti aloitus: luoja kuulee, että muut eivät ole valmiita', async () => {

@@ -16,6 +16,9 @@ export const LIMITS = {
   name: 20, seed: 40, chat: 200,
   // Pitkä muuri portteineen ja pitkä Shift-jono mahtuvat yhteen käskyyn. Koko viestin raja (message) pitää käskyn silti pienenä.
   units: 400, points: 1000, steps: 400, edits: 2000,
+  // Muurin ruutuja ja miinoja voi olla paljon, muissa vaiheissa on yksi paikka. Jokainen paikka haetaan kartalta, joten palvelin rajaa
+  // myös vaiheiden määrää: work kerralla ja workPerSecond jatkuvasti (hub.ts, orderWork).
+  places: 20, work: 500, workPerSecond: 100,
   pingText: 60, strokePoints: 64, // pingin teksti ja yhden piirrosviestin pisteet
 } as const;
 /** Sulkemisen syyt, joiden jälkeen selain ei yritä uudestaan. */
@@ -231,11 +234,12 @@ const autocast: Read<NonNullable<CommandSpec['autocast']>> = (v) => {
   const o = record(v);
   return { spell: oneOf<AutoKind>('mindControl', 'heal', 'raiseDead', 'repair')(o.spell), on: bool(o.on) };
 };
+const places = (kind: unknown): Read<Vec[]> => list(point, kind === 'build' || kind === 'mine' ? LIMITS.points : LIMITS.places);
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
     kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
-    points: list(point, LIMITS.points)(o.points),
+    points: places(o.kind)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
 };
@@ -248,7 +252,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
     kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
-    points: list(point, LIMITS.points)(o.points),
+    points: places(o.kind)(o.points),
     ...optional<CommandSpec>(o, {
       stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, ferry: bool, trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
       then: list(queueStep, LIMITS.steps), append: bool, first: bool, unqueue, targetId: id, line: list(point, LIMITS.points), areaRadius, resource: resourceKind,
