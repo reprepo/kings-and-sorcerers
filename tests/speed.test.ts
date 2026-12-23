@@ -1,6 +1,8 @@
 // Suorituskykytestit. Ajetaan muiden testien jälkeen yksin (vite.config.ts: projekti 'nopeus'),
 // jotta rinnakkaisten testitiedostojen kuorma ei vääristä mittauksia.
+import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { LightField } from '../src/render/light';
 import { addBuilding, canPlaceOn, finishBuilding } from '../src/sim/buildings';
 import { commandUnits, observe } from '../src/sim/belief';
 import { drawDisc, emptyChart } from '../src/sim/chart';
@@ -14,6 +16,7 @@ import { isShip } from '../src/sim/data';
 import { sameIsland } from '../src/sim/regions';
 import { buildView } from '../src/sim/view';
 import { addUnit } from '../src/sim/world';
+import { loadsOf } from '../src/ui/logic';
 
 const other = (f: Faction): Faction => (f === 'brute' ? 'noble' : 'brute');
 const duel = (seed: string, faction: Faction = 'brute', first: Team = 0): MatchSetup =>
@@ -206,4 +209,40 @@ describe('Saaristo ja laivastot', () => {
     for (let k = 0; k < 2 && best > 8; k++) best = Math.min(best, measure());
     expect(best).toBeLessThan(8);
   }, 180_000);
+  it('80 laivaa ja kuljetuksissa 200 matkustajaa: askel ja näkymä keskimäärin alle 5 ms, valokenttä ja paneelin kuormat alle 1,5 ms', () => {
+    // Kuva hidastui isolla laivastolla, koska matkustajien valot ja kuormat laskettiin kuvassa moneen kertaan.
+    const measure = (): { step: number; draw: number } => {
+      const s = createScenario({ seed: 'laivasto', mapKind: 'archipelago', mapSize: MAP_SIZES.large, players: [{ faction: 'noble', team: 0, control: 'seat' }, { faction: 'brute', team: 1, control: 'seat' }] });
+      const w = s.world, N = w.mapSize, me = w.players[0], b = me.belief!;
+      const [from, to] = w.players.map((p) => { const h = w.islands.find((i) => i.kind === 'start' && sameIsland(w.regions, i.at, p.base))!.harbour; return { x: h.x + 1.5, y: h.y + 1.5 }; });
+      const chart = emptyChart(N);
+      drawDisc(chart, w.ground[0], me.base.x, me.base.y, 2 * N, 0);
+      const kinds: UnitKind[] = ['fighterShip', 'antiAirShip', 'battleship', 'transportShip', 'fighterShip', 'transportShip'];
+      const ships = slotsAround(w.ground[0], from!, 80, undefined, false, 'sail').map((at, i) => addUnit(w, 0, i === 0 ? 'flagship' : kinds[i % 6]!, at, chart.terrain.slice()));
+      for (const ship of ships) if (ship.kind === 'transportShip') for (let k = 0; k < 8; k++) {
+        const u = addUnit(w, 0, k % 2 ? 'archer' : 'swordsman', { x: ship.x, y: ship.y }, chart.terrain.slice());
+        u.aboard = ship.id; ship.cargo!.push(u.id);
+      }
+      observe(w, b);
+      for (const u of ships) u.active = { seq: 1, kind: 'move', points: [to!], leg: 0, center: to!, dest: to!, home: false, from: me.base, onsite: false, arrivedAt: 0, targetId: 0 };
+      const light = new LightField(N), out = { step: 0, draw: 0 };
+      for (let i = -40; i < 200; i++) {
+        if (i === 0) out.step = out.draw = 0;
+        const t0 = performance.now();
+        stepScenario(s);
+        const v = buildView(w, b), t1 = performance.now();
+        light.update(v.lights, 0.5, false);
+        const loads = loadsOf(v.own.filter((u) => u.kind === 'transportShip'), v.own);
+        out.step += t1 - t0; out.draw += performance.now() - t1;
+        if (i === 0) { expect(loads.reduce((n, l) => n + l.used, 0)).toBeGreaterThanOrEqual(200); expect(v.lights.length).toBeGreaterThan(80); }
+      }
+      expect(ships.filter((u) => u.x !== u.px || u.y !== u.py).length).toBeGreaterThan(40); // laivasto on liikkeellä
+      return { step: out.step / 200, draw: out.draw / 200 };
+    };
+    const best = measure();
+    for (let k = 0; k < 2 && (best.step > 5 || best.draw > 1.5); k++) { const next = measure(); best.step = Math.min(best.step, next.step); best.draw = Math.min(best.draw, next.draw); }
+    if (process.env.NOPEUS_OUT) writeFileSync(process.env.NOPEUS_OUT, JSON.stringify(best));
+    expect(best.step).toBeLessThan(5);
+    expect(best.draw).toBeLessThan(1.5);
+  }, 60_000);
 });

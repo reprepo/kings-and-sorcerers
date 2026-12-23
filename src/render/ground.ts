@@ -13,7 +13,7 @@ export const U = 32;
 /** Paperin reunus kartan ulkopuolella ruutuina. */
 export const MARGIN = 2.6;
 
-const SLICE = 300_000;   // pienempi rantalaskenta (noin 3 ms) tehdään heti, isompi taustasäikeessä
+const SLICE = 300_000;   // yhden päivityksen rantalaskentaa tehdään heti enintään tämän verran (noin 3 ms), loput taustasäikeessä
 
 /** Rantaviivan kannalta: tuntematon, vesi vai maa. */
 const wet = (t: number): number => (t === T.UNKNOWN ? -1 : isWater(t) ? 1 : 0);
@@ -29,6 +29,12 @@ for (const k of [T.VILLAGE, T.MINE, T.BUILDING, T.GATE]) MIX[k] = 4;
 function grow(b: Box, x: number, y: number): Box {
   if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
   return b;
+}
+
+/** Lisää ruudun lähellä olevaan alueeseen tai aloittaa siitä uuden. */
+function gather(list: Box[], x: number, y: number): void {
+  const near = list.find((b) => x >= b.x0 - 8 && x <= b.x1 + 8 && y >= b.y0 - 8 && y <= b.y1 + 8);
+  if (near) grow(near, x, y); else list.push({ x0: x, y0: y, x1: x, y1: y });
 }
 
 /** Yhden maaston (kartan tai todellisuuden) tekstuurit. Päivittää vain muuttuneen alueen. */
@@ -117,7 +123,7 @@ export class TerrainField {
 
   /** Palauttaa muuttuneet ruudut. */
   update(next: Uint8Array): number[] {
-    const N = this.mapSize, cur = this.tiles, changed: number[] = [], shore: Box[] = [];
+    const N = this.mapSize, cur = this.tiles, changed: number[] = [], shore: Box[] = [], coast: Box[] = [];
     this.fresh = [];
     // Verrataan neljä ruutua kerrallaan: yleensä lähes kaikki ovat ennallaan.
     const words = next.byteOffset % 4 ? 0 : cur.length >> 2;
@@ -132,15 +138,15 @@ export class TerrainField {
       if ((!soft(old) || !soft(t)) && !iceFlip(old, t)) this.fresh.push(i);
       const x = i % N, y = (i / N) | 0;
       if (wet(old) === wet(t)) continue; // ranta ei muutu
-      const near = shore.find((b) => x >= b.x0 - 8 && x <= b.x1 + 8 && y >= b.y0 - 8 && y <= b.y1 + 8);
-      if (near) grow(near, x, y); else shore.push({ x0: x, y0: y, x1: x, y1: y });
+      gather(shore, x, y);
+      if (wet(old) === 0 || wet(t) === 0) gather(coast, x, y); // avomeren paljastuminen ei muuta syvyyttä
     }
-    if (this.sea) for (const b of shore) this.measureDepth(b.x0, b.y0, b.x1, b.y1);
+    if (this.sea) for (const b of coast) this.measureDepth(b.x0, b.y0, b.x1, b.y1);
     if (!changed.length) return changed;
     // Iso alue (laaja paljastuminen) lasketaan taustasäikeessä, ja ranta piirtyy muutaman ruudun kuluttua. Tulos on sama.
-    let copy: Uint8Array | null = null;
+    let copy: Uint8Array | null = null, spent = 0;
     for (const b of shore) { // kaukana toisistaan olevat alueet erikseen
-      if (!this.pending && shoreCost(N, b) <= SLICE) { this.put(shoreField(cur, N, b)); continue; }
+      if (!this.pending && (spent += shoreCost(N, b)) <= SLICE) { this.put(shoreField(cur, N, b)); continue; }
       const gen = this.gen;
       this.pending++;
       shoreAsync(copy ??= cur.slice(), N, b, (part) => { if (gen === this.gen) { this.pending--; this.put(part); } });
