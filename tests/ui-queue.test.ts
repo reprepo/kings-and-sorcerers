@@ -4,7 +4,7 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import type { OwnView, UnitKind } from '../src/sim/types';
 import type { StepIntent } from '../src/ui/logic';
-import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
@@ -151,25 +151,54 @@ describe('portti kesken olevaan muuriin', () => {
 
 describe('jonossa olevat haamurakennukset ja päällekkäisyydet', () => {
   it('overlapsQueued havaitsee päällekkäisyydet sekä kerätyistä että plannedBuilds-listasta', () => {
-    const planned = [{ kind: 'farm' as const, x: 20, y: 20 }, { kind: 'wall' as const, x: 30, y: 30 }];
+    const planned = [{ kind: 'farm' as const, x: 20, y: 20, by: [1] }, { kind: 'wall' as const, x: 30, y: 30, by: [1, 2] }], own = new Set([1]);
     const collected = [step({ type: 'build', building: 'barracks', at: { x: 10, y: 10 } })];
     // Osuu planned farmiin (20..21, 20..21)
-    expect(overlapsQueued(collected, 'farm', { x: 21, y: 21 }, 'ok', planned)).toBe('blocked');
+    expect(overlapsQueued(collected, 'farm', { x: 21, y: 21 }, 'ok', planned, own)).toBe('blocked');
     // Osuu planned muuriin (30, 30)
-    expect(overlapsQueued([], 'main', { x: 28, y: 28 }, 'ok', planned)).toBe('blocked');
+    expect(overlapsQueued([], 'main', { x: 28, y: 28 }, 'ok', planned, own)).toBe('blocked');
     // Osuu collected barracksiin (10..12, 10..12)
-    expect(overlapsQueued(collected, 'wall', { x: 12, y: 12 }, 'ok', planned)).toBe('blocked');
+    expect(overlapsQueued(collected, 'wall', { x: 12, y: 12 }, 'ok', planned, own)).toBe('blocked');
     // Ei osu mihinkään
-    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'ok', planned)).toBe('ok');
-    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'unknown', planned)).toBe('unknown');
+    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'ok', planned, own)).toBe('ok');
+    expect(overlapsQueued(collected, 'farm', { x: 22, y: 20 }, 'unknown', planned, own)).toBe('unknown');
+    // Toisen työläisen jono ei varaa paikkaa
+    expect(overlapsQueued([], 'farm', { x: 21, y: 21 }, 'ok', planned, new Set([2]))).toBe('ok');
+    expect(overlapsQueued([], 'farm', { x: 30, y: 30 }, 'ok', planned, new Set([2]))).toBe('blocked');
+    expect(overlapsQueued([], 'farm', { x: 21, y: 21 }, 'ok', planned)).toBe('ok');
+  });
+
+  it('alle jäävä toisen työläisen rakennus ei varaa kultaa eikä näy kerätyn alla', () => {
+    const planned = [{ kind: 'barracks' as const, x: 10, y: 10, by: [1] }, { kind: 'farm' as const, x: 20, y: 20, by: [1] }];
+    expect(plannedBeside(planned, 'farm', [{ x: 12, y: 12 }])).toEqual([planned[1]]);
+    const { ghosts } = queuedBuildGhosts({ gold: 900, wood: 900, foodUsed: 0, foodCap: 10 }, planned, [step({ type: 'build', building: 'farm', at: { x: 12, y: 12 } })]);
+    expect(ghosts.map((g) => `${g.kind} ${g.x},${g.y}`)).toEqual(['farm 20,20', 'farm 12,12']);
+  });
+
+  it('plannedAt löytää vain valittujen omassa jonossa olevan rakennuksen', () => {
+    const planned = [{ kind: 'barracks' as const, x: 10, y: 10, by: [1] }, { kind: 'farm' as const, x: 11, y: 11, by: [2, 3] }];
+    expect(plannedAt(planned, { x: 11.5, y: 11.5 }, new Set([3]))).toEqual({ building: 'farm', x: 11, y: 11, by: [3] });
+    expect(plannedAt(planned, { x: 10.5, y: 10.5 }, new Set([3]))).toBeNull();
+    expect(plannedAt(planned, { x: 13, y: 13 }, new Set([1]))).toBeNull();
+  });
+
+  it('uncollect ottaa kerätyn rakennuksen pois, ja rivistä lähtee vain osoitettu pala', () => {
+    const line = step({ type: 'build', building: 'wall', at: { x: 5, y: 5 }, tiles: [{ x: 5, y: 5 }, { x: 6, y: 5 }, { x: 7, y: 5 }] }), farm = step({ type: 'build', building: 'farm', at: { x: 10, y: 10 } });
+    expect(uncollect([line, farm], { x: 11.5, y: 11.5 })).toEqual([line]);
+    expect(uncollect([line, farm], { x: 5.5, y: 5.5 })).toEqual([step({ type: 'build', building: 'wall', at: { x: 6, y: 5 }, tiles: [{ x: 6, y: 5 }, { x: 7, y: 5 }] }), farm]);
+    expect(uncollect([line, farm], { x: 30, y: 30 })).toBeNull();
+  });
+
+  it("where 'first' vie käskyn jonon edelle", () => {
+    expect(buildSpecs([worker], [step({ type: 'move', at: p })], 'first')).toEqual([{ unitIds: [worker.id], kind: 'move', points: [p], first: true }]);
   });
 
   it('queuedBuildGhosts yhdistää planned + collected, poistaa duplikaatit ja laskee varat kumulatiivisesti', () => {
     // farm = 60g 60w, barracks = 150g 100w, wall = 5g 10w
     const res = { gold: 130, wood: 140, foodUsed: 4, foodCap: 10 };
     const planned = [
-      { kind: 'farm' as const, x: 10, y: 10 }, // 130/140 -> ok, jää 70/80
-      { kind: 'farm' as const, x: 12, y: 10 }, // 70/80   -> ok, jää 10/20
+      { kind: 'farm' as const, x: 10, y: 10, by: [1] }, // 130/140 -> ok, jää 70/80
+      { kind: 'farm' as const, x: 12, y: 10, by: [1] }, // 70/80   -> ok, jää 10/20
     ];
     const collected: Step[] = [
       step({ type: 'move', at: p }),
@@ -195,8 +224,8 @@ describe('jonossa olevat haamurakennukset ja päällekkäisyydet', () => {
     // Sen jälkeen farm (60g 60w) EI myöskään ole affordable, vaikka 60 <= 100!
     const res = { gold: 100, wood: 200, foodUsed: 0, foodCap: 10 };
     const planned = [
-      { kind: 'barracks' as const, x: 5, y: 5 },
-      { kind: 'farm' as const, x: 10, y: 5 },
+      { kind: 'barracks' as const, x: 5, y: 5, by: [1] },
+      { kind: 'farm' as const, x: 10, y: 5, by: [1] },
     ];
     const { ghosts, remaining } = queuedBuildGhosts(res, planned, []);
     expect(ghosts).toEqual([

@@ -28,7 +28,7 @@ import {
 import { protectedFromOwn } from './raze';
 import { hides } from './powder';
 import { poseOf } from './shield';
-import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
+import { createRouteCache, believedSteps, moves, previewRoute, replaces, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
@@ -339,12 +339,12 @@ function isLit(b: Belief, p: Vec, slack = 0, count = b.lights.length): boolean {
 
 /** Asetukset, jotka kulkevat käskyn mukana omina kenttinään. */
 const SETTINGS = ['stance', 'hold', 'returnHome', 'repeat', 'burrow', 'shieldWall', 'land', 'trap', 'trapAll'] as const;
-const isQuery = (o: Order): boolean => !moves(o) && SETTINGS.every((k) => o[k] === undefined) && o.autocast === undefined;
+const isQuery = (o: Order): boolean => !moves(o) && !o.unqueue && SETTINGS.every((k) => o[k] === undefined) && o.autocast === undefined;
 
 /** Kumoaako uusi käsky vanhan vielä vahvistamattoman. Jonoon lisätty käsky ei kumoa aiempia vaiheita. */
 function supersedes(next: Order, old: Order): boolean {
   if (isQuery(old)) return true;
-  if (moves(old)) return moves(next) && !next.append;
+  if (moves(old) || old.unqueue) return replaces(next);
   return SETTINGS.every((k) => old[k] === undefined || next[k] !== undefined)
     && (old.autocast === undefined || next.autocast?.spell === old.autocast.spell);
 }
@@ -371,6 +371,11 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (given.autocast && given.kind === 'none' && !given.then?.length) { // automaattitila on vain loitsun osaavilla: muille ei lähde viestinviejää
     const { spell } = given.autocast;
     group = group.filter((g) => canAutocast(g.kind, spell) && !g.thrall);
+    if (group.length === 0) return;
+  }
+  if (given.unqueue && !given.then?.length) { // jonosta poisto koskee vain niitä, joiden jonossa rakennus omistajan tiedon mukaan on
+    const q = given.unqueue;
+    group = given.kind === 'none' ? group.filter((g) => plannedSites(w, b, g).some((s) => s.kind === q.building && s.x === q.x && s.y === q.y)) : [];
     if (group.length === 0) return;
   }
   const wanted = stepSpecs(given);
@@ -419,6 +424,30 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     if (near.length > 0) deliver(w, b, makeOrder(w, b.me, spec, near, planningMap(b)), near, !!given.pigeon);
   }
   refresh(w, b);
+}
+
+/** Joukon jonossa olevat, vielä aloittamattomat rakennukset sen mukaan, mitä omistaja tietää, järjestyksessä. */
+export function plannedSites(w: World, b: Belief, g: Ghost): { kind: BuildingKind; x: number; y: number }[] {
+  const out: { kind: BuildingKind; x: number; y: number }[] = [];
+  if (g.thrall) return out;
+  const push = (kind: BuildingKind, tiles: readonly Vec[]): void => { for (const t of tiles) out.push({ kind, x: t.x, y: t.y }); };
+  let steps: readonly Step[];
+  if (g.live) {
+    const u = unitOf(w, b, g.id);
+    if (!u) return out;
+    const job = u.build;
+    if (job && !job.repair) {
+      if (job.id === 0) push(job.kind, [job]);
+      if (job.tiles) push(job.kind, job.tiles.filter((t) => t.x !== job.x || t.y !== job.y));
+    }
+    steps = u.queue;
+  } else {
+    const told = believedSteps(b, g);
+    if (told.trip?.build) push(told.trip.build.kind, told.trip.build.tiles);
+    steps = told.steps;
+  }
+  for (const s of steps) if (s.kind === 'build' && s.site) push(s.site.kind, s.tiles ?? [s.site]);
+  return out;
 }
 
 /** Käsky perille: yhteydessä olevat tottelevat heti, kaukaisille lähtee viestinviejä tai kyyhky. false = kaukaisille ei lähtenyt kukaan. */

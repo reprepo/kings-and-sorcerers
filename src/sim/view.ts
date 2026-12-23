@@ -1,10 +1,10 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, kingStatuses, labourOf, loftsOf, unitOf, type Belief } from './belief';
+import { buildingView, kingStatuses, labourOf, loftsOf, plannedSites, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
-import { NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
+import { BUILDINGS, NO_UPGRADES, hasAutocast, isCaster, isMain } from './data';
 import { editionOf } from './deceit';
 import { dutyOf } from './ferry';
 import { idx, T, TPS, type AllyInfo, type AreaOrderView, type BuildingView, type EnemyBuildingView, type EnemyView, type GameView, type OwnView, type PlannedBuildView, type PlayerId, type PlayerSummary, type SpectatorMode, type Team, type Vec, type Whirlpool } from './types';
@@ -196,50 +196,18 @@ const trailSide = (w: World, viewer: Team, t: Trail): Team => (w.players[t.owner
 
 /** Pelaajan omien joukkojen jonossa olevat, vielä aloittamattomat rakennukset (vain omistajalle). */
 function collectPlannedBuilds(w: World, b: Belief): PlannedBuildView[] {
-  let started: Set<string> | null = null;
-  let seen: Set<string> | null = null;
-  const out: PlannedBuildView[] = [];
-  const push = (kind: PlannedBuildView['kind'], x: number, y: number): void => {
-    if (!started) {
-      started = new Set<string>();
-      for (const o of b.buildings) started.add(`${o.kind}:${o.x},${o.y}`);
-      seen = new Set<string>();
-    }
-    const key = `${kind}:${x},${y}`;
-    if (started.has(key) || seen!.has(key)) return;
-    seen!.add(key);
-    out.push({ kind, x, y });
-  };
-  const pushSteps = (steps: Step[]): void => {
-    for (let i = 0; i < steps.length; i++) {
-      const s = steps[i];
-      if (s.kind !== 'build' || !s.site) continue;
-      for (const t of s.tiles ?? [s.site]) push(s.site.kind, t.x, t.y);
-    }
-  };
+  const out: PlannedBuildView[] = [], seen = new Map<string, PlannedBuildView | null>(); // null = paikalla on jo oma rakennus
   for (const g of b.ghosts.values()) {
-    if (g.thrall) continue;
-    if (g.live) {
-      const u = unitOf(w, b, g.id);
-      if (!u) continue;
-      if (u.build && !u.build.repair) {
-        if (u.build.tiles) {
-          if (u.build.id === 0) push(u.build.kind, u.build.x, u.build.y);
-          for (const t of u.build.tiles) {
-            if (t.x === u.build.x && t.y === u.build.y) continue;
-            push(u.build.kind, t.x, t.y);
-          }
-        } else if (u.build.id === 0) {
-          push(u.build.kind, u.build.x, u.build.y);
-        }
+    for (const { kind, x, y } of plannedSites(w, b, g)) {
+      const key = `${kind}:${x},${y}`;
+      let at = seen.get(key);
+      if (at === undefined) {
+        const { size } = BUILDINGS[kind];
+        at = b.buildings.some((o) => x < o.x + o.size && o.x < x + size && y < o.y + o.size && o.y < y + size) ? null : { kind, x, y, by: [] };
+        seen.set(key, at);
+        if (at) out.push(at);
       }
-      if (u.queue.length > 0) pushSteps(u.queue);
-    } else {
-      const { trip, steps } = believedSteps(b, g);
-      if (trip?.build) {
-        for (const t of trip.build.tiles) push(trip.build.kind, t.x, t.y);
-      }
-      if (steps.length > 0) pushSteps(steps);
+      if (at && !at.by.includes(g.id)) at.by.push(g.id);
     }
   }
   return out;

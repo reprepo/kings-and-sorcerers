@@ -598,7 +598,7 @@ export class Hud {
     this.fitTopBar();
   }
   /** Ohje siitä, mitä kartalta klikataan. null piilottaa sen. */
-  setGuide(text: string | null, note = tr('Hold Shift to queue orders.', 'Pidä Shift pohjassa, niin käsky menee jonoon.')): void {
+  setGuide(text: string | null, note = tr('Hold Shift to queue the order, Space to do it first.', 'Shift pohjassa käsky menee jonoon, välilyönti pohjassa jonon edelle.')): void {
     show(this.aimSign, text !== null);
     setText(this.aimNote, note);
     if (text) setText(this.aimText, text);
