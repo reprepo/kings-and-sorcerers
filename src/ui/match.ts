@@ -44,7 +44,7 @@ import { isLitAt, Minimap } from './minimap';
 import { fromNearEnd, mineLines, mineRow, planMines, type MinePlan } from './mines';
 import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
 import { FORGE_FAIL } from './draft';
-import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
+import { chatSeat, eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
 import { localRules } from '../net/local';
 import type { EliminatedNotice } from '../net/protocol';
@@ -768,7 +768,7 @@ export class Match {
       else this.hud.say(result === 'ok' ? tr('Forgery complete.', 'Väärennös on valmis.') : FORGE_FAIL[result]);
     };
     const tabs = this.hud.goOnline(chat, sign.el);
-    chat.update(lobby.state.chat, game.seat);
+    chat.update(lobby.state.chat, chatSeat(lobby.state, game.seat));
     return { link, state: new NetState(game.seat), sign, menu, chat, tabs, rematch: null };
   }
   /** Huoneen tila muuttui: yhteys, tauko, viestit tai tulos. */
@@ -780,7 +780,7 @@ export class Match {
     net.rematch?.update(s);
     this.hud.setSpectatorAllowed(s.spectatorAllowed);
     if (!net.state.online) this.editor?.unanswered();
-    const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
+    const fresh = s.chat.length ? net.chat.update(s.chat, chatSeat(s, net.link.game.seat)) : [], last = fresh.at(-1);
     if (fresh.length) this.audio.play('chatMsg');
     if ((net.tabs.arrived(fresh.length) || (fresh.length > 0 && this.hud.isUiHidden())) && last) this.hud.say(`${last.name}: ${last.text}`);
     if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
