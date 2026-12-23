@@ -5,6 +5,7 @@ import { createAi } from '../src/ai/index';
 import { LobbyClient, type TokenStore } from '../src/net/client';
 import { parseClientMessage } from '../src/net/protocol';
 import { startHost, type Host } from '../src/server/host';
+import { UPGRADES } from '../src/sim/data';
 import { createMatch } from '../src/sim/game';
 import type { GameView, OwnView, Vec } from '../src/sim/types';
 import { shortage, waitingInfo } from '../src/ui/economy';
@@ -87,4 +88,12 @@ describe('suuret käskyt menevät perille myös verkossa', () => {
   const passes = (steps: Step[]): boolean => buildSpecs([worker], steps, false, 160).every((spec) => parseClientMessage(JSON.stringify({ t: 'cmd', spec })) !== null);
   it('portti 240 ruudun keskeneräiseen muuriin', () => expect(passes(gateFirstSteps({ intent: { type: 'build', building: 'gate', at: { x: 10, y: 10 } } }, [], [], tiles(240)))).toBe(true));
   it('Shift-jonossa 200 käskyä', () => expect(passes(tiles(200).map((at): Step => ({ intent: { type: 'move', at } })))).toBe(true));
+});
+
+describe('varoja odottava kehitys', () => {
+  it.each([1, 2, 3] as const)('puute lasketaan odottavan tason %i hinnasta', (level) => {
+    const info = waitingInfo({ faction: 'noble', upgrades: { weapons: 0, armor: 0, siege: 0, bows: level - 1, arrows: 0 } } as never, 'bows')!, { cost } = UPGRADES.bows[level - 1]!;
+    expect(info.cost).toEqual(cost);
+    expect(shortage({ gold: 0, wood: 0, foodUsed: 0, foodCap: 10 } as never, { ...info.cost, food: info.food })!.text).toContain(String(cost.gold));
+  });
 });
