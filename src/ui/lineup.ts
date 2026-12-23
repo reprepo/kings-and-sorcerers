@@ -80,8 +80,8 @@ export class LineupEditor {
     const mode = choices(tr('Game mode', 'Pelimuoto'), ['teams', 'ffa'] as const, modeName, s.playMode, (playMode) => this.onchange({ playMode }), 'muoto', 'pelimuoto');
     const out = [h('span', { class: 'otsake' }, tr('Game mode', 'Pelimuoto')), mode];
     if (!ffa && playerCount(s) > 2) {
-      out.push(h('span', { class: 'otsake' }, tr('Start positions', 'Aloituspaikat')),
-        choices(tr('Start positions', 'Aloituspaikat'), SPAWNS, (k) => TEAM_SPAWN_NAMES[k], s.teamSpawn, (teamSpawn) => this.onchange({ teamSpawn }), 'sijoittelu', 'sijoittelu'));
+      out.push(h('span', { class: 'otsake' }, tr('Starting positions', 'Aloituspaikat')),
+        choices(tr('Starting positions', 'Aloituspaikat'), SPAWNS, (k) => TEAM_SPAWN_NAMES[k], s.teamSpawn, (teamSpawn) => this.onchange({ teamSpawn }), 'sijoittelu', 'sijoittelu'));
     }
     out.push(h('p', { class: 'selitys' }, tr(
       `Up to ${MAX_BOTS + 1} players. 5–6 players use at least a large map.`,

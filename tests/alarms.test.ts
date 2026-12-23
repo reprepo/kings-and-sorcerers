@@ -81,6 +81,25 @@ describe('ottelussa', () => {
     expect(names).not.toContain('noticeBad');
   });
 
+  it('kaukana soinut varoitus ei vaienna kuninkaan luo tulevaa vihollista', () => {
+    const { a, tick } = listen(), man = a.put(0, 'giant', 12, 12), k = a.me.king;
+    k.x = k.post.x = 40; k.y = k.post.y = 40;
+    tick(); man.hp -= 5;
+    expect(tick()).toEqual(['underAttack']);
+    const foe = a.put(1, 'swordsman', 45, 43);
+    foe.stance = 'dontAttack'; foe.rooted = true;
+    expect([1, 2, 3, 4].flatMap(tick)).toContain('enemySpotted');
+  });
+
+  it('kuninkaan kaatuminen kuuluu, vaikka vihollinen huomataan samalla askeleella', () => {
+    const heard: SfxName[] = [], a = arena(), t = new WorldAudioTracker({ play: (n) => { heard.push(n); }, playWorld: () => {} });
+    t.update(a.view(), CAM);
+    a.run(1);
+    const v = a.view(), at = { x: 20, y: 20 };
+    t.update({ ...v, log: [...v.log, { id: 9998, tick: v.tick, text: '', tone: 'bad', at, msg: { k: 'enemiesNearBase' } }, { id: 9999, tick: v.tick, text: '', tone: 'bad', at, msg: { k: 'kingFellPlayOn' } }] }, CAM);
+    expect(heard).toEqual(['noticeBad']);
+  });
+
   it('oman rakennuksen tuhoutuminen kuuluu omana äänenään', () => {
     const heard: SfxName[] = [], a = arena(), t = new WorldAudioTracker({ play: (n) => { heard.push(n); }, playWorld: () => {} });
     t.update(a.view(), CAM);
