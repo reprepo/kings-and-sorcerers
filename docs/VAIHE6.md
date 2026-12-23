@@ -1094,3 +1094,12 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 - **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
+
+## Mantereen joet vähintään kolme ruutua leveiksi (23.12.2026)
+
+Käyttäjän päätös, jotta joukot voivat kahlata rantavedessä pääsemättä joen yli. Kapeista kohdista otetaan joelle rannan ruutuja, ja muu kartta tehdään kuten ennen. Mittaus: 20 siementä kokoa ja pelaajamäärää kohti, 460 karttaa.
+
+- **Kapeita kohtia ennen:** pienillä ja keskikokoisilla kartoilla joka neljännessä kartassa, isommilla noin kolmessa neljästä. Kohtia oli kapealla kartalla keskimäärin 2–16.
+- **Jälkeen:** ei yhtään joissa. Pienissä lammissa voi yhä olla luotoja, mutta lammen voi kiertää, joten ne eivät vaikuta mihinkään.
+- **Muutos kartoissa:** kodit ja siltapaikat pysyivät samoina kaikissa. Muuttuneita ruutuja oli mediaanikartassa 0–7. Muutamalla isolla kartalla polut ja metsät asettuivat uudestaan (enimmillään noin 1 450 ruutua jättimäisellä kartalla).
+- **Kartan luonti** hidastui enintään noin 50 ms (jättimäinen 2 vs. 2 satunnaisilla paikoilla 261 → 306 ms, kun koneella ajettiin muutakin).
