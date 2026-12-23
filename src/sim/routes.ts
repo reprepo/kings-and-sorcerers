@@ -6,9 +6,12 @@ import { ICE_PATH_COST } from './data';
 import { believedMap, roughFor } from './movement';
 import { canDo, orderTargets, withoutBuild } from './orders';
 import { findPath, lineClear, type Way } from './path';
-import { mapSizeOf, type BuildingKind, type RouteView, type Unqueue, type Vec } from './types';
+import { T, mapSizeOf, type BuildingKind, type RouteView, type Unqueue, type Vec } from './types';
 import { wayOf } from './units';
 import { dist, tileOf, vec, type Order, type Player, type Step, type Unit, type World } from './world';
+
+/** Kävelijä kahlaa, kun sen oma paikka on rantavedessä: orderTargets antaa sellaisen vain niille, jotka saavat kahlata. */
+const wayTo = (way: Way, map: Uint8Array, slot: Vec): Way => (way === 'walk' && map[tileOf(slot, mapSizeOf(map))] === T.WATER ? 'wade' : way);
 
 const CLUSTER_RADIUS = 10;  // tätä lähempänä toisiaan olevat saavat yhteisen viivan
 const REGROUP_EVERY = 20;
@@ -133,7 +136,8 @@ export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], poin
   if (group.length === 0 || points.length === 0) return [];
   const t = orderTargets(points, group, map, thaw);
   const rep = cluster(group, [])[0].rep;
-  return withStart(rep, legs(map, wayOf(rep), rep, [...t.points.slice(0, -1), t.slots.get(rep.id)!], t.dest, mudMask, thaw ? ICE_PATH_COST : 1, rep.kind === 'minelayer' ? null : mined));
+  const slot = t.slots.get(rep.id)!, way = wayTo(wayOf(rep), map, slot);
+  return withStart(rep, legs(map, way, rep, [...t.points.slice(0, -1), slot], t.dest, mudMask, thaw ? ICE_PATH_COST : 1, rep.kind === 'minelayer' ? null : mined));
 }
 
 // ---- Ryhmät ----
@@ -168,9 +172,13 @@ export const stopOf = (s: Step): Stop => ({
 });
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
-const partOf = (s: Step, g: Ghost): Part => ({
-  id: s.id, kind: lineKind(s), way: wayOf(g), map: s.chart, points: [...s.points.slice(0, -1), s.slots.get(g.id) ?? s.points[s.points.length - 1]], dest: s.dest, stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
-});
+const partOf = (s: Step, g: Ghost): Part => {
+  const slot = s.slots.get(g.id) ?? s.points[s.points.length - 1], way = wayOf(g);
+  return {
+    id: s.id, kind: lineKind(s), way: s.kind === 'move' || s.kind === 'attack' ? wayTo(way, s.chart, slot) : way, map: s.chart, points: [...s.points.slice(0, -1), slot],
+    dest: s.dest, stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
+  };
+};
 
 function buildOf(u: Unit): Trip['build'] {
   const b = u.build;

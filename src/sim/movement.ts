@@ -9,7 +9,7 @@ import { OPEN, SHORE_ONLY, findPath, lineClear, openTo, searchCost, slotsAround,
 import type { Regions } from './regions';
 import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
-import { canWade, groundGun, isChief, isShip, layerOf, strikesOnOrder, trustsMap, wayOf } from './units';
+import { canWade, groundGun, isChief, isShip, layerOf, strikesFromShore, strikesOnOrder, trustsMap, wayOf } from './units';
 import { anyIce } from './weather';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
@@ -353,8 +353,11 @@ export function stampBuildings(w: World, u: Unit): void {
   for (const t of w.players[u.master].ours) u.nav[t] = ground[t];
 }
 
-/** Saako yksikkö lähteä kahlaamaan nyt. Työläinen ja vakooja lyövät vain hyökkäyskäskystä, joten ne kahlaavatkin vain silloin. */
-export const mayWade = (u: Unit): boolean => canWade(u.kind) && !u.burrowed && (!strikesOnOrder(u.kind) || u.active?.kind === 'attack');
+/** Saako yksikkö lähteä kahlaamaan laivan luo. Työläinen ja vakooja lyövät vain hyökkäyskäskystä. */
+export const mayWade = (u: Unit): boolean => strikesFromShore(u.kind) && !u.burrowed && (!strikesOnOrder(u.kind) || u.active?.kind === 'attack');
+/** Onko maali rantavedessä, johon yksikkö on käsketty: käskyn oma paikka tai paikka, johon se jäi käskyn jälkeen. Työ, kyytiin nousu ja seuraaminen hoituvat maalta. */
+const sentToWater = (u: Unit, goal: Vec): boolean => canWade(u.kind) && !u.burrowed && !u.oars
+  && (goal === u.post || (u.active !== null && (u.current === null || u.current.kind === 'move' || u.current.kind === 'attack') && goal === u.active.points[u.active.points.length - 1]));
 
 /** Laskee reitin maaliin. */
 export function plan(w: World, u: Unit, goal: Vec): void {
@@ -364,7 +367,7 @@ export function plan(w: World, u: Unit, goal: Vec): void {
   const N = w.mapSize, trust = trusting(w, u), map = believedMap(w, u);
   // Veteen mennään vain lyömään laivaa tai kun käskyn maali on siellä: muuten joukko hajoaisi, kun osa oikoisi lahtien yli, ja
   // laivaa seuraava tai kyytiin nouseva kahlaisi turhaan. Vedestä nousee aina itse.
-  u.wade = map[tileOf(goal, N)] === T.WATER && mayWade(u) && (u.target !== 0 || goal === u.post || (u.active !== null && goal === u.active.points[u.active.points.length - 1]));
+  u.wade = map[tileOf(goal, N)] === T.WATER && ((u.target !== 0 && mayWade(u)) || sentToWater(u, goal));
   const way = wayOf(u), mud = roughFor(w, u, way);
   const avoid = way === 'sail' ? iceToAvoid(w, u) : NO_TILES;
   u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid, mud) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u), u.safe);

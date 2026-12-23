@@ -214,8 +214,10 @@ export const speedOf = (u: Placed): number => (u.burrowed ? BURROW_SPEED : u.row
 const SHIP_HULL = 0.5;
 export const SPOT_SLACK = 0.2; // lyöntipaikkaan (path.ts, strikeSpot) ei aina mahdu tarkasti
 export const strikeRange = (gun: Weapon, t: { kind: UnitKind }): number => gun.range + (gun.look === 'melee' && isShip(t.kind) ? SHIP_HULL : 0);
-/** Kahlaako joukkolaji rantaveteen lyömään laivoja: kaikki maassa kulkevat lyövät joukot. */
-export const canWade = (k: UnitKind): boolean => STATS[k].weapon?.look === 'melee' && !flies(k) && !isShip(k);
+/** Kahlaako joukkolaji rantaveteen: kaikki maajoukot paitsi pyörillä kulkevat (käyttäjän päätös 23.12.2026). */
+export const canWade = (k: UnitKind): boolean => !flies(k) && !isShip(k) && k !== 'catapult' && k !== 'powderCart';
+/** Lyökö joukkolaji laivaa rannasta tai rantavedestä: maassa kulkevat lyövät joukot. Ampujat ampuvat laivaa maalta. */
+export const strikesFromShore = (k: UnitKind): boolean => canWade(k) && STATS[k].weapon?.look === 'melee';
 
 /** Panssarin läpi pääsevä osuus vahingosta. */
 export const armorFactor = (armor: number): number => 1 - (0.06 * armor) / (1 + 0.06 * armor);

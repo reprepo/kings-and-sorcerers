@@ -14,7 +14,7 @@ import { goHome, halt, lookAround, remainingDist, stampBuildings } from './movem
 import { shallow, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, takesLoad, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Unqueue, type Vec } from './types';
-import { canAttack, canAttackGround, canWade, fellsTrees, flies, isShip, layerOf, strikesOnOrder } from './units';
+import { canAttack, canAttackGround, canWade, fellsTrees, flies, isShip, layerOf, strikesFromShore } from './units';
 import { canCarry } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, reachableDrop, siteGone, skipSite } from './workers';
@@ -103,7 +103,7 @@ export function makeOrder(w: World, owner: PlayerId, spec: CommandSpec, group: A
       ? { points: [work.at], slots: new Map(group.map((g) => [g.id, work.at])), dest: work.at }
       : isLine
         ? formationTargets(one.line!, at, chart)
-        : orderTargets(one.points, at, chart, iceRisky(w));
+        : orderTargets(one.points, at, chart, iceRisky(w), one.kind === 'attack');
     const step: Step = {
       id: `${order.seq}.${order.steps.length}`, seq: order.seq, kind: one.kind as Step['kind'], points: t.points, slots: t.slots, dest: t.dest,
       targetId: one.kind === 'attack' || one.kind === 'cast' || one.kind === 'follow' || one.kind === 'repair' || one.kind === 'board' ? one.targetId ?? 0 : one.kind === 'promote' || one.kind === 'deliver' ? one.buildingId ?? 0 : 0, chart, from,
@@ -152,8 +152,9 @@ function patrolHome(order: Order, start: Addressee[], chart: Uint8Array, from: V
   };
 }
 
-/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja. */
-export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false): Targets {
+/** Käskyn pisteet ja jokaisen oma paikka. Ei muuta mitään, joten myös reitin esikatselu käyttää tätä. avoidIce = sulavalle jäälle ei aseteta paikkoja,
+ *  attack = hyökkäyskäsky: rantaveteen menevät vain lyövät, ja ampujat jäävät maalle. */
+export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array, avoidIce = false, attack = false): Targets {
   const N = mapSizeOf(chart);
   // Välipiste voi osua kartalla metsään tai veteen: siirretään se lähimpään kuljettavaan ruutuun ryhmän puolelle.
   let from: Vec | undefined;
@@ -179,10 +180,14 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const end = points[points.length - 1]!;
   const fliers = group.filter((g) => flies(g.kind)), ships = group.filter((g) => isShip(g.kind));
   const walkers = fliers.length > 0 || ships.length > 0 ? group.filter((g) => !flies(g.kind) && !isShip(g.kind)) : group;
-  // Rantaveteen klikattu lyövä joukko kahlaa sinne. Muuten paikat ovat aina maalla.
-  const wade = walkers.length > 0 && walkers.every((g) => canWade(g.kind) && !strikesOnOrder(g.kind)) && inMap(Math.floor(end.x), Math.floor(end.y), N) && shallow(chart, tileOf(end, N), N);
-  const spots = walkers.length > 0 || ships.length === 0 ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce, wade ? 'wade' : 'walk') : [];
-  const slots = assignSlots(points, spots, walkers);
+  // Rantaveteen käsketyt kahlaavat sinne. Muuten paikat ovat aina maalla, ja pyörillä kulkevat jäävät rannalle.
+  const waders = inMap(Math.floor(end.x), Math.floor(end.y), N) && shallow(chart, tileOf(end, N), N) ? walkers.filter((g) => (attack ? strikesFromShore : canWade)(g.kind)) : [];
+  const wet = waders.length > 0 ? slotsAround(chart, end, waders.length, prev, avoidIce, 'wade') : [];
+  const dry = waders.length > 0 ? walkers.filter((g) => !waders.includes(g)) : walkers;
+  const land = dry.length > 0 || (walkers.length === 0 && ships.length === 0) ? slotsAround(chart, end, Math.max(1, walkers.length), prev, avoidIce).filter((p) => wet.every((o) => dist(o, p) > 0.4)).slice(0, Math.max(1, dry.length)) : [];
+  const spots = [...wet, ...land];
+  const slots = assignSlots(points, wet.length > 0 ? land : spots, dry);
+  if (wet.length > 0) for (const [id, at] of assignSlots(points, wet, waders)) slots.set(id, at);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
   // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lippulaiva valitsee ensin ja jää laivaston keskelle, ja muista

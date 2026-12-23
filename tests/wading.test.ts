@@ -1,5 +1,6 @@
 // Kahlaaminen ja lyönnit laivoihin (käyttäjän pyyntö ja valinnat 23.12.2026): lyövät maajoukot osuvat rannassa olevaan laivaan
-// maalta tai yhden ruudun päästä rantavedestä, puolella nopeudella ja 25 % haavoittuvampina.
+// maalta tai yhden ruudun päästä rantavedestä, puolella nopeudella ja 25 % haavoittuvampina. Käskystä kahlaavat kaikki maajoukot
+// paitsi katapultti ja ruutikärry.
 import { describe, expect, it } from 'vitest';
 import { WADING } from '../src/sim/data';
 import { findPath, shallow } from '../src/sim/path';
@@ -125,14 +126,37 @@ describe('vedessä', () => {
     const foe = a.put(1, 'archer', 30.5, 80.5), hurt = (wading: boolean): number => { u.wading = wading; const hp = u.hp; strikeUnit(a.w, u, STATS.archer.weapon!, 10, foe.id); return hp - u.hp; };
     expect(hurt(true) / hurt(false)).toBeCloseTo(WADING.hurt, 6);
   });
-  it('rantaveteen klikattu lyövä joukko kahlaa sinne, jousimies jää maalle, eikä kukaan mene syvään', () => {
-    const a = beach(), sword = a.put(0, 'swordsman', 36.5, 30.5), bow = a.put(0, 'archer', 36.5, 40.5), deep = a.put(0, 'swordsman', 36.5, 50.5);
-    a.command({ unitIds: [sword.id], points: [p(40.5, 30.5)] });
-    a.command({ unitIds: [bow.id], points: [p(40.5, 40.5)] });
+  // Käyttäjä: "Kaikki, paitsi katapultit ja kärryt".
+  it('kaikki maajoukot kahlaavat käsketystä rantaveteen ja jäävät sinne, katapultti ja ruutikärry eivät', () => {
+    const kinds: UnitKind[] = ['swordsman', 'spearman', 'archer', 'cavalry', 'giant', 'shieldBearer', 'centaur', 'sorcerer', 'apprentice', 'necromancer', 'worker', 'spy', 'decoy', 'minicommander', 'catapult', 'powderCart'];
+    const a = beach(), us = kinds.map((kind, i) => a.put(0, kind, 37.5, 12.5 + i * 4));
+    us.forEach((u) => a.command({ unitIds: [u.id], points: [p(40.5, u.y)], returnHome: false }));
+    a.run(12 * TPS);
+    us.forEach((u, i) => expect(wet(a, u), kinds[i]).toBe(kinds[i] !== 'catapult' && kinds[i] !== 'powderCart'));
+  });
+  it('sekaryhmästä katapultti jää rannalle, eikä kukaan mene syvään', () => {
+    const a = beach(), us = (['swordsman', 'archer', 'worker', 'catapult'] as UnitKind[]).map((kind, i) => a.put(0, kind, 36.5, 30.5 + i)), deep = a.put(0, 'swordsman', 36.5, 50.5);
+    a.command({ unitIds: us.map((u) => u.id), points: [p(40.5, 31.5)] });
     a.command({ unitIds: [deep.id], points: [p(44.5, 50.5)] });
-    a.run(8 * TPS);
-    expect(wet(a, sword)).toBe(true);
-    for (const u of [bow, deep]) expect(wet(a, u)).toBe(false);
+    a.run(12 * TPS, () => { for (const u of us) if (wet(a, u)) expect(Math.floor(u.x)).toBe(40); });
+    expect(us.slice(0, 2).map((u) => wet(a, u))).toEqual([true, true]); // työläisen paikka on ryhmän reunalla rannassa
+    expect(wet(a, us[3]!)).toBe(false);
+    expect(wet(a, deep)).toBe(false);
+  });
+  it('jousimies ampuu laivaa maalta: hyökkäyskäsky ei vie sitä veteen', () => {
+    const a = beach(), bow = a.put(0, 'archer', 34.5, 30.5), ship = target(a, 40.6, 30.5);
+    a.command({ unitIds: [bow.id], kind: 'attack', points: [vec2(ship)], targetId: ship.id });
+    a.run(8 * TPS, () => expect(wet(a, bow)).toBe(false));
+    expect(ship.hp).toBeLessThan(1e6);
+  });
+  it('työläinen korjaa rannassa olevaa omaa laivaa maalta', () => {
+    const a = beach(), man = a.put(0, 'worker', 36.5, 30.5), ship = a.put(0, 'transportShip', 40.6, 30.5);
+    ship.hp = 50; ship.rooted = true;
+    a.me.gold = a.me.wood = 5000;
+    a.run(2);
+    a.command({ unitIds: [man.id], kind: 'repair', points: [vec2(ship)], targetId: ship.id });
+    a.run(10 * TPS, () => expect(wet(a, man)).toBe(false));
+    expect(ship.hp).toBeGreaterThan(50);
   });
   it('rannalle käsketty joukko asettuu maalle, ja lahden yli ei oiota', () => {
     const bay = (t: Uint8Array): void => { strait(t); for (let y = 28; y <= 29; y++) for (let x = 34; x < 40; x++) t[idx(x, y)] = T.WATER; };
