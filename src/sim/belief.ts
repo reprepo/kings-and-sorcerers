@@ -1575,15 +1575,17 @@ const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.lengt
  * muu on nähnyt vasta väärennöksen jälkeen: uudempi tieto voittaa. Omin silmin nähdyt (sighted) eivät ole kartalla, joten ne eivät muuta sitä.
  */
 function forgetErased({ chart, sighted }: Belief, sketch: Chart, f: Forgery): boolean {
-  const N = mapSizeOf(chart.terrain), blank = (x: number, y: number): boolean => {
-    const t = idx(Math.floor(x), Math.floor(y), N);
-    return f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN;
+  const N = mapSizeOf(chart.terrain), until = f.changed ?? f.tick;
+  /** Pyyhittiinkö kohdassa at ollut merkintä: kept = piirrokseen jääneet, tick = milloin se nähtiin. */
+  const erased = (id: number, tick: number, at: Vec, kept: ReadonlyMap<number, unknown>): boolean => {
+    if (tick > until || kept.has(id)) return false;
+    const t = idx(Math.floor(at.x), Math.floor(at.y), N);
+    return !!f.goneIds?.has(id) || (f.tiles.get(t)?.now === T.UNKNOWN && sketch.terrain[t] === T.UNKNOWN);
   };
-  const until = f.changed ?? f.tick;
   let changed = false;
-  for (const [id, o] of sighted) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x, o.y))) sighted.delete(id);
-  for (const [id, m] of chart.marks) if (m.tick <= until && !sketch.marks.has(id) && (f.goneIds?.has(id) || blank(m.x, m.y))) { chart.marks.delete(id); changed = true; }
-  for (const [id, o] of chart.buildings) if (o.tick <= until && !sketch.buildings.has(id) && (f.goneIds?.has(id) || blank(o.x + o.size / 2, o.y + o.size / 2))) {
+  for (const [id, o] of sighted) if (erased(id, o.tick, o, sketch.buildings)) sighted.delete(id);
+  for (const [id, m] of chart.marks) if (erased(id, m.tick, m, sketch.marks)) { chart.marks.delete(id); changed = true; }
+  for (const [id, o] of chart.buildings) if (erased(id, o.tick, centreOf(o), sketch.buildings)) {
     chart.buildings.delete(id); changed = true;
     for (const t of tilesOf(o, N)) if (chart.terrain[t] === T.BUILDING) chart.terrain[t] = T.GRASS; // muuten pohja jäisi näkyviin
   }
@@ -1725,7 +1727,7 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
     const owner = w.players[o.owner], seen = b.sighted.get(o.id);
-    if (seen) seen.tick = w.tick; else b.sighted.set(o.id, { x: o.x + o.size / 2, y: o.y + o.size / 2, tick: w.tick });
+    if (seen) seen.tick = w.tick; else b.sighted.set(o.id, { ...centreOf(o), tick: w.tick });
     b.enemyBuildings.push({ ...outsideOf(w, o), ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}) });
   }
   seeTrails(w, b, lit);
