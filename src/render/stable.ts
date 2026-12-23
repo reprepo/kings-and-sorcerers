@@ -1,17 +1,49 @@
-// Talli: ratsuväki ja kentaurit. Vain art.ts käyttää tätä. (laatikko 320 x 320, keskikohta 160, 200)
+// Talli: ratsuväki ja kentaurit. Pilttuissa ovat joukkojen ratsut: Noblella hevoset, Brutella sotasiat. Vain art.ts käyttää tätä. (laatikko 320 x 320, keskikohta 160, 200)
 import { boulderPile, bruteScaffold, bruteStone, HIDE, HIDE_DARK, IRON_LIGHT, ironBand, LOG, LOG_DARK, LOG_END, logPile, logWall, raggedBanner } from './brute-structures';
 import { INK, type Look } from './drawings';
 import type { Ctx, Pen, Pt } from './pen';
-import { banner, bar, PLANK, plankPile, scaffold, skull, stake, stonePile, teamTone, TIMBER, tone, tusk, type Stage, type Style } from './structures';
+import { banner, bar, partPen, PLANK, plankPile, scaffold, skull, stake, stonePile, teamTone, TIMBER, tone, tusk, type Stage, type Style } from './structures';
 import { shed, shingles, start } from './workshops';
 
-/** Hevosen pää ja kaula, katse vasemmalle. (x, y) on kaulan tyvi. */
-function horse(p: Pen, look: Look, x: number, y: number, s: number, coat: string, mane: string): void {
-  const at = (pts: readonly Pt[]): Pt[] => pts.map(([a, b]) => [x + a * s, y + b * s]);
-  p.shape(at([[-9, 2], [-8, -16], [-13, -20], [-24, -13], [-29, -16], [-28, -23], [-16, -34], [-9, -39], [-6, -46], [-2, -38], [7, -28], [12, -12], [13, 2]]), tone(look, coat), 2.8, INK, 0.45);
-  p.shape(at([[-3, -41], [5, -35], [13, -22], [17, 0], [10, 0], [7, -18], [0, -31]]), look === 'ink' ? INK : mane, 1.6, INK, 0.4);
-  p.oval(x - 12 * s, y - 30 * s, 1.7 * s, 2 * s, INK);
-  p.line(at([[-21, -31], [-17, -19]]), 1.8, look === 'ink' ? INK : '#7a2f22'); // suitset
+/** Hevosen pää ja kaula, katse vasemmalle, samaa näköä kuin ratsuväen hevoset: harja, korvat, silmä, turpa ja suitset.
+ *  (x, y) on kaulan tyvi. pose nyökyttää päätä ja heilauttaa korvaa, lag siirtää sen vaihetta. */
+function horse(c: Ctx, st: Style, x: number, y: number, s: number, coat: string, mane: string, blaze: boolean, lag: number): void {
+  const { look } = st, ink = look === 'ink', p = partPen(c, 736 + lag * 10), t = st.pose === undefined ? 0 : (st.pose + lag) * Math.PI * 2;
+  const nod = st.pose === undefined ? 0 : 0.09 * Math.sin(t) + 0.04 * Math.sin(2 * t), flick = st.pose === undefined ? 0 : Math.max(0, Math.sin(t + 2)) ** 6 * 5;
+  const co = Math.cos(nod), si = Math.sin(nod);
+  // Kaulan tyvi pysyy paikallaan, ja pää kääntyy sitä enemmän, mitä ylempänä kohta on.
+  const at = (pts: readonly Pt[]): Pt[] => pts.map(([a, b]) => { const k = Math.min(1, Math.max(0, (4 - b) / 26)), X = a * co + b * si, Y = b * co - a * si; return [x + (a + (X - a) * k) * s, y + (b + (Y - b) * k) * s]; });
+  const hair = ink ? INK : mane, hide = tone(look, coat);
+  p.shape(at([[-1, -43], [3 + flick, -55], [6, -41]]), hide, 2.4, INK, 0.1); // takimmainen korva
+  p.shape(at([[-11, 6], [-9, -11], [-12, -19], [-19, -14], [-27, -8], [-32, -11], [-33, -19], [-25, -29], [-15, -41], [-7, -45], [3, -41], [11, -27], [16, -9], [18, 6]]), hide, 2.8, INK, 0.5);
+  if (blaze && !ink) p.shape(at([[-14, -39], [-11, -37], [-25, -20], [-30, -20]]), '#f6ecdc', 0, INK, 0.3);
+  if (!ink) p.shape(at([[-32, -19], [-26, -21], [-23, -11], [-27, -8.5], [-32, -11]]), 'rgba(40,24,18,.32)', 0, INK, 0.5); // tumma turpa
+  p.shape(at([[-6, -46], [4, -44], [14, -30], [21, -8], [23, 6], [15, 6], [12, -6], [13, -13], [7, -19], [8, -26], [1, -31], [1, -37]]), hair, 1.8, INK, 0.45);
+  p.shape(at([[-6, -46], [-14, -41], [-18, -33], [-12, -36], [-4, -41]]), hair, 1.4, INK, 0.4); // otsaharja
+  p.shape(at([[-10, -42], [-9 - flick, -54], [-3, -44]]), hide, 2.4, INK, 0.1);
+  const [eye, glint, nose] = at([[-15, -31], [-15.8, -32], [-29.5, -16.5]]) as [Pt, Pt, Pt];
+  p.oval(...eye, 2.3 * s, 2.7 * s, INK); if (!ink) p.oval(...glint, 0.9, 0.9, '#fff');
+  p.oval(...nose, 1.5 * s, 1.1 * s, INK); p.line(at([[-32, -12], [-26, -13]]), 1.5);
+  const strap = ink ? INK : '#8c2f22'; // suitset
+  p.line(at([[-26.5, -28], [-23, -20], [-20.5, -13]]), 2.2, strap); p.line(at([[-23, -20], [-13, -25], [-8, -34], [-5, -43]]), 2, strap);
+}
+/** Sotasian pää ja niska, katse vasemmalle: sama ratsu kuin Bruten ratsuväellä (harjakset, syöksyhampaat, kärsä). Liikkuu kuten horse. */
+function warBoar(c: Ctx, st: Style, x: number, y: number, s: number, coat: string, dark: string, lag: number): void {
+  const { look } = st, ink = look === 'ink', p = partPen(c, 746 + lag * 10), t = st.pose === undefined ? 0 : (st.pose + lag) * Math.PI * 2;
+  const nod = st.pose === undefined ? 0 : 0.1 * Math.sin(t) + 0.05 * Math.sin(3 * t), flick = st.pose === undefined ? 0 : Math.max(0, Math.sin(t + 2)) ** 6 * 5;
+  const co = Math.cos(nod), si = Math.sin(nod);
+  const at = (pts: readonly Pt[]): Pt[] => pts.map(([a, b]) => { const k = Math.min(1, Math.max(0, (8 - a) / 26)), X = a * co + b * si, Y = b * co - a * si; return [x + (a + (X - a) * k) * s, y + (b + (Y - b) * k) * s]; });
+  const hide = tone(look, coat), shadow = ink ? INK : dark, ivory = ink ? '#e3cf9f' : '#f3e6c8';
+  p.shape(at([[-15, -36], [-12, -46], [-6, -41], [-2, -52], [4, -45], [10, -54], [14, -44], [21, -47], [23, -30], [6, -30]]), shadow, 2, INK, 0.1); // harjakset
+  p.within(at([[-10, 6], [-17, -3], [-28, -5], [-36, -8], [-37, -19], [-28, -25], [-18, -35], [-4, -41], [12, -41], [23, -33], [24, 6]]), hide, 2.8, () => {
+    if (!ink) for (const [a, b] of [[4, -30], [12, -24], [6, -16], [15, -10], [4, -4]] as const) p.line(at([[a, b], [a + 4, b + 7]]), 1.8, dark);
+  }, 0.5);
+  p.oval(...at([[-36, -14]])[0]!, 4 * s, 6.2 * s, tone(look, '#c6936c'), 2.4); // kärsä
+  for (const b of [-16.5, -11.5]) p.oval(...at([[-36.8, b]])[0]!, 1 * s, 1.2 * s, INK);
+  p.shape(at([[-19, -4], [-24, -11], [-31, -25], [-24, -20], [-15, -9]]), ivory, 2, INK, 0.4); // syöksyhammas
+  p.shape(at([[-10, -36], [-5 - flick, -50], [3, -36], [-1, -25], [-8, -27]]), shadow, 2.2, INK, 0.35); // korva
+  const [eye, glint] = at([[-18, -25], [-18.8, -26]]) as [Pt, Pt];
+  p.oval(...eye, 2.2 * s, 2.4 * s, INK); if (!ink) p.oval(...glint, 0.9, 0.9, '#fff');
 }
 function hay(p: Pen, look: Look, x: number, y: number, s = 1): void {
   p.shape([[x - 20 * s, y], [x - 16 * s, y - 15 * s], [x - 3 * s, y - 24 * s], [x + 13 * s, y - 17 * s], [x + 21 * s, y]], tone(look, '#e8c65c'), 2.8, INK, 0.5);
@@ -45,7 +77,7 @@ function bruteStable(c: Ctx, st: Style, stage: Stage): void {
   p.within([[36, 250], [38, 164], [92, 110], [146, 164], [146, 256]], tone(look, LOG), 3.6, () => logWall(p, look, 32, 108, 150, 258, 8, 'none'), 0.04);
   p.within([[146, 256], [146, 164], [272, 156], [272, 242]], ink ? '#cdb88a' : '#3a281a', 3.6, () => {
     if (!done) return;
-    horse(p, look, 192, 228, 1.12, '#6f4a2e', '#2c1c12'); horse(p, look, 250, 222, 1.12, '#8f8577', '#37302a');
+    warBoar(c, st, 194, 227, 1.03, '#8a6242', '#4a3122', 0); warBoar(c, st, 253, 221, 1.03, '#84786a', '#40372f', 0.45);
   }, 0.04);
   p.within([[146, 256], [146, 224], [272, 212], [272, 242]], tone(look, LOG_DARK), 3.2, () => logWall(p, look, 144, 208, 276, 258, 3, 'none'), 0.04);
   for (const x of [148, 210, 270]) bar(p, look, [x, 250 - (x - 148) * 0.09], [x, 162 - (x - 148) * 0.05], 6.4, LOG);
@@ -82,7 +114,7 @@ export function drawStable(c: Ctx, st: Style, stage: Stage): void {
   if (!p) return;
   shed(p, look, stage, {
     x0: 38, xm: 146, x1: 270, y: 250, wall: 84, peak: 54, wallColor: '#d9b27a', sideColor: '#c39a62',
-    open: () => { if (done) { horse(p, look, 192, 226, 1.1, '#a8693a', '#4a2a17'); horse(p, look, 250, 220, 1.1, '#e9e0d0', '#a99c86'); } },
+    open: () => { if (done) { horse(c, st, 192, 229, 1.03, '#a8693a', '#4a2a17', true, 0); horse(c, st, 250, 223, 1.03, '#e9e0d0', '#a99c86', false, 0.45); } },
     roof: (r) => {
       shingles(p, r, ink ? null : '#a9743f', ink ? INK : 'rgba(70,40,18,.6)', 4, 10);
       for (const u of [0.08, 0.72]) p.shape([r.at(u, -0.1), r.at(u + 0.2, -0.1), r.at(u + 0.2, 1.1), r.at(u, 1.1)], t.roof, 2.4, INK, 0); // joukkueen raidat

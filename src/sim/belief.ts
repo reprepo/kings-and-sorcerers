@@ -6,7 +6,7 @@ import { canPlaceOn, dropInherited, foodCap, missingFor, queuedFood } from './bu
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
+import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, gearOf, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -1255,6 +1255,11 @@ function drawOwnBuildings(w: World, b: Belief): void {
   if (news) { b.chartVersion++; b.liveTerrainVersion++; }
 }
 
+/** Rakennuksen ulkoasussa näkyvät kehitykset näkymään. Puuttuu, kun näytettävää ei ole. */
+export function gearSeen(w: World, o: Building): { gear?: number } {
+  const { upgrades, research } = w.players[o.owner], gear = o.progress >= 1 ? gearOf(o.kind, upgrades, research) : 0;
+  return gear > 0 ? { gear } : {};
+}
 export function buildingView(o: Building): BuildingView {
   const v: BuildingView = {
     id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
@@ -1303,7 +1308,7 @@ export function loftsOf(w: World, b: Belief): Map<number, PigeonView[]> {
 /** Rakennukset ja varat. Ruoka lasketaan pelaajan tuntemista joukoista, jotta se ei paljasta kaukaista kuolemaa. */
 export function syncHoldings(w: World, b: Belief): void {
   const p = w.players[b.me];
-  b.buildings = w.buildings.filter((o) => mine(b, o)).map(buildingView);
+  b.buildings = w.buildings.filter((o) => mine(b, o)).map((o) => ({ ...buildingView(o), ...gearSeen(w, o) }));
   b.resources = { gold: p.gold, wood: p.wood, foodUsed: knownFoodUsed(w, b), foodCap: foodCap(w, b.me), ...(devRule(w, 'free', b.me) ? { free: true as const } : {}) };
 }
 
@@ -1538,7 +1543,7 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
     b.enemyBuildings.push({
       id, kind, x, y, size, hp, maxHp, progress,
       ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
-      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
+      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
     });
   }
   seeTrails(w, b, lit);
@@ -1609,7 +1614,7 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !grid.rect(o))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o) });
   }
 }
 

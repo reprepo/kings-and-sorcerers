@@ -17,6 +17,7 @@ import * as e from './effects-art';
 import { drawFallen, FALLEN_UNIT, fallenOf } from './fallen';
 import { drawManaFountain } from './fountain';
 import { drawShipyard, HARBOUR_BOX, type DockArt } from './harbour';
+import * as l from './life-art';
 import * as m from './magic-art';
 import * as n from './naval-art';
 import { newCanvas, type Ctx } from './pen';
@@ -81,6 +82,9 @@ type BaseArt =
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.rocket' | 'tracer' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
   | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
   | `flag.rally.${Faction}.${'pole' | 'cloth'}`
+  // Rakennusten elämä (building-life.ts): kuvasta leikatut kohdat, joissa osa liikkuu, irralliset osat ja kehityksistä kertovat lisät
+  | `life.${PatchName}.${number}` | `life.${'flag' | 'rag' | 'sock'}.${number}` | `life.${'pole' | 'bracket' | 'camp' | 'prop' | 'tread' | 'winch' | 'star.noble' | 'star.brute' | 'signal' | 'starlet'}`
+  | `life.gear.${l.GearArt}.${number}` | `life.lore.${l.LoreArt}`
   | 'goal.move' | 'goal.attack' | 'goal.lie' | 'stamp.lie' | 'stamp.lie.en' | 'white' | 'shadow';
 declare const TEAM_ART: unique symbol;
 /** Sama kuva pelaajan värissä n: perusnimi ja pääte @n (PLAYER_COLORS). Vain teamArt tekee näitä. */
@@ -171,6 +175,47 @@ for (const look of LOOKS) {
     }
   }
 }
+
+// ---- Rakennusten elämä ----
+/** Rakennuksen kuvan kohta, joka piirretään uudelleen osan eri asennoissa. poly rajaa sen piirroksen koordinaateissa läpinäkymättömään
+ *  osaan, jossa ei ole joukkueen väriä: silloin sama kuva sopii jokaisen pelaajan rakennuksen päälle ja reuna osuu huomaamatta kohdalleen. */
+interface Patch { kind: keyof typeof HOUSE; faction: Faction; frames: number; poly: readonly (readonly [number, number])[]; at: readonly [number, number] }
+const box = (x0: number, y0: number, x1: number, y1: number): Patch['poly'] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const patch = (kind: Patch['kind'], faction: Faction, frames: number, poly: Patch['poly']): Patch => ({ kind, faction, frames, poly, at: [Math.min(...poly.map((q) => q[0])), Math.min(...poly.map((q) => q[1]))] });
+export const PATCHES = {
+  'saw.noble': patch('lumberMill', 'noble', 9, box(110, 134, 188, 194)),
+  'saw.brute': patch('lumberMill', 'brute', 8, box(152, 131, 203, 186)),
+  'forge.noble': patch('blacksmith', 'noble', 8, box(158, 154, 197, 188)),
+  'forge.brute': patch('blacksmith', 'brute', 8, box(154, 152, 200, 188)),
+  'stable.noble': patch('stable', 'noble', 10, box(152, 178, 266, 212)),
+  'stable.brute': patch('stable', 'brute', 10, box(152, 178, 266, 210)),
+  'gears.noble': patch('workshop', 'noble', 6, [[66, 108], [102, 108], [136, 146], [136, 166], [66, 166]]),
+  'gears.brute': patch('workshop', 'brute', 6, [[66, 110], [102, 110], [138, 150], [138, 169], [66, 169]]),
+  field: patch('farm', 'noble', 8, [[112, 192], [222, 177], [241, 219], [119, 240]]),
+  boars: patch('farm', 'brute', 10, [[112, 191], [220, 178], [239, 221], [120, 240]]),
+} satisfies Record<string, Patch>;
+export type PatchName = keyof typeof PATCHES;
+for (const [name, q] of Object.entries(PATCHES) as [PatchName, Patch][]) {
+  const f = HOUSE[q.kind], [x0, y0] = q.at, w = Math.ceil(Math.max(...q.poly.map((p) => p[0])) - x0), h = Math.ceil(Math.max(...q.poly.map((p) => p[1])) - y0);
+  times(q.frames, (i) => def(`life.${name}.${i}`, w, h, f.px, 0, 0, (w * f.tiles) / f.w, (c) => {
+    c.translate(-x0, -y0);
+    c.beginPath(); q.poly.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.clip();
+    f.draw(c, { look: 'colour', enemy: false, faction: q.faction, pose: i / q.frames }, 'done');
+  }));
+}
+/** Irrallisen osan mittakaava: tämän verran piirroksen yksiköitä ruutua kohti. */
+const LIFE_UNIT = 80;
+const part = (name: ArtName, w: number, h: number, ax: number, ay: number, draw: Def['draw']): void => def(name, w, h, 1, ax, ay, w / LIFE_UNIT, draw);
+times(l.WAVES_OF_CLOTH, (i) => {
+  part(`life.flag.${i}`, 64, 52, 6, 12, (c) => l.drawCloth(c, false, i)); part(`life.rag.${i}`, 64, 52, 6, 12, (c) => l.drawCloth(c, true, i));
+  part(`life.sock.${i}`, 64, 64, 6, 30, (c) => l.drawSock(c, i));
+});
+part('life.pole', 16, 48, 8, 44, l.drawPole); part('life.bracket', 32, 40, 16, 12, l.drawBracket); part('life.camp', 64, 48, 32, 26, l.drawCamp);
+part('life.prop', 48, 48, 24, 24, l.drawProp); part('life.tread', 80, 80, 40, 40, (c) => l.drawSpinWheel(c, false)); part('life.winch', 80, 80, 40, 40, (c) => l.drawSpinWheel(c, true));
+for (const f of FACTIONS) part(`life.star.${f}`, 64, 64, 32, 32, (c) => l.drawStarWheel(c, f === 'brute'));
+part('life.signal', 96, 96, 48, 48, l.drawSignal); part('life.starlet', 32, 32, 16, 16, l.drawStarlet);
+for (const g of l.GEAR_ART) for (const tier of [1, 2, 3]) part(`life.gear.${g}.${tier}`, 64, 64, 32, 58, (c) => l.drawGear(c, g, tier));
+for (const g of l.LORE_ART) part(`life.lore.${g}`, 64, 64, 32, g === 'forbiddenMagic' ? 32 : 58, (c) => l.drawLore(c, g));
 
 /** Rakennuksen kuva. links = muurin naapurit, dock = telakan merenpuoleinen sivu. Vihollisen keskeneräisellä ei ole joukkueen väriä.
  *  color = omistajan aulaväri: valmis rakennus ja oman tai liittolaisen keskeneräinen piirretään sillä. Ilman väriä oma on sininen ja vihollinen punainen. */
