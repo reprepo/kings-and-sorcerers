@@ -125,7 +125,6 @@ export function newScene(scene: string, k: Kit): Extra {
       nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1,
     } as ClimateView;
     return { after: null, hits: null };
-    return { after: null, hits: null };
   }
   if (scene === 'walls') { // oma valossa, vihollinen valossa, vihollinen kartalla, oma musteella
     grass(40, 50, 96, 92); known(40, 50, 96, 92);

@@ -547,9 +547,11 @@ export class Hud {
     });
   }
   private labelAllyRow(row: AllyRow): void {
-    const fi = getLang() === 'fi', to = row.name;
-    for (const a of ['title', 'aria-label']) setAttr(row.gold, a, fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
-    for (const a of ['title', 'aria-label']) setAttr(row.wood, a, fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
+    const to = row.name;
+    for (const [btn, en, fi] of [[row.gold, 'gold', 'kultaa'], [row.wood, 'wood', 'puuta']] as const) {
+      const text = tr(`Send ${DONATE_AMOUNT} ${en} to your ally${to ? ` ${to}` : ''}.`, `Lahjoita ${DONATE_AMOUNT} ${fi} liittolaiselle${to ? ` (${to})` : ''}.`);
+      setAttr(btn, 'title', text); setAttr(btn, 'aria-label', text);
+    }
   }
 
   /**

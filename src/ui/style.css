@@ -1391,7 +1391,6 @@ input::placeholder { color: #75603f; }
 .valheet ol li + li { border-top: 1px solid #3b2a1a33; }
 
 /* ---- Verkkopeli ---- */
-.verkkonappi { margin-top: 8px; min-height: 38px; border-width: 2px; font-size: 16px; font-weight: 600; }
 .kortti.verkko { width: min(1080px, 100%); }
 .kortti.odotus { min-width: 420px; align-items: flex-start; }
 .kortti.odotus progress { width: 100%; height: 12px; accent-color: var(--muste-haalea); }

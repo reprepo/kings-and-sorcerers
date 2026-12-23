@@ -5,7 +5,7 @@ import { canSee, closesIn, hostilesOf, onLand, sideSees } from './combat';
 import { halt } from './movement';
 import { slotsAround, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, seaSpot, tileRect, type Rect } from './places';
-import { ATTACK_AREA_RADIUS, T, idx, inMap, type Vec } from './types';
+import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
 import { STATS, canAttack, canAttackGround, fellsTrees, hitsBuildings, strikesOnOrder } from './units';
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
@@ -54,22 +54,6 @@ function makeSweepPoints(w: World, u: Unit, center: Vec, radius: number): Vec[] 
   const rotated = [...raw.slice(shift), ...raw.slice(0, shift)];
   if (radius > 11) rotated.push(snap(center));
   return rotated;
-}
-
-/** Lähin vaurioitunut oma rakennus alueelta, jakaen työläiset eri kohteille. */
-export function pickAreaRepair(w: World, u: Unit, area: AreaState): Building | null {
-  let best: Building | null = null, bestScore = Infinity;
-  for (const b of w.buildings) {
-    if (b.owner !== u.owner || !b.done || !isDamaged(b) || area.skip.has(b.id)) continue;
-    if (rectDist(area.center, b) > area.radius) continue;
-    let assigned = 0;
-    for (const o of w.units) {
-      if (o.id !== u.id && !o.dead && o.owner === u.owner && o.build?.repair && o.build.unitId === undefined && o.build.id === b.id) assigned++;
-    }
-    const score = dist(u, centreOf(b)) + assigned * SPREAD_WEIGHT;
-    if (score < bestScore) { bestScore = score; best = b; }
-  }
-  return best;
 }
 
 export type AreaRepairTarget = { kind: 'building'; b: Building } | { kind: 'unit'; target: Unit };
@@ -512,6 +496,3 @@ export function advanceAreaGold(w: World, u: Unit, failedTile: number): boolean 
   }
   return false;
 }
-
-/** Varmistaa, ettei piste ole kartan ulkopuolella, kun aluekäskyä luodaan. */
-export const validAreaPoint = (p: Vec, N: number): boolean => inMap(Math.floor(Math.max(0, Math.min(N - 1, p.x))), Math.floor(Math.max(0, Math.min(N - 1, p.y))), N);
