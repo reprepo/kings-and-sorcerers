@@ -45,7 +45,7 @@ Piirto ja käyttöliittymä eivät koskaan näe totuutta, vain `GameView`n. Siks
 
 - Käsky kaukaiselle joukolle synnyttää lähetin lähimmän komentajan luo. Yksi lähetti kiertää kaikki käskyn kaukaiset joukot. Lähettejä on rajattomasti. *(oletus)*
 - Lähetti etsii joukkoa viimeisestä tiedetystä paikasta ja sen jälkeen niistä määränpäistä, joihin joukko on käsketty.
-- Perille päästyään lähetti palaa komentajan luo ja kertoo joukon paikan, kunnon ja tilan. Jos joukkoa ei löydy, se merkitään kateissa olevaksi.
+- Perille päästyään lähetti palaa komentajan luo ja kertoo joukon paikan, kunnon ja tilan. Jos joukkoa ei löydy, se merkitään kateissa olevaksi. Jos joukosta on kuultu muualta lähetin lähdön jälkeen, sitä ei merkitä, mutta pelaaja saa silti ilmoituksen, ettei lähetti löytänyt sitä, ellei uudempi käsky ole jo korvannut vietyä. Laivan matkustajien säännöt ovat `SAARISTO_JA_ILMASOTA.md`:ssä.
 - Vihollinen voi tappaa lähetin. Kuolemasta ei kerrota heti. Vasta kun lähetin olisi pitänyt palata jo aikaa sitten, loki kertoo, ettei sitä ole kuulunut. Myöhästymisraja lasketaan vain siitä, mitä pelaaja tietää (matkan pituus edestakaisin ja reilu vara), joten myös elossa oleva mutta myöhässä oleva lähetti aiheuttaa saman ilmoituksen.
 - Käskyillä on järjestysnumero. Joukko ei tottele vanhempaa käskyä uudemman jälkeen.
 

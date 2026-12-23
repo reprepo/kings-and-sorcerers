@@ -181,7 +181,7 @@ Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen nelj
   * Itsestään joukko käy enintään 3 ruudun päässä olevan laivan kimppuun. Maalla olevat viholliset menevät edelle, eikä laivan perään lähdetä rantaa pitkin. Hyökkäyskäskystä lähdetään.
   * Laiva ja kahlaaja eivät työnnä toisiaan, joten joukko ei voi sulkea laivaa rantaan. *(tarkennus)*
   * Jos jää sulaa tai särkyy rantaruudussa, siinä seisova jää kahlaamaan. Ruutua kauempana oleva hukkuu kuten ennenkin.
-* Laivat lasketaan koneiksi: ne eivät parane itsestään, vaan työläiset korjaavat ne rannasta käsin. Jos tekoälyn korjaus ei auta, laiva on liian kaukana rannasta: tekoäly ajaa sen kerran rantaan ja korjaa sillä välin muita laivoja.
+* Laivat lasketaan koneiksi: ne eivät parane itsestään, vaan työläiset korjaavat ne rannasta käsin. Jos tekoälyn korjaus ei auta, laiva on liian kaukana rannasta: tekoäly ajaa sen rantaan, mutta vain kerran ennen kuin korjaus onnistuu, ja korjaa sillä välin muita laivoja. Vaurioitumaton tyhjä kuljetuslaiva odottaa ulompana, johon rannasta kahlaava ei yllä.
 
 ## 7. Air complex ja ilmajoukot
 
