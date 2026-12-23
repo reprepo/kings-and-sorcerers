@@ -1296,3 +1296,18 @@ Kun kohde oli joen takana ampumamatkan päässä, jousimies juoksi ennen sillan 
 | **Keskiarvo** | **40,6** | **38,1** |
 
 Kaikki 12 ratkesivat ennen ja jälkeen. Brute voitti ennen 6 ja jälkeen 5 ottelua. Yksittäisen ottelun kesto muuttui kumpaankin suuntaan, joten 12 parista ei voi päätellä, että ottelut lyhenivät.
+
+**Aiemmin rantaan ja vain kerran kiertämään.** Jousimies menee nyt omalle rannalleen jo silloin, kun käsketty kohde on kaukana joen takana, ja ryhmä käyttää yhteistä hakua (`shotSteps`). Rannalta kiertämään lähtenyt ei enää käänny takaisin (`banked`). Ennen kantaman rajalla liikkuva kohde käännytti samaa ampujaa jopa yli 20 kertaa 90 sekunnissa, nyt enintään kerran (24 yhdistelmää: 1–9 sekuntia kantamalla ja poissa, siirtymä 1,5–9 ruutua). Jos rannalla ei ole kaikille ampumapaikkaa, loput kiertävät sillan kautta.
+
+Mittaus: vapaa ottelu kuten yllä, kummassakin sama main (86ab30e). Raja päätettiin ennen otteluita: haara ratkaisee enintään yhden ottelun vähemmän kuin main.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 45,4 | 45,4 |
+| h4-f51 | 36,6 | 46,6 |
+| h4-f52 | 53,9 | ei ratkennut (60) |
+| h4-f53 | 45,1 | 37,2 |
+| h4-f54 | 23,9 | 23,0 |
+| h4-f55 | 27,1 | 32,9 |
+
+Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ottelua piteni ainakin viisi minuuttia ja yksi lyheni kahdeksan. Kuudesta parista ei voi päätellä, pidentääkö muutos otteluita.
