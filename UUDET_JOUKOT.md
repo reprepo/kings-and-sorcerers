@@ -133,7 +133,7 @@ Englanniksi **Sorcerer's apprentice**. Huijari, joita jokainen pelaaja saa **yhd
 | Ase | Ei, ei taistele lainkaan | Energiaisku 4–6 |
 | Enimmäismäärä | 1 koko ottelussa | Ei rajaa |
 
-* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (20 manaa) kuten velho. Kaappaus ja väärennös maksavat yhteensä 40–45 manaa, joten täysi mana riittää yhteen huijaukseen kerrallaan. Saapuvan oppilaan 40 manaa riittää heti kaappaukseen ja käskyn väärentämiseen. Kartan väärentämiseen pitää odottaa 10 sekuntia.
+* **Väärentäminen:** oppilas väärentää kaapatun käskyn (15 manaa) tai kartan (ei maksa manaa). Kaappaus maksaa 25 manaa, joten saapuvan oppilaan 40 manaa riittää heti kumpaankin. Kartasta oppilas näkee 50 ruutua ja voi muuttaa 70 ruutua kaappauspaikan ympäriltä (`docs/VAIHE3.md`, Kartan väärentäminen).
 * **Ylennys:** kun magical sanctum on valmis, oppilaan voi ylentää siellä velhoksi: **80 kultaa, 40 puuta ja 1 ruoka lisää**.
   * Ylennys kestää **15 sekuntia**, ja oppilas on sen ajan turvassa sanctumin sisällä.
   * Oppilas kävelee itse sanctumille. Mana säilyy.

@@ -20,7 +20,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja. Käyttäjän päätös: 
 - **Vain palvelin laskee ottelua.** Selain saa pelkän oman pelaajansa `GameView`n ja lähettää vain käskyjä. Seed, totuus ja toisen pelaajan tiedot eivät koskaan lähde palvelimelta ennen ottelun loppua.
 - Viestit: `src/net/protocol.ts`, yhteinen selaimelle ja palvelimelle. Näkymästä lähetetään vain muutokset edelliseen. Isot taulukot (kartta, maasto) lähtevät vain muuttuneilta ruuduilta.
 - Kaistaa saa kulua ottelussa enintään noin 100 kt/s pelaajaa kohti.
-- Palvelin tarkistaa jokaisen viestin: muoto, koko, omat yksiköt ja luvut. Virheellinen viesti hylätään eikä kaada palvelinta. Viestejä saa tulla enintään 60 sekunnissa.
+- Palvelin tarkistaa jokaisen viestin: muoto, koko, omat yksiköt ja luvut. Virheellinen viesti hylätään eikä kaada palvelinta. Viestejä saa tulla enintään 60 sekunnissa. Pitkille käskyjonoille on lisäksi oma raja, joka laskee vaiheet, paikat ja linjojen pituuden (`orderWork`, `hub.ts`).
 - Huone poistuu, kun siellä ei ole ollut ketään 5 minuuttiin.
 
 ## Selain
