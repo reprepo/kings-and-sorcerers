@@ -87,6 +87,19 @@ describe('Erikoisjoukkotutoriaali: vihollisen armeija', () => {
       expect(w.buildings.filter((b) => b.owner === 1 && b.kind === 'cannonTower')).toHaveLength(5);
     }, 60_000);
 
+    it(`${f}: jousimiesten rynnäkkö ei tuhoa leiriä, vaikka ne ampuvat esteiden yli`, () => {
+      const rush = rig(f);
+      rush.army.muster('raid');
+      const us = squad(rush.k, { x: BRIDGE_EAST.x + 0.8, y: BRIDGE_EAST.y + 0.6 }, [['archer', 15], ['shieldBearer', 4], ...(f === 'brute' ? [['giant', 1] as [UnitKind, number]] : [])]);
+      let least = 4;
+      order(rush, us, CAMP);
+      rush.run(120 * TPS, () => {
+        least = Math.min(least, rush.army.campTowers().length);
+        if (rush.w.tick % (5 * TPS) === 0) order(rush, us.filter((u) => !u.dead && !u.active && u.target === 0), CAMP);
+      });
+      expect(least).toBeGreaterThanOrEqual(1);
+    }, 60_000);
+
     it(`${f}: rynnäkkö ei tuhoa leiriä, mutta katapultit ja taikajoukko yhdessä tuhoavat`, () => {
       // Kaikki, mitä pelaajalla voi olla ennen työpajaa.
       const troops: [UnitKind, number][] = [['swordsman', 6], ['spearman', 4], ['archer', 6], ['centaur', 3], ['shieldBearer', 2]];

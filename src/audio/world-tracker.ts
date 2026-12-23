@@ -34,6 +34,8 @@ const ATTACK_LOG: Partial<Record<string, Alarm>> = { kingAttacked: 'kingAttacked
 const KING_LOST: ReadonlySet<string> = new Set(['kingFellPlayOn', 'kingFellEliminated', 'allyKingFell']);
 const NEARBY_LOG_KINDS: ReadonlySet<string> = new Set(['enemiesNearBase', 'enemiesNearKing', 'enemiesNearUnits']);
 
+/** Näin lähellä omaa rakennusta (ruutuina sen keskeltä) lyöty joukko tarkoittaa hyökkäystä tukikohtaan. Sama raja kuin lokin ilmoituksessa vihollisista tukikohdan lähellä. */
+const HOME_RANGE = 14;
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
 /** Laivan tykit, jotka osuvat heti (ei lentävää ammusta): ääni sen mukaan, kuka ampui. */
 const SHIP_GUN_SFX: Partial<Record<UnitKind, SfxName>> = { fighterShip: 'shipGun', antiAirShip: 'shipGun', transportShip: 'shipGun', flagship: 'broadside' };
@@ -422,11 +424,14 @@ export class WorldAudioTracker {
     const threats: Threat[] = [];
     const razed = new Set([...this.prevRazed, ...(view.razed ?? [])]); // itse käsketty tuhoaminen ei ole hyökkäys
 
+    // Hyökkäys alkaa yleensä työläisistä ja puolustajista: tukikohdan hätäkello soi jo niistä eikä vasta rakennuksen osumasta. Muuri ja portti voivat olla kaukana kotoa.
+    const atHome = (p: Vec): boolean => view.buildings.some((b) => b.progress >= 1 && b.kind !== 'wall' && b.kind !== 'gate' && gap(center(b), p) <= HOME_RANGE);
+
     // 1. Oma elävä yksikkö (ei hallittu vihollinen) menetti elinvoimaa.
     for (const u of view.own) {
       if (!u.live || u.thrall || razed.has(u.id)) continue;
       const prev = this.prevOwn.get(u.id);
-      if (prev && prev.live && u.hp < prev.hp) threats.push({ alarm: u.kind === 'commander' ? 'kingAttacked' : 'underAttack', at: { x: u.x, y: u.y } });
+      if (prev && prev.live && u.hp < prev.hp) threats.push({ alarm: u.kind === 'commander' ? 'kingAttacked' : atHome(u) ? 'baseAttacked' : 'underAttack', at: { x: u.x, y: u.y } });
     }
 
     // 2. Oma valmis rakennus menetti elinvoimaa.
@@ -443,7 +448,7 @@ export class WorldAudioTracker {
         if (!prev.live || prev.thrall || prev.kind === 'pigeon' || (prev.kind === 'messenger' && prev.busy)) continue;
         if (ownIds.has(prev.id) || razed.has(prev.id) || this.blewUp(view, prev)) continue; // oma räjähdys ei ole hyökkäys
         const drowned = view.iceBreaks?.some((br) => Math.hypot(br.x - prev.x, br.y - prev.y) <= 1.2) ?? false;
-        if (!drowned && this.hitNear(view, prev)) threats.push({ alarm: 'underAttack', at: { x: prev.x, y: prev.y } });
+        if (!drowned && this.hitNear(view, prev)) threats.push({ alarm: atHome(prev) ? 'baseAttacked' : 'underAttack', at: { x: prev.x, y: prev.y } });
       }
     }
 

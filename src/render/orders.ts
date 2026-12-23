@@ -505,8 +505,11 @@ export class OrderLayer {
       heads.push([tipX, tipY, bx - uy * aw, by + ux * aw, bx + uy * aw, by - ux * aw]);
     }
     if (heads.length) {
+      // Reunat ensin ja täytöt päälle: samaan kohteeseen osoittavien nuolten reunat peittäisivät muuten toistensa kärjet.
       for (const h of heads) g.poly(h);
-      g.fill({ color: TONES.follow, alpha: 0.95 }).stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.8 });
+      g.stroke({ width: Math.max(1.2, 1.4 * px), color: CREAM, alpha: 0.8 });
+      for (const h of heads) g.poly(h);
+      g.fill({ color: TONES.follow, alpha: 0.95 });
     }
     for (const c of targets.values()) {
       g.ellipse(c.x * U, (c.y + 0.12) * U, ringR * U, ringR * 0.6 * U).stroke({ width: haloW, color: CREAM, alpha: 0.75 });

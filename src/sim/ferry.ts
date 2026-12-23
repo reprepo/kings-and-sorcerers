@@ -8,7 +8,8 @@
 //   Jos kukaan ei tullut kyytiin (matkustajat luopuivat tai saivat muun käskyn), lautta palaa lähtöpaikkaansa (ferryEmpty).
 // - lautan uusi käsky perii lautan: matkustajat jatkavat alkuperäistä käskyään kuten ilman lauttaa (kävelevät rantaan), ja
 //   kyydissä jo olevat jäävät kyytiin pelaajan purettaviksi. Poikkeus: autolautan oma käsky maalle koskee sen kyydissä olevia,
-//   ja lautta purkaa heidät sinne (belief.ts, commandUnits). Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
+//   ja lautta purkaa heidät sinne (belief.ts, commandUnits). Jos kaukainen lautta ehti purkaa ennen käskyn tuloa, se hakee
+//   matkustajat takaisin kyytiin (transport.ts, refetch). Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
 // - matkustajien käsky lähtee ennen lautan käskyä. Jos sitä ei voi viedä kenellekään (ei viestinviejää), lauttaa ei kutsuta; jos
 //   lautalle ei jää viejää, matkustajat jatkavat ilman sitä. Lautta odottaa vain niitä, joiden käsky on omistajan tiedon mukaan perillä
 //   tai matkalla.

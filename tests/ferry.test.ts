@@ -112,6 +112,24 @@ describe('autolautta', () => {
     a.until(() => us.every((u) => u.x > 28), 10 * TPS); // rantaan asti
   });
 
+  it('ilmoitus kuljetuksen puuttumisesta pitää paikkansa joka käskyllä: osa palaa ja osa jää, mutta kaikki pääsevät vain rantaan', () => {
+    const orders: ((friend: Unit) => Partial<CommandSpec>)[] = [
+      () => ({ points: [TARGET] }), (friend) => ({ kind: 'follow', targetId: friend.id }), () => ({ kind: 'build', building: 'farm', points: [{ x: 54, y: 30 }] }),
+    ];
+    const ends = orders.map((spec) => {
+      const a = setup(), friend = a.put(0, 'swordsman', TARGET.x, TARGET.y), [u] = squad(a, 1, 'worker');
+      a.me.wood = a.me.gold = 1000;
+      a.command({ unitIds: [u.id], ...spec(friend), ferry: true });
+      expect(formatLogMsg(a.b.log.find((l) => l.msg?.k === 'noFreeCarrier')!.msg!, 'fi')).toBe('Ei vapaata kuljetusalusta: joukot pääsevät vain rantaan asti.');
+      let far = 0;
+      a.run(60 * TPS, () => { far = Math.max(far, u.x); });
+      expect(far).toBeGreaterThan(28);
+      expect(far).toBeLessThan(32);
+      return u.x > 28 ? 'rannassa' : 'palasi';
+    });
+    expect(ends).toEqual(['palasi', 'rannassa', 'rannassa']);
+  }, 60_000);
+
   it('kaukaiselle laivalle ei ole viestinviejää: joukot saavat käskyn sellaisenaan', () => {
     const a = setup();
     const ship = a.put(0, 'transportShip', 38.5, 33.5), us = squad(a, 2);

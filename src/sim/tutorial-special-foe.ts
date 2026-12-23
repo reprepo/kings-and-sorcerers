@@ -90,6 +90,11 @@ const POSTS: readonly Post[] = [
   { role: 'gate', at: { x: 73.5, y: 47.5 }, units: ['spearman', 'spearman', 'swordsman', 'archer'] },
   { role: 'king', at: { x: 77.5, y: 48.5 }, units: ['swordsman', 'swordsman', 'archer', 'archer'] },
 ];
+/** Leirin lisävartijat puolen mukaan. Noblen joukot ovat Brutea heikompia, ja ilman lisäväkeä pelkkä rynnäkkö voisi tuhota sen leirin. */
+const CAMP_EXTRA: Record<Faction, readonly Post[]> = {
+  brute: [],
+  noble: [{ role: 'camp', at: { x: 60.5, y: 47.5 }, units: ['spearman', 'spearman', 'swordsman', 'swordsman', 'archer', 'archer', 'cavalry'] }],
+};
 const FINAL_POSTS: readonly Post[] = [
   { role: 'reserve', at: { x: 75.5, y: 46.5 }, units: ['heavy', 'swordsman', 'swordsman', 'spearman', 'spearman', 'archer', 'archer', 'archer', 'cavalry', 'catapult'] },
   { role: 'king', at: { x: 77.5, y: 44.5 }, units: ['swordsman', 'spearman', 'archer', 'archer'] },
@@ -167,7 +172,7 @@ export class FoeArmy {
     for (const [kind, x, y] of [...FORT, ...FORT_TOWERS, ...CAMP_PLAN]) k.raiseFoe(kind, x, y);
     for (let y = WALL_Y[0]; y <= WALL_Y[1]; y++) k.raiseFoe(GATES.includes(y) ? 'gate' : 'wall', WALL_X, y);
     k.foe.king = k.spawnFoe('commander', FOE_KING, { rooted: true, stance: 'whenAttacked' });
-    for (const p of POSTS) this.man(p);
+    for (const p of [...POSTS, ...CAMP_EXTRA[k.foe.faction]]) this.man(p);
     return k.foe.king;
   }
   private man({ role, at, units }: Post): void {

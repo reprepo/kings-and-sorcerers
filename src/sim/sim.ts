@@ -30,7 +30,7 @@ import { drawSketch } from './scouts';
 import { stunned } from './shield';
 import { moleStep, stepSpies, stepTrails } from './special';
 import { breakIce, updateDiving } from './naval';
-import { boardStep, carryCargo, sinkCargo, unloadAll } from './transport';
+import { boardStep, carryCargo, refetch, sinkCargo, unloadAll } from './transport';
 import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from './types';
 import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
@@ -111,6 +111,7 @@ export function stepScenario(s: Scenario): boolean {
     if ((u.autocast.repair || u.build?.auto) && !u.thrall) autoRepair(w, u);
     if (u.current?.patrol) patrolRepair(w, u); // partioiva työläinen korjaa reitin varrelta
     if (u.current?.escort) chaseLeader(w, u); // lautan matkustajien seurattava voi vaihtaa saarta
+    if (u.current?.mates) refetch(w, u); // kaukaisen lautan uusi käsky voi tulla vasta purun jälkeen
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.current?.kind === 'promote') promoteStep(w, u);

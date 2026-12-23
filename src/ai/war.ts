@@ -2,7 +2,7 @@
 import { FOOD_MAX, isMain } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { combThrough, jobless, fieldFrom, fledFrom, foeBase, foeForgotten, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -447,7 +447,7 @@ function siege(m: Mind, w: War, near: OwnView[], at: Vec): void {
     }
   }
   const next = nextTarget(m, w, at);
-  if (!next) { hunt(m, w, near); return; }
+  if (!next) { if (!combThrough(m)) hunt(m, w, near); return; }
   if (w.sea && seaward(m, w, near, at, next.at)) return; // kohde on toisella saarella
   w.target = next.at;
   order(m, troops, 'attack', [next.at], { returnHome: false, ...(next.id ? { targetId: next.id } : {}) });
