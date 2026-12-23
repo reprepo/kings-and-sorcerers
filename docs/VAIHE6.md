@@ -1009,6 +1009,16 @@ Yllä oleva mittaus koskee vain mannerta ja tehtiin ennen näitä sääntöjä. 
 
 Päärakennuksia 18. minuutilla, vaikea Brute tavallista Brutea vastaan Saaristossa, siemenet saari0–7, pohja main 73c4331: uusi 5, 6, 5, 3, 5, 8, 7, 5 ja main 6, 6, 5, 4, 5, 8, 7, 3, keskiarvo kummallakin 5,5. Raja (enintään 0,5 alle mainin) päätettiin kesken mittauksen, kun viisi siementä oli nähty.
 
+Kaksintaistelut, ostava vastaan main 73c4331, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Raja 45 min, Saaristossa 60 min. Siemen duelli0 molemmilla kartoilla, duelli1 vain Saaristossa.
+
+| Kartta ja rotu | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Manner, molemmat rodut (duelli0) | 4 | 2 | 0 |
+| Saaristo, Brute (duelli0 ja 1) | 1 | 6 | 1 |
+| Saaristo, Noble (duelli0 ja 1) | 4 | 4 | 0 |
+
+Ennalta sovittu raja (enintään 2 tappiota enemmän kuin voittoja 14 ottelussa) täyttyi tasan: 6–8. Saaristossa tulos oli duelli0:lla 2–6 ja sen takia lisätyllä duelli1:llä 3–4–1, yhteensä 5–10–1. Ero voi olla sattumaa, mutta se on väärään suuntaan, ja Brutella selvempi (jako rodun mukaan katsottiin vasta tulosten jälkeen). Mantereen kaksi vaikean Bruten ottelua päättyivät 12. minuutilla ennen yhtäkään kehitystä. Ehdotus: kehitykset vain mantereella, kunnes Saaristoon löytyy sääntö, joka ei heikennä.
+
 **Kesken, ei mainissa.** Punaisia testejä pohjalla 73c4331: `ai-air` (mitta6, ei maihinlaskua), `ai-ffa-end` (h4-f1 ratkeaa 52,3 minuutissa, raja 50; h4-f35 ratkeaa, mutta kuningasta etsitään raunioilta vain 7 s) ja `ai-naval` (saari7, tavallinen–tavallinen, ei ratkea 60 minuutissa). Vertailut mainiin ovat kesken.
 
 ## Laajentuminen Saaristossa (23.12.2026)
