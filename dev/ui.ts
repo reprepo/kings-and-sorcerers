@@ -1,6 +1,6 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
 // Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
-//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate[=winter|thaw] (vuodenaika ja vuorokausi, lumisade tai jään sulamisvaroitus)
+//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate[=winter|thaw] (vuodenaika ja vuorokausi, lumisade tai jään sulamisvaroitus)  &rich (pitkät luvut yläpalkkiin)
 //   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
@@ -30,8 +30,8 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
   const pens = new Map<number, number>(); // milloin hallinta loppui: kesken jäänyt väärennös menee vielä läpi
   const charts = new Map<number, Chart>(), letters = new Map<number, LetterView>();
   const view: GameView = {
-    tick: 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
-    resources: { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { ...NO_UPGRADES, weapons: 1 }, buildings: [], commandAreas: [],
+    tick: q.has('rich') ? 4000 * TPS : 2000, result: null, base: { x: 78.5, y: 79.5 }, commander: { x: 78.5, y: 75.5 }, faction, enemyFaction: faction === 'brute' ? 'noble' : 'brute',
+    resources: q.has('rich') ? { gold: 11550, wood: 11200, foodUsed: 145, foodCap: 200 } : { gold: 900, wood: 600, foodUsed: 24, foodCap: 60 }, upgrades: { ...NO_UPGRADES, weapons: 1 }, buildings: [], commandAreas: [],
     chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() }, chartVersion: 1, mines: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
     lights: [], liveTerrain: truth.slice(), liveTerrainVersion: 1, own: [], enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
   };
