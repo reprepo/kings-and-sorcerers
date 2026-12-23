@@ -111,6 +111,16 @@ describe('lautan uusi kohde matkan aikana', () => {
     click(a, [s], ON.C); a.run(60 * TPS);
     expect(s.cargo.length).toBe(3);
   });
+  it('purkupaikasta jo lähtenyt kaukainen lautta palaa hakemaan matkustajat ja vie heidät klikattuun paikkaan', () => {
+    const { a, s, us } = sailing('C', 'worker');
+    a.until(() => s.cargo.length === 0, 90 * TPS);
+    couriers(a, 4);
+    a.until(() => s.shuttle?.leg === 'home' && !!s.goal && gap(s, ON.C) > 30, 300 * TPS); // vie kuormia kotiin, omistaja luulee työläisten olevan kyydissä
+    expect(a.b.ghosts.get(s.id)!.cargo.length).toBe(3);
+    click(a, [s], ON.B);
+    a.until(() => us.every((u) => isleOf(u) === 'B'), 300 * TPS);
+    expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
+  });
   for (const leg of ['dock', 'home'] as const) it(`sukkulaksi jäänyt kaukainen lautta ei pysähdy keskelle merta (${leg})`, () => {
     const { a, s } = sailing('C', 'worker');
     a.until(() => s.cargo.length === 0, 90 * TPS);
