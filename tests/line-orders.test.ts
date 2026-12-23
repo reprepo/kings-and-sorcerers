@@ -33,6 +33,15 @@ describe('linjakäskyn piirto', () => {
     expect(s.show()).toEqual([]);
   });
 
+  it('jonon edelle otettu käsky ei poista linjaa, joka jatkuu sen jälkeen', () => {
+    const s = setup();
+    give(s, s.spec);
+    give(s, { unitIds: s.ids, kind: 'move', points: [{ x: 24, y: 12 }], first: true });
+    expect(s.show()).toEqual(['move']);
+    s.a.run(TPS * 4);
+    expect(s.show()).toEqual(['move']);
+  });
+
   it('jonon myöhempi linja näkyy jo ennen vuoroaan', () => {
     const s = setup('fight');
     give(s, { unitIds: s.ids, kind: 'move', points: [{ x: 24, y: 24 }], then: [{ kind: 'move', fight: true, points: [MID], line: LINE }] });
