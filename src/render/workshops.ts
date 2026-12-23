@@ -290,13 +290,13 @@ export function gear(p: Pen, look: Look, x: number, y: number, r: number, color:
   for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2 + turn, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
   p.shape(pts, tone(look, color), 3.2, INK, 0); p.oval(x, y, r * 0.36, r * 0.36, look === 'ink' ? INK : '#5a4632', 2.6);
 }
-/** Brute Konepaja: järeä hirsi- ja rautapaja, piikkirataskoneisto, kallo-nosturi ja jykevät puupyörät. */
 /** Päädyn kaksi ratasta pyörivät vastakkaisiin suuntiin. Yksi kierros asentoja vie rattaan hampaan verran eteenpäin. */
 function gearPair(c: Ctx, st: Style, a: [number, number, number, string], b: [number, number, number, string]): void {
   const q = partPen(c, 721), step = ((st.pose ?? 0) * Math.PI * 2) / 9;
   gear(q, st.look, ...a, step); gear(q, st.look, ...b, 0.2 - step);
 }
 
+/** Brute Konepaja: järeä hirsi- ja rautapaja, piikkirataskoneisto, kallo-nosturi ja jykevät puupyörät. */
 function bruteWorkshop(c: Ctx, st: Style, stage: Stage): void {
   const p = start(c, st, stage, 725, true), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
   if (!p) return;

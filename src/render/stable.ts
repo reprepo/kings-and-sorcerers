@@ -5,14 +5,20 @@ import type { Ctx, Pen, Pt } from './pen';
 import { banner, bar, partPen, PLANK, plankPile, scaffold, skull, stake, stonePile, teamTone, TIMBER, tone, tusk, type Stage, type Style } from './structures';
 import { shed, shingles, start } from './workshops';
 
+/** Ratsun pään liike: at siirtää piirroksen pisteet paikoilleen, flick on korvan heilahdus. nod = nyökkäys radiaaneina vaiheesta t,
+ *  loose = miten vapaasti kohta kääntyy (0 = kaulan tyvi pysyy paikallaan, 1 = pää). */
+function headMotion(st: Style, x: number, y: number, s: number, lag: number, nod: (t: number) => number, loose: (a: number, b: number) => number): { at: (pts: readonly Pt[]) => Pt[]; flick: number } {
+  const still = st.pose === undefined, t = still ? 0 : (st.pose! + lag) * Math.PI * 2, co = Math.cos(still ? 0 : nod(t)), si = Math.sin(still ? 0 : nod(t));
+  return {
+    at: (pts) => pts.map(([a, b]) => { const k = Math.min(1, Math.max(0, loose(a, b))), X = a * co + b * si, Y = b * co - a * si; return [x + (a + (X - a) * k) * s, y + (b + (Y - b) * k) * s]; }),
+    flick: still ? 0 : Math.max(0, Math.sin(t + 2)) ** 6 * 5,
+  };
+}
 /** Hevosen pää ja kaula, katse vasemmalle, samaa näköä kuin ratsuväen hevoset: harja, korvat, silmä, turpa ja suitset.
  *  (x, y) on kaulan tyvi. pose nyökyttää päätä ja heilauttaa korvaa, lag siirtää sen vaihetta. */
 function horse(c: Ctx, st: Style, x: number, y: number, s: number, coat: string, mane: string, blaze: boolean, lag: number): void {
-  const { look } = st, ink = look === 'ink', p = partPen(c, 736 + lag * 10), t = st.pose === undefined ? 0 : (st.pose + lag) * Math.PI * 2;
-  const nod = st.pose === undefined ? 0 : 0.09 * Math.sin(t) + 0.04 * Math.sin(2 * t), flick = st.pose === undefined ? 0 : Math.max(0, Math.sin(t + 2)) ** 6 * 5;
-  const co = Math.cos(nod), si = Math.sin(nod);
-  // Kaulan tyvi pysyy paikallaan, ja pää kääntyy sitä enemmän, mitä ylempänä kohta on.
-  const at = (pts: readonly Pt[]): Pt[] => pts.map(([a, b]) => { const k = Math.min(1, Math.max(0, (4 - b) / 26)), X = a * co + b * si, Y = b * co - a * si; return [x + (a + (X - a) * k) * s, y + (b + (Y - b) * k) * s]; });
+  const { look } = st, ink = look === 'ink', p = partPen(c, 736 + lag * 10);
+  const { at, flick } = headMotion(st, x, y, s, lag, (t) => 0.09 * Math.sin(t) + 0.04 * Math.sin(2 * t), (_, b) => (4 - b) / 26); // ylempänä oleva kohta kääntyy enemmän
   const hair = ink ? INK : mane, hide = tone(look, coat);
   p.shape(at([[-1, -43], [3 + flick, -55], [6, -41]]), hide, 2.4, INK, 0.1); // takimmainen korva
   p.shape(at([[-11, 6], [-9, -11], [-12, -19], [-19, -14], [-27, -8], [-32, -11], [-33, -19], [-25, -29], [-15, -41], [-7, -45], [3, -41], [11, -27], [16, -9], [18, 6]]), hide, 2.8, INK, 0.5);
@@ -29,10 +35,8 @@ function horse(c: Ctx, st: Style, x: number, y: number, s: number, coat: string,
 }
 /** Sotasian pää ja niska, katse vasemmalle: sama ratsu kuin Bruten ratsuväellä (harjakset, syöksyhampaat, kärsä). Liikkuu kuten horse. */
 function warBoar(c: Ctx, st: Style, x: number, y: number, s: number, coat: string, dark: string, lag: number): void {
-  const { look } = st, ink = look === 'ink', p = partPen(c, 746 + lag * 10), t = st.pose === undefined ? 0 : (st.pose + lag) * Math.PI * 2;
-  const nod = st.pose === undefined ? 0 : 0.1 * Math.sin(t) + 0.05 * Math.sin(3 * t), flick = st.pose === undefined ? 0 : Math.max(0, Math.sin(t + 2)) ** 6 * 5;
-  const co = Math.cos(nod), si = Math.sin(nod);
-  const at = (pts: readonly Pt[]): Pt[] => pts.map(([a, b]) => { const k = Math.min(1, Math.max(0, (8 - a) / 26)), X = a * co + b * si, Y = b * co - a * si; return [x + (a + (X - a) * k) * s, y + (b + (Y - b) * k) * s]; });
+  const { look } = st, ink = look === 'ink', p = partPen(c, 746 + lag * 10);
+  const { at, flick } = headMotion(st, x, y, s, lag, (t) => 0.1 * Math.sin(t) + 0.05 * Math.sin(3 * t), (a) => (8 - a) / 26); // edempänä oleva kohta kääntyy enemmän
   const hide = tone(look, coat), shadow = ink ? INK : dark, ivory = ink ? '#e3cf9f' : '#f3e6c8';
   p.shape(at([[-15, -36], [-12, -46], [-6, -41], [-2, -52], [4, -45], [10, -54], [14, -44], [21, -47], [23, -30], [6, -30]]), shadow, 2, INK, 0.1); // harjakset
   p.within(at([[-10, 6], [-17, -3], [-28, -5], [-36, -8], [-37, -19], [-28, -25], [-18, -35], [-4, -41], [12, -41], [23, -33], [24, 6]]), hide, 2.8, () => {

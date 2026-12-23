@@ -7,7 +7,7 @@ import { makeOrder, receiveOrder } from './orders';
 import { slotsAround } from './path';
 import { islandAt, isSea } from './regions';
 import { HARBOUR, HOME_SEA, ISLANDS, KNOWLEDGE_SPOT, MEADOW, PLAYER_BASE, type SeaIsland } from './tutorial-sea-map';
-import { StepKit, chk, type FoeOptions, type StepCard, type StepNeed, type TutorialStep } from './tutorial-steps';
+import { StepKit, chk, type FoeOptions, type StepNeed, type TutorialStep } from './tutorial-steps';
 import { idx, inMap, type BuildingKind, type Faction, type TutorialPermissions, type Vec } from './types';
 import { flies } from './units';
 import { dist, type Building, type Unit, type World } from './world';
@@ -24,7 +24,6 @@ export const seaStep = (id: SeaStepId): number => SEA_STEPS.indexOf(id);
 export const SEA_FINALE = SEA_STEPS.length - 1;
 
 export type SeaNeed = StepNeed;
-export type SeaCard = StepCard;
 export type SeaStep = TutorialStep<SeaKit, SeaStepId>;
 export { chk, type FoeOptions };
 
