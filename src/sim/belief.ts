@@ -58,6 +58,7 @@ export interface Ghost {
   trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   duty?: FerryDuty;   // autolautan tehtävä viimeksi tiedettynä (ferry.ts)
+  served?: boolean;   // työläinen, jonka kuormat sukkula viimeksi tiedettynä vei (ferry.ts shuttleOf)
   loads?: { gold: number; wood: number }; // autolautan ruuman kuormat viimeksi tiedettynä, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -559,8 +560,8 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   if (first.kind === 'deliver') {
     const clicked = w.buildings.find((o) => o.id === first.buildingId);
     // Työläinen, jonka kuormat sukkula vie, vie tämänkin sille ja jatkaa keruuta: toista lauttaa ei haeta.
-    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return !!u && shuttleOf(w, u) !== null; };
-    const here = (g: Ghost): boolean => dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying!);
+    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return u ? shuttleOf(w, u) !== null : g.served === true; };
+    const here = (g: Ghost): boolean => served(g) || dropsHere(w, map, undefined, b.me, g, g.carrying!);
     const rides = (g: Ghost): boolean => !g.carrying || (!served(g) && !!clicked && takesLoad(clicked, g.carrying)) || (!here(g) && dropsHere(w, map, undefined, b.me, target, g.carrying));
     const stuck = group.find((g) => g.live && !rides(g) && !here(g)); // kuormalle ei ole paikkaa kummallakaan saarella: työläinen pysähtyy
     if (stuck) say(w, b, { k: 'pathBlocked', who: 'unit' }, 'bad', stuck);
@@ -854,7 +855,7 @@ function recordFar(w: World, b: Belief, order: Order, far: Ghost[], from: Vec): 
 export function noteCourierDeparted(w: World, b: Belief, courier: Unit, order: Order, targets: { id: number; at: Vec; route: RouteLeg[] }[]): void {
   const tripTargets = targets.map((t) => {
     const g = b.ghosts.get(t.id);
-    return g ? { x: g.x, y: g.y, route: g.route } : { x: t.at.x, y: t.at.y, route: t.route };
+    return g ? { x: g.x, y: g.y, route: g.route, rings: b.mapKind === 'archipelago' && g.kind === 'worker' } : { x: t.at.x, y: t.at.y, route: t.route };
   });
   b.expected.push({
     courierId: courier.id, sentAt: w.tick,
@@ -1426,6 +1427,7 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
 
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
+  const served = new Set(w.units.flatMap((c) => (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null ? c.shuttle.workers : [])));
   for (const u of w.units) {
     const primary = contact.get(u.id);
     if (primary === undefined) continue;
@@ -1445,6 +1447,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.stance = o.stance; g.hold = o.hold; g.returnHome = o.returnHome; g.repeat = o.repeat; g.autocast = o.autocast; g.shieldWall = o.shieldWall;
     g.trap = o.trap; g.trapAll = o.trapAll; g.fakeTree = fakeTreeKnown(u, o);
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil; g.duty = dutyOf(o) ?? undefined;
+    if (g.served || served.size > 0) g.served = served.has(u.id);
     g.thrall = held;
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
@@ -1877,12 +1880,13 @@ function knownDistance(chart: Uint8Array, a: Vec, b: Vec, way: Way = 'walk'): nu
 }
 
 /** Kuinka monessa askeleessa viestinviejän pitäisi ehtiä takaisin. Perustuu vain siihen, mitä pelaaja tietää. */
-function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[] }[]): number {
+function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route: RouteLeg[]; rings?: boolean }[]): number {
   const chart = planningMap(b);
   const way: Way = rowsOn(b.mapKind, 'messenger') ? 'row' : 'walk';
   // Samalla käskyllä lähteneet kulkevat yhdessä, joten heistä riittää yksi.
   const legOf = (g: { route: RouteLeg[] }): number => g.route.at(-1)?.seq ?? 0;
   const rest = targets.filter((g, i) => legOf(g) === 0 || targets.findIndex((o) => legOf(o) === legOf(g)) === i);
+  const searched: Vec[] = [];
   let at: Vec = chief, length = 0;
   while (rest.length > 0) {
     const next = rest.reduce((p, q) => (dist(at, q) < dist(at, p) ? q : p));
@@ -1890,6 +1894,9 @@ function tripLimit(b: Belief, chief: Vec, targets: { x: number; y: number; route
     length += knownDistance(chart, at, next, way);
     at = next;
     for (const leg of next.route) for (const p of leg.points) { length += knownDistance(leg.chart, at, p, way); at = p; }
+    // Saaristossa viejä etsii työläistä myös ympyröinä viimeisen paikan ympäriltä (messengers.ts nextLead), osin vedessä.
+    const end = at;
+    if (next.rings && !searched.some((p) => dist(p, end) < RING_SHARED)) { searched.push(vec(end)); length += RING_TRIP; }
   }
   const back = knownDistance(chart, at, chief, way);
   return Math.ceil(((length + back) / STATS.messenger.speed) * LATE_FACTOR) + LATE_EXTRA;
@@ -2035,6 +2042,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
       g.trip = r.trip; g.queue = r.queue; g.duty = r.duty; g.loads = r.loads;
+      if (r.job !== 'gold' && r.job !== 'wood') g.served = false; // uusi käsky vei keruusta
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }

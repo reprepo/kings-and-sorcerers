@@ -232,6 +232,26 @@ export function findPath(nav: Uint8Array, from: Vec, to: Vec, way: Way = 'walk',
   return path.reverse();
 }
 
+/** Ruudut, joihin kävellen pääsee (1 = pääsee), samoilla säännöillä kuin findPath: vinottain vain, kun molemmat kulmat ovat auki. */
+export function walkArea(nav: Uint8Array, from: Vec): Uint8Array {
+  const N = mapSizeOf(nav), open = OPEN.walk, area = new Uint8Array(N * N), stack = new Int32Array(N * N);
+  let n = 0;
+  const start = clampTile(from.y, N) * N + clampTile(from.x, N);
+  area[start] = 1; stack[n++] = start;
+  while (n > 0) {
+    const cur = stack[--n], cx = cur % N, cy = (cur - cx) / N;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = cx + dx, y = cy + dy;
+      if (x < 0 || y < 0 || x >= N || y >= N) continue;
+      const next = y * N + x;
+      if (area[next] === 1 || open[nav[next]] !== 1) continue;
+      if (dx !== 0 && dy !== 0 && (open[nav[cy * N + x]] !== 1 || open[nav[y * N + cx]] !== 1)) continue;
+      area[next] = 1; stack[n++] = next;
+    }
+  }
+  return area;
+}
+
 /** Pysyykö suora kävely a:sta b:hen kuljettavilla ruuduilla, kun joukolla on leveyttä. avoidIce/avoidMud = ei oikaise jään tai mudan (laiva: miinojen) yli. */
 export function lineClear(nav: Uint8Array, a: Vec, b: Vec, way: Way = 'walk', avoidIce = false, avoidMud?: Uint8Array | null, only?: Uint8Array): boolean {
   if (way === 'fly') return true;

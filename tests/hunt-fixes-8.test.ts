@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { settleIn } from '../src/sim/pigeons';
+import { reachableDrop } from '../src/sim/workers';
 import { T, idx, type CommandSpec, type Vec } from '../src/sim/types';
 import { arena, DUEL, type Arena } from './arena';
 
@@ -70,7 +71,31 @@ describe('kuorman vienti työn jälkeen', () => {
   });
 });
 
-it('sukkulan palvelema kaivaja vie kuorman sukkulalle, vaikka toinen laiva olisi vapaana', () => {
+it('kuormaa kantavat työläiset joen väärällä puolella eivät hidasta askelta', () => {
+  const a = away((t) => { for (let y = 0; y < 96; y++) for (let x = 38; x < 41; x++) t[idx(x, y)] = T.WATER; });
+  for (let i = 0; i < 4; i++) a.raise('lumberMill', 4 + i * 6, 32);
+  const us = Array.from({ length: 12 }, (_, i) => { const u = a.put(0, 'worker', 48 + (i % 6), 24 + Math.floor(i / 6)); u.carrying = 'wood'; return u; });
+  a.run(1);
+  const t0 = performance.now();
+  for (const u of us) expect(reachableDrop(a.w, u)).toBeNull();
+  expect(performance.now() - t0).toBeLessThan(250); // ennen yli sekunti
+});
+
+it('viejä, joka etsii kuollutta työläistä ympyröinä, ei ole myöhässä', () => {
+  const isles = (t: Uint8Array): void => { for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) t[idx(x, y)] = (x >= 4 && x <= 30 && y >= 4 && y <= 40) || (x >= 48 && x <= 58 && y >= 52 && y <= 60) ? T.GRASS : T.WATER; };
+  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false, seats: DUEL }), us = [[27, 36], [53, 56]].map(([x, y]) => a.put(0, 'worker', x!, y!));
+  const m = a.put(0, 'messenger', 19, 19);
+  a.run(3);
+  for (const u of us) {
+    u.hp = 0; u.dead = true; a.w.units.splice(a.w.units.indexOf(u), 1); a.w.byId.delete(u.id);
+    a.command({ unitIds: [u.id], kind: 'move', points: [{ x: u.x, y: u.y + 3 }] });
+    a.until(() => m.courier !== null, 100);
+    a.until(() => m.courier === null, 3000);
+  }
+  expect(a.b.log.filter((l) => l.msg?.k === 'courierLate' || l.msg?.k === 'courierLost')).toEqual([]);
+}, 60_000);
+
+for (const far of [false, true]) it(`sukkulan palvelema ${far ? 'kaukainen ' : ''}kaivaja vie kuorman sukkulalle, vaikka toinen laiva olisi vapaana`, () => {
   const isles = (t: Uint8Array): void => { for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) t[idx(x, y)] = y >= 4 && y <= 40 && ((x >= 4 && x <= 30) || (x >= 46 && x <= 70)) ? T.GRASS : T.WATER; };
   const a = arena('true', isles, undefined, { seats: DUEL, seasons: false, dayNight: false, mapKind: 'archipelago', mines: [{ x: 54, y: 20, gold: 5000 } as never] }), k = a.me.king;
   place(k, 48.5, 22.5); k.rooted = true;
@@ -83,10 +108,11 @@ it('sukkulan palvelema kaivaja vie kuorman sukkulalle, vaikka toinen laiva olisi
   a.run(200);
   k.x = k.px = 50;
   a.run(2400);
+  if (far) { a.put(0, 'messenger', 26, 20); k.x = k.px = 27; a.run(3); }
   a.until(() => us.every((u) => u.carrying === 'gold'), 1500);
   a.command({ unitIds: us.map((u) => u.id), kind: 'deliver', buildingId: main.id, points: [{ x: 15.5, y: 15.5 }], ferry: true });
   const before = a.me.gold;
-  a.until(() => a.me.gold >= before + 60, 3600);
+  a.until(() => a.me.gold >= before + 90, 4500);
   expect(us.every((u) => u.gather?.kind === 'gold')).toBe(true);
 }, 60_000);
 

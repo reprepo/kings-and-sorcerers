@@ -7,7 +7,7 @@ import { BUILDINGS, isMain, isShip } from './data';
 import { beingDismantled, canDismantle } from './dismantle';
 import { changeTerrain, follow, halt, plan, steer } from './movement';
 import { REACH, centreOf, centreOfTile, inRect, nearestAshore, nearestDrop, nearestMain, rectDist, ringOf, ringSpot, takesLoad, tileRect, tilesOf, type Rect } from './places';
-import { findPath, lineClear, walkable } from './path';
+import { findPath, lineClear, walkArea, walkable } from './path';
 import { sameIsland } from './regions';
 import { handLoad, islandDrop, shuttleBoard, shuttleDocked, shuttleOf } from './ferry';
 import { boardReach, shoreSpot } from './transport';
@@ -235,11 +235,13 @@ export const canHaul = (w: World, u: Unit): boolean =>
 /** Lähin varasto, jonka viereen pääsee kävellen työläisen oman kartan mukaan. */
 export function reachableDrop(w: World, u: Unit): Building | null {
   const N = w.mapSize, drops = w.buildings.filter((b) => b.owner === u.owner && takesLoad(b, u.carrying!) && (w.mapKind !== 'archipelago' || sameIsland(w.regions, u, centreOf(b))));
+  if (drops.length === 0) return null;
   drops.sort((a, b) => dist(u, centreOf(a)) - dist(u, centreOf(b)) || a.id - b.id);
-  return drops.find((b) => {
-    const spots = ringOf(b, 1, N).filter((t) => walkable(u.nav, t % N, Math.floor(t / N))).map((t) => centreOfTile(t, N)).sort((p, q) => dist(u, p) - dist(u, q));
-    return rectDist(u, b) <= REACH || spots.some((p) => { const end = findPath(u.nav, u, p, 'walk').at(-1); return end !== undefined && rectDist(centreOfTile(end, N), b) <= REACH; });
-  }) ?? null;
+  // Tavallisesti lähimpään pääsee suoraan. Muuten kuljettava alue käydään läpi kerran, ei erikseen joka varastolle ja ruudulle.
+  const end = findPath(u.nav, u, centreOf(drops[0]), 'walk').at(-1);
+  if (rectDist(u, drops[0]) <= REACH || (end !== undefined && rectDist(centreOfTile(end, N), drops[0]) <= REACH)) return drops[0];
+  const area = walkArea(u.nav, u);
+  return drops.find((b) => rectDist(u, b) <= REACH || ringOf(b, 1, N).some((t) => area[t] === 1 && rectDist(centreOfTile(t, N), b) <= REACH)) ?? null;
 }
 
 /** Kuorman vienti omana vaiheenaan (deliver). Jos varaston viereen ei pääse, kuorma viedään seuraavaksi lähimpään, johon pääsee.
