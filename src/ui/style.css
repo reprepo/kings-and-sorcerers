@@ -348,7 +348,9 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .kuva { grid-row: 1; width: 24px; height: 25px; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .nimi { align-self: center; font-size: 12.5px; }
 .kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .ostohinta { grid-column: 1 / -1; }
-.kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(6, 1fr); }
+/* Viisi saraketta: hinta, ruoka ja aika mahtuvat nappiin, ja telakan tuotteet kahdelle riville. Tasan kuusi tuotetta pysyy yhdellä rivillä. */
+.kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.kulma.leveys-3 > .rakennus .ostot:not(.yksin):has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .kulma.leveys-3 > .rakennus .osto > .kuva { width: 30px; height: 31px; }
 .kulma.leveys-3 > .rakennus .ostot:has(> :nth-child(7)) .osto { min-height: 0; }
 .kulma.leveys-3 > .rakennus:has(.osto:nth-child(7)) :is(.vieritys > .selitys, .koulutus > h3:first-child) { display: none; }
@@ -449,7 +451,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .koti .arvo { font-weight: 400; font-size: 13px; }
 /* Toisto mahtuu Partion ja Seisin viereen kahdelle riville: nimi ja sen alla näppäin sekä tila */
 .kaskyt .toisto { display: block; flex: 2 1 130px; white-space: normal; }
-.toisto .arvo::before { content: ' · '; }
+.toisto .arvo::before { content: ' '; }
 /* Rakentaminen ja koulutus: nimi, hinta ja syy, miksi nappi ei ole käytössä */
 .rakenna { display: flex; flex-direction: column; gap: 5px; background: no-repeat left top / 100% 3px var(--viiva-vaaka); padding-top: 8px; }
 .ostot { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
@@ -1157,7 +1159,9 @@ input::placeholder { color: #75603f; }
 .valheet[hidden] + .pino { grid-template-columns: 1fr; }
 .valheet + .pino > button { padding-inline: 6px; }
 .valheet + .pino > p { grid-column: 1 / -1; }
-.valheet + .pino > button:is(:first-child, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
+/* Pariton nappi saa koko rivin: kolmen napin viimeinen, uusintaottelun nappi tekstinsä yllä ja poistuminen, kun huonetta ei ole.
+   Lapsi 1 on tavallisesti piilotettu "Näytä oikea kartta", joten kolmas näkyvä nappi on lapsi 4. */
+.valheet + .pino > button:is(:first-child, :has(+ p), [hidden] + :last-child, [hidden]:first-child ~ :last-child:nth-child(4)) { grid-column: 1 / -1; }
 .valheet ul { margin: 6px 0 8px; padding-left: 20px; }
 .valheet li { margin-bottom: 5px; }
 /* Ottelun jälkeen nämä eivät tee mitään */
@@ -1204,6 +1208,10 @@ input::placeholder { color: #75603f; }
   .valikko-nappi .nimi { font-size: 18px; }
   .modaali-yla h2 { font-size: 27px; }
   .modaali-kortti { padding: 14px 28px 16px; gap: 10px; }
+  /* Verkkopelin aloituskortti mahtuu 650 pikseliin virheineen */
+  .kortti.verkko:not(.huone) { gap: 6px; }
+  .verkko:not(.huone) .palstat { margin-top: 0; }
+  .verkko:not(.huone) :is(.otsake, form .paanappi) { margin-top: 2px; }
   .modaali-yla { padding-bottom: 8px; }
   .modaali-ala { padding-top: 9px; }
   .ottelu-lomake { gap: 10px; }
@@ -1323,7 +1331,8 @@ input::placeholder { color: #75603f; }
 .saajarivi > b { min-width: 2.2em; text-align: center; }
 .muokkaus .saajarivi > button { width: 30px; min-height: 28px; padding: 0; font-size: 17px; line-height: 1; }
 
-.hallitut { position: absolute; right: 12px; top: 74px; width: 190px; padding: 7px 10px 8px; }
+.hallitut { position: absolute; right: 12px; top: 74px; width: max-content; min-width: 190px; max-width: 260px; padding: 7px 10px 8px; } /* pitkätkin nimet kokonaan, esim. Griippiratsastaja */
+.hallitut h3 { margin-bottom: 4px; } /* ensimmäisen rivin kehys ei osu otsikkoon */
 .hallitut button { width: 100%; justify-content: flex-start; padding: 1px 4px; min-height: 28px; border-color: transparent; background: none; font-size: 14px; }
 .hallitut button:hover { background: var(--pergamentti-vaalea); }
 .hallitut .kuva { width: 24px; height: 24px; }
@@ -1363,8 +1372,11 @@ input::placeholder { color: #75603f; }
 .kortti.odotus { min-width: 420px; align-items: flex-start; }
 .kortti.odotus progress { width: 100%; height: 12px; accent-color: var(--muste-haalea); }
 .verkko label { font-weight: 600; font-size: 13px; color: var(--muste-haalea); }
-.verkko .takaisin { align-self: flex-start; }
-.nimirivi { display: grid; grid-template-columns: auto 300px; align-items: center; justify-content: start; gap: 12px; }
+.verkko-ala { display: flex; align-items: center; gap: 18px; }
+.nimirivi { display: grid; grid-template-columns: auto minmax(160px, 300px) auto minmax(180px, 1fr); align-items: center; gap: 12px; }
+.nimirivi > .otsake { margin: 0 0 0 28px; }
+/* Vaihtoehdot täyttävät laatikkonsa kuten yksinpelin valikossa */
+.verkko :is(.pelaajamaara, .palvelin, .pelimuoto, .sijoittelu) > button { flex: 1 1 0; white-space: nowrap; }
 input.koodi { font: 600 24px/1.1 var(--teksti); letter-spacing: 6px; text-transform: uppercase; }
 input.koodi::placeholder { opacity: .45; }
 .huonepaa { display: grid; grid-template-columns: auto 1fr; gap: 44px; align-items: start; background: no-repeat left bottom / 100% 3px var(--viiva-vaaka); padding-bottom: 11px; }
@@ -1439,7 +1451,7 @@ input.koodi::placeholder { opacity: .45; }
   .huone .alarivi > button:last-child { min-height: 38px; }
 }
 
-/* Chat: huoneessa matala kaista asetusten alla, ottelussa tapahtumien välilehtenä */
+/* Chat: huoneessa asetusten alla, ottelussa tapahtumien välilehtenä */
 .viestit { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .viestit ol { list-style: none; margin: 0; padding: 4px 6px; overflow-y: auto; overflow-wrap: anywhere; font-size: 14px; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; user-select: text; -webkit-user-select: text; }
 .viestit li { padding: 2px 0; }
@@ -1448,9 +1460,11 @@ input.koodi::placeholder { opacity: .45; }
 .viestit li.oma b { color: var(--sininen); }
 .viestit form, .palstat .viestit form { display: flex; flex-direction: row; gap: 6px; }
 .viestit input { font-size: 15px; padding: 3px 8px; min-width: 0; }
-.huone .viestit { flex: none; display: grid; grid-template-columns: 1fr 340px; gap: 10px; align-items: end; }
-.huone .viestit ol { height: 70px; border: 1px solid #3b2a1a66; background: #f3e8cc80; }
-@media (max-height: 800px) { .huone .viestit ol { height: 44px; } }
+/* Huoneen kortti käyttää ikkunan korkeuden, ja kaikki ylimääräinen tila menee keskustelulle. Viestien määrä ei muuta kortin kokoa. */
+.kortti.huone { min-height: min(100vh - 20px, 1000px); }
+.huone .viestit { flex: 1 1 78px; min-height: 78px; display: grid; grid-template: minmax(0, 1fr) / 1fr 340px; gap: 10px; align-items: end; }
+.huone .viestit ol { align-self: stretch; border: 1px solid #3b2a1a66; background: #f3e8cc80; }
+@media (max-height: 800px) { .huone .viestit { flex-basis: 52px; min-height: 52px; } } /* kaksi riviä ja kehys */
 .loki .viestit { padding-right: 6px; }
 .loki .viestit ol { height: 84px; }
 .lokivalinta { margin: 0 6px 6px 0; }
