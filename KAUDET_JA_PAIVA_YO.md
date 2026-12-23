@@ -114,9 +114,9 @@ Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) j
 1. **`iceBreak`:** Terävä jään rasahtelu + syvä veden molskahdus, kun sulava jää hukuttaa joukkoja (tilaäänellä paikasta, kun näkyvissä).
 2. **`iceThaw`:** Matala jään narahdus/varoitusääni kevään sulamisvaroituksen alkaessa.
 3. **`dawn` \& `dusk`:** Hillityt, tunnelmalliset merkkiäänet aamunkoiton ja yön laskeutumisen hetkellä.
-4. **Hyökkäysvaroitukset** (`src/audio/alarms.ts`): **`kingAttacked`**, kun kuningas ottaa vahinkoa, **`baseAttacked`**, kun rakennukseen hyökätään, ja **`underAttack`**, kun joukkoihin hyökätään.
-   * Sama paikka (14 ruudun säde) varoittaa uudestaan aikaisintaan 12 s (kuningas), 20 s (rakennus) tai 30 s (joukot) päästä. Eri paikoissakin varoitusten väli on vähintään 5 s, mutta tärkeämpi kohde ohittaa molemmat rajat.
-   * Ääni tulee hyökkäyksen suunnasta. Joukkojen ja rakennusten varoitus on hiljaisempi, jos taistelu näkyy ruudulla. Musiikki ja muut äänet vaimenevat varoituksen ajaksi.
+4. **Hyökkäysvaroitukset** (`src/audio/alarms.ts`): **`kingAttacked`**, kun kuningas ottaa vahinkoa, **`baseAttacked`**, kun rakennukseen hyökätään tai joukkoa lyödään enintään 14 ruudun päässä omasta valmiista rakennuksesta (muuria ja porttia ei lasketa), ja **`underAttack`**, kun joukkoja lyödään muualla.
+   * Sama paikka (14 ruudun säde) varoittaa uudestaan aikaisintaan 12 s (kuningas), 20 s (tukikohta) tai 30 s (joukot muualla) päästä. Eri paikoissakin varoitusten väli on vähintään 5 s, mutta tärkeämpi kohde ohittaa molemmat rajat.
+   * Ääni tulee hyökkäyksen suunnasta. Joukkojen ja tukikohdan varoitus on hiljaisempi, jos taistelu näkyy ruudulla. Musiikki ja muut äänet vaimenevat varoituksen ajaksi.
 5. **`enemySpotted`** ja **`buildingLost`:** lähellä näkyvä vihollinen ja tuhoutunut oma rakennus. Vihollisen näkymisestä ei soi ääntä, jos samasta paikasta soi hyökkäysvaroitus alle 5 s sitten.
 
 \---
