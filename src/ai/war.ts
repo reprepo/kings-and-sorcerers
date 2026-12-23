@@ -1,8 +1,8 @@
 // Armeija: milloin lähdetään, mitä reittiä, miten piiritys etenee ja milloin vetäydytään.
-import { FOOD_MAX, isMain } from '../sim/data';
+import { FOOD_MAX, isMain, trainInfo } from '../sim/data';
 import { MAP_SIZE, T, type OwnView, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, explore, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace } from './geo';
-import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
+import { jobless, fieldFrom, fledFrom, foeBase, foeKing, foeLost, foePower, foesNear, hasFreeMessenger, isGone, lightMul, lit, minute, noteAsked, order, powerOf, sightMul, thawWarning, towersNear, unitCount, type FoeBuilding, type Mind } from './mind';
 import { canFly, warnedOf } from './post';
 import { newsAge } from './scouting';
 import { SPEED, foodOf, isTower, towerValue } from './stats';
@@ -104,9 +104,28 @@ function gatherAtHome(m: Mind, w: War): void {
     w.unstuckAt = m.tick;
     const field = fieldFrom(m, 'home', m.home);
     order(m, m.soldiers.filter((u) => u.live && u.state === 'blocked' && !w.force.has(u.id) && gap(u, spot) > 6 && onHome(m, w, u) && reaches(field, u)), 'move', [spot], { returnHome: false });
+    callStrays(m, w);
   }
   const far = m.minis.filter((u) => jobless(m, u) && gap(u, m.home) > 7 && onHome(m, w, u));
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
+}
+
+/** Onko jossain rakennuksessa tuote valmistumassa. Maksamaton odottaa kultaa: jos sitä ei enää tule, se odottaisi ikuisesti. */
+const producing = (m: Mind): boolean => m.v.buildings.some((b) => b.queue.some((q) => !q.unpaid));
+
+const STRAY = MINUTE, CALL_AGAIN = 90 * SECOND, STRAY_GROUP = 10;
+/**
+ * Kauas jääneet kutsutaan kyyhkyllä kotiin, kun viestinviejiä ei ole eikä niihin ole varaa: kukaan muu ei enää saisi heihin
+ * yhteyttä, ja armeija olisi menetetty. Viimeksi nähty ryhmä ensin. Kaatuneiksi heidät uskotaan, jos kutsu ei tuo heitä (isGone).
+ */
+function callStrays(m: Mind, w: War): void {
+  if (m.v.own.some((u) => u.kind === 'messenger' && !u.thrall && !isGone(m, u))) return;
+  if (m.main && m.v.resources.gold >= trainInfo('messenger', m.v.faction).cost.gold) return;
+  const strays = m.soldiers.filter((u) => !u.live && !u.trap && !w.force.has(u.id) && m.tick - u.seenAt > STRAY && m.tick - (m.asked.get(u.id)?.last ?? -1e9) > CALL_AGAIN && onHome(m, w, u));
+  const last = least(strays, (u) => m.tick - u.seenAt);
+  if (!last) return;
+  const group = strays.filter((u) => gap(u, last) < STRAY_GROUP);
+  if (canFly(m, group, true) && order(m, group, 'move', [rally(m)], { returnHome: true }, true)) noteAsked(m, group);
 }
 
 /** Vihollisen voima sellaisena kuin sen voi arvata: nähdyt joukot, tornit, kuningas ja se, mitä sen jälkeen on ehtinyt syntyä. */
@@ -178,7 +197,7 @@ function consider(m: Mind, w: War): void {
   const { skill } = m;
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
   const waited = m.tick - w.phaseAt;
-  const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
+  const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !producing(m) && m.v.resources.gold < Math.max(80, m.reserve.gold);
   const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32 && onHome(m, w, u)) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
   const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
@@ -525,7 +544,7 @@ function losing(m: Mind, w: War, near: OwnView[], at: Vec): boolean {
   const king = foeKing(m);
   if (king?.seen && king.health < 0.4 && gap(king, at) < 8) return false; // enää vähän
   const theirs = foePower(m, foes) + sum(towersNear(m, at, 9), (b) => towerValue(b.kind) * 0.8), mine = powerOf(m, near.filter((u) => gap(u, at) < 14)) + powerOf(m, m.minis.filter((u) => u.live && gap(u, at) < 12));
-  if (theirs < 120 && m.v.resources.gold < 60 && !m.v.buildings.some((b) => b.queue.length > 0)) return false;
+  if (theirs < 120 && m.v.resources.gold < 60 && !producing(m)) return false;
   if (mine > theirs * (m.skill.focus ? 0.62 : 0.4)) return false;
   w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 45 : m.skill.attackRest) * SECOND);
   return true;
