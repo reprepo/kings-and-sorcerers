@@ -1,6 +1,6 @@
 // Autolautan kohtaamispaikka: joukko ja kuljetus lähtevät toisiaan vastaan, ja paikka lasketaan vain omistajan tiedoista.
 import { describe, expect, it } from 'vitest';
-import { ferryDrop, planFerry, type Carrier, type Rider } from '../src/sim/ferry';
+import { chartRegions, ferryDrop, planFerry, type Carrier, type Rider } from '../src/sim/ferry';
 import { T, TPS, idx, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { arena, gap, type Arena } from './arena';
@@ -75,6 +75,18 @@ describe('lautta ja joukko kohtaavat', () => {
       expect(plan.trips[0].pickup.x).toBeLessThan(33);
       expect(plan.trips[0].drop.x).toBeGreaterThan(44);
       expect(plan.trips[0].carrier).toEqual(c);
+    });
+    // Lähin tunnettu vesi on kahden ruudun tasku tuntemattoman vyön sisällä: siltä ei pääse kummankaan saaren rantaan.
+    const pocket = (t: Uint8Array): void => { fog(t); t[idx(38, 40)] = T.UNKNOWN; for (const y of [37, 43]) t[idx(38, y)] = T.GRASS; t[idx(37, 40)] = t[idx(38, 40)] = T.WATER; };
+    for (const [where, at] of [['vieressä', ship(36.5, 40.5)], ['taskussa', ship(37.5, 40.5)]] as const) it(`irrallinen vesitasku, laiva ${where}: purku- ja noutoranta löytyvät avomereltä`, () => {
+      const r = chartRegions(map(pocket));
+      expect(r.sea[idx(37, 40)]).not.toBe(0);
+      expect(r.sea[idx(37, 40)]).not.toBe(r.sea[idx(33, 40)]);
+      expect(ferryDrop(map(pocket), to, at)).toEqual(ferryDrop(map(), to, at));
+      const plan = planFerry(map(pocket), to, [rider(1, 29.5, 40.5)], [at])!;
+      expect(plan.stranded).toEqual([]);
+      expect(plan.trips[0].pickup.x).toBeLessThan(33);
+      expect(plan.trips[0].drop.x).toBeGreaterThan(44);
     });
     it('maan ympäröimä tuntematon lampi ei kelpaa mereksi', () => {
       const pond = (t: Uint8Array): void => { isles(t); for (let y = 38; y <= 42; y++) for (let x = 10; x <= 14; x++) t[idx(x, y)] = T.UNKNOWN; };

@@ -427,7 +427,7 @@ export const mapKindName = (k: MapKind, lang: Lang = currentLang): string =>
 export const MAP_KIND_TEXTS_EN = {
   map: 'Map',
   classicHelp: 'One landmass with rivers and bridges.',
-  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island.',
+  archipelagoHelp: 'Open sea and separate islands. Everyone starts on their own island. There are always two more starting islands than players.',
   sizeRule: 'Archipelago requires at least a large map.',
   practiceRule: 'The practice enemy is not available on Archipelago.',
   sizeChanged: 'The map size changed to Large because Archipelago requires at least a large map.',
@@ -436,7 +436,7 @@ export const MAP_KIND_TEXTS_EN = {
 export const MAP_KIND_TEXTS_FI = {
   map: 'Kartta',
   classicHelp: 'Yhtenäinen maa, jossa on jokia ja siltoja.',
-  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan.',
+  archipelagoHelp: 'Avomerta ja erillisiä saaria. Jokainen aloittaa omalta saareltaan. Aloitussaaria on aina kaksi enemmän kuin pelaajia.',
   sizeRule: 'Saaristo vaatii vähintään suuren kartan.',
   practiceRule: 'Harjoitusvihollinen ei ole käytettävissä Saaristossa.',
   sizeChanged: 'Kartan koko vaihtui suureksi, koska Saaristo vaatii vähintään suuren kartan.',

@@ -25,7 +25,7 @@ function afloat() {
 describe('velhon oppilas scoutin veneessä, kun kotimatka keskeytyy', () => {
   it('merelle pysäytetty scout jatkaa kotiin ja tuo oppilaan rantaan', () => {
     const { s, w, p, scout, pupil } = afloat();
-    for (let i = 0; i < 2 * TPS; i++) stepScenario(s);
+    for (let i = 0; i < TPS; i++) stepScenario(s); // vene ehtii rantaan noin kahdessa sekunnissa
     expect(scout.rowing).toBe(true);
     // Pelaajan oma käsky katkaisee kotimatkan keskelle merta.
     receiveOrder(w, scout, makeOrder(w, 0, { unitIds: [scout.id], kind: 'stop', points: [] }, [scout], scout.nav.slice()));

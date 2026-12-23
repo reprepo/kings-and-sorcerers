@@ -15,7 +15,7 @@ import { BUILDINGS, cargoSize, isMachine, isMain, missingResearch, TRANSPORT_SLO
 import { T, type BuildingKind, type BuildingView, type OwnView, type QueueStep, type TrainableKind, type Vec } from '../sim/types';
 import type { Threat } from './defence';
 import { MINUTE, SECOND, centreOf, clampPoint, distanceTo, gap, least, middle, openNear, pointOf, sum, tileAt, toward } from './geo';
-import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Foe, type Mind } from './mind';
+import { fieldFrom, foeKing, foeSite, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Foe, type Mind } from './mind';
 import { AA_TOWER, airValueOf, flies, foodOf, isRaider, towerValue, valueOf } from './stats';
 import { forceOf, homeTroops, rally, type War } from './war';
 
@@ -285,7 +285,7 @@ const BOARDERS: readonly string[] = ['cavalry', 'swordsman', 'giant', 'centaur',
 
 /** Maihinlaskun paikka: kohde (kuningas, päärakennus työläisineen tai muu rakennus) ja sen takana oleva laskeutumispaikka. */
 export function landingSpot(m: Mind, power: number, from: Vec): { target: Vec; drop: Vec; score: number } | null {
-  const reach = fieldFrom(m, 'home', m.home), base = foeBase(m);
+  const reach = fieldFrom(m, 'home', m.home), base = foeSite(m);
   const options: { target: Vec; worth: number }[] = [];
   const king = foeKing(m);
   if (king && m.tick - king.tick < 90 * SECOND) options.push({ target: { x: king.x, y: king.y }, worth: 30 });
@@ -317,8 +317,8 @@ export function landingSpot(m: Mind, power: number, from: Vec): { target: Vec; d
 }
 
 /** Kuljettava paikka kohteen takana (vihollisen tukikohdan puolelta katsottuna), muttei aivan tornien alla. */
-function landingPoint(m: Mind, target: Vec, base: Vec): Vec | null {
-  const away = gap(target, base) > 3 ? toward(target, base, -5) : toward(target, m.home, -5);
+function landingPoint(m: Mind, target: Vec, base: Vec | null): Vec | null {
+  const away = base && gap(target, base) > 3 ? toward(target, base, -5) : toward(target, m.home, -5);
   const tries = [away, toward(target, m.home, 5), { x: target.x + 5, y: target.y }, { x: target.x - 5, y: target.y }, { x: target.x, y: target.y + 5 }, { x: target.x, y: target.y - 5 }];
   for (const p of tries) {
     const q = clampPoint(p, m.mapSize, 3), t = m.land[tileAt(q, m.mapSize)];
@@ -456,12 +456,12 @@ function refugeByAir(m: Mind, k: Vec, threat: Threat): Vec | null {
   const mains = m.v.buildings.filter((b) => isMain(b.kind) && b.progress === 1).map(centreOf).filter((c) => gap(c, threat.at) > 22 && safe(c));
   const main = least(mains, (c) => gap(c, k));
   if (main) return { x: main.x - m.front.x * 3, y: main.y - m.front.y * 3 };
-  const base = foeBase(m);
+  const base = foeSite(m);
   let best: Vec | null = null, score = -Infinity;
   for (const r of [24, 32]) for (const [dx, dy] of DIRS) {
     const p = clampPoint({ x: k.x + dx * r, y: k.y + dy * r }, m.mapSize, 4), t = m.land[tileAt(p, m.mapSize)];
     if (t !== T.GRASS || !safe(p)) continue;
-    const s = Math.min(gap(p, threat.at), 30) + Math.min(gap(p, base), 40) * 0.5;
+    const s = Math.min(gap(p, threat.at), 30) + (base ? Math.min(gap(p, base), 40) * 0.5 : 0);
     if (s > score) { best = p; score = s; }
   }
   return best;

@@ -185,9 +185,13 @@ function begin(w: World): void {
  * Alussa palaava scout tutkii oman saaren rannat kahden lähimmän vapaan saaren suunnalta. Piirros on aina tosi.
  */
 function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: boolean, count: number | undefined): Scenario {
-  const map = generateArchipelago(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', count);
+  // Epätasaiset puolet (esim. 4 vs. 2): kartan luonti sijoittaa liittolaiset vierekkäin, ja paikat jaetaan puolen mukaan järjestyksessä.
+  const sided = !ffa && !teams && count !== undefined, grouped = sided && setup.teamSpawn !== 'random';
+  const sizeOf = (team: number): number => setup.players.filter((p) => p.team === team).length;
+  const map = generateArchipelago(setup.seed, teams, mapSize, setup.teamSpawn ?? 'sides', count, grouped ? [sizeOf(0), sizeOf(1)] : undefined);
   const rng = new Rng(`${setup.seed}/ottelu`);
-  const bases = basesOf(setup, map, ffa, teams, !ffa && !teams && count !== undefined);
+  const slot = [0, sizeOf(0)];
+  const bases = grouped ? setup.players.map((p) => map.bases[slot[p.team]++]) : basesOf(setup, map, ffa, teams, sided);
   const w = createWorld(
     map.terrain, setup.players.map((p, i) => ({ ...p, base: bases[i] })), map.mines, rng, [], ffa, climateOf(setup), undefined,
     { mapKind: 'archipelago', islands: map.islands },
@@ -199,14 +203,15 @@ function createIslands(setup: MatchSetup, mapSize: number, ffa: boolean, teams: 
 }
 
 /**
- * Scoutin tutkimat paikat Saaristossa sillan paikkojen muodossa: near = oman saaren rantaruutu lähimpänä vapaata saarta,
+ * Scoutin tutkimat paikat Saaristossa sillan paikkojen muodossa: near = oman saaren rantaruutu lähimpänä vapaata saarta (ei aloitussaarta),
  * far = sen saaren lähin ranta (scout näkee vastarannan salmen yli). Sillan ruutuja ei ole.
  */
 function shoresOf(w: World, islands: readonly IslandSpec[], p: Player): { first: BridgeSite; second: BridgeSite } {
   const N = w.mapSize, { island } = w.regions, own = island[tileOf(p.base, N)];
   const centre = (t: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
-  // Jokaiselle vapaalle saarelle sen lähin ruutu aloituspaikasta.
-  const near = islands.filter((s) => s.player === null).map((s) => {
+  // Jokaiselle vapaalle saarelle sen lähin ruutu aloituspaikasta. Aloitussaaret ohitetaan, myös tyhjät: muuten kohteen valinta
+  // kertoisi, mitkä niistä ovat käytössä.
+  const near = islands.filter((s) => s.kind !== 'start').map((s) => {
     const id = island[tileOf(s.at, N)];
     let best = -1, bestD = Infinity;
     for (let t = 0; t < island.length; t++) {
