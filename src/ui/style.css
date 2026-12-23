@@ -329,6 +329,16 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) > .taistelu { grid-area: 2 / 2; }
 .kulma.leveys-3 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 3 / 2 / 5 / 3; }
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) .lajit.tiivis { grid-template-columns: repeat(3, 1fr); }
+/* Rakennusvalikko leveään palstaan: tiedot ja käskyt | rakentaminen ja käytöstila. Pelin alussa jokaisessa napissa lukee, mitä se vaatii. */
+.kulma.rakentaja > .paneeli:has(> .vieritys > .tiedot) { grid-template-columns: 330px minmax(0, 1fr); }
+.kulma.rakentaja > .paneeli > .kaskyt { gap: 4px; }
+.kulma.rakentaja > .paneeli > .kaskyt button { min-height: 34px; padding-block: 3px 7px; }
+.kulma.rakentaja .tiedot { grid-area: 2 / 1; }
+.kulma.rakentaja .toimet { grid-area: 2 / 2 / 4 / 3; }
+.kulma.rakentaja .taistelu { grid-area: 4 / 2; }
+.kulma.rakentaja > .paneeli > .kaskyt { grid-area: 3 / 1 / 5 / 2; }
+.kulma.rakentaja .rakenna .ostot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kulma.rakentaja .rakenna .ostot:has(> [hidden]) > .osto:nth-child(8) { grid-column: span 2; } /* seitsemän rakennusta: viimeinen täyttää rivin */
 /* Todella monta lajia: käskyt peräkkäin samoille riveille */
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt { flex-flow: row wrap; }
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt > div:not([hidden]) { display: contents; }
@@ -383,7 +393,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.revittu > .pergamentti { background: none; border-color: transparent; box-shadow: none; }
 .kulma.revittu > .paneeli:not([hidden]) ~ .pikavalinnat { background: no-repeat center top / calc(100% - 20px) 3px var(--viiva-vaaka); }
 .paneeli header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.paneeli header h2 { white-space: nowrap; font: 600 18px/1.2 var(--teksti); }
+.paneeli header h2 { min-width: 0; font: 600 18px/1.2 var(--teksti); }
 .yhteydet { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .merkki { font-size: 13px; padding: 1px 7px; border: 1.5px solid; border-radius: 3px; white-space: nowrap; }
 .merkki.yhteys { background: var(--vihrea); border-color: var(--vihrea); color: #fdf6e2; }
