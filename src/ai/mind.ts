@@ -1,8 +1,8 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, isShip, satisfiesBuilding, type Cost } from '../sim/data';
-import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
+import { MAP_SIZE, T, islandAnchors, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, reaches, tileAt, type Field } from './geo';
-import { islesOf, ringHomes, type Isles } from './isles';
+import { islesOf, type Isles } from './isles';
 import type { Skill } from './levels';
 import { byWing } from './post';
 import { Dice } from './rng';
@@ -43,7 +43,7 @@ export interface Mind {
   clearedFoes: Map<number, number>; clearedBuildings: Map<number, number>; // tyhjäksi todettu piirrosmerkintä ei palaa kummittelemaan
   doubts: Doubt[];
   foeSeenAt: number;            // milloin vihollisen tukikohdasta on viimeksi saatu tietoa, -1 = ei koskaan
-  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Mantereella spawnAnchors, Saaristossa ringHomes), järjestys ei muutu
+  readonly homeSpots: readonly Vec[]; // muiden pelaajien mahdolliset aloituspaikat (Mantereella spawnAnchors, Saaristossa islandAnchors), järjestys ei muutu
   homeOwners: Map<number, PlayerId>; // aloituspaikan (homeSpots-indeksi) omistaja: paikka, jolla on sen vanhin nähty päärakennus, on sen kotipesä
   homeIds: Map<number, number>;  // aloituspaikka → päärakennus, jonka perusteella omistaja kirjattiin (pienin id = vanhin)
   ruins: Map<PlayerId, Vec>;    // kunkin vihollisen tuhotuksi todettu kotipesä tai sen jälkeen muualla tuhottu päärakennus (fledFrom)
@@ -73,9 +73,9 @@ export interface Mind {
 export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   const v = game.view(), king = v.own.find((u) => u.kind === 'commander'), start = king ? { x: king.x, y: king.y } : { ...v.base };
   const mapSize = v.mapSize ?? (v.liveTerrain.length >= 4 ? mapSizeOf(v.liveTerrain) : MAP_SIZE), N2 = mapSize * mapSize;
-  // Saaristossa aloitussaaret ovat kehällä tasavälein; muualla aloituspaikat ovat kiinteät.
+  // Kartan säännöt kertovat kaikille mahdolliset aloituspaikat. Niitä on enemmän kuin pelaajia, joten mikään niistä ei ole tieto.
   const islands = v.mapKind === 'archipelago', players = v.players?.length ?? (v.ally ? 4 : 2);
-  const homeSpots: Vec[] = (islands ? ringHomes(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
+  const homeSpots: Vec[] = (islands ? islandAnchors(start, mapSize, players) : spawnAnchors(mapSize)).filter((p) => gap(p, start) > 16);
   const foeHomes = [...homeSpots];
   for (let i = foeHomes.length - 1; i > 0; i--) {
     const j = Math.floor(dice.next() * (i + 1));
@@ -436,23 +436,10 @@ const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): 
  */
 function searchAgain(m: Mind): void {
   const seen = (p: Vec): number => Math.max(...m.wiped.map((c) => (gap(c, p) <= 16 ? c.tick : -1)), m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
-  const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
+  const all = m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
   keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
 }
-/** Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi. Kun vihollinen ei kartan mukaan ole siellä, se voi olla millä tahansa isolla saarella. */
-function isleGuesses(m: Mind): Vec[] {
-  if (!m.isles) return [];
-  const { id, tiles, count } = m.isles, N = m.mapSize, sum = Array.from({ length: count + 1 }, () => ({ x: 0, y: 0 }));
-  for (let i = 0; i < id.length; i++) if (id[i] !== 0) { sum[id[i]!]!.x += i % N; sum[id[i]!]!.y += Math.floor(i / N); }
-  const out: Vec[] = [];
-  for (let k = 1; k <= count; k++) {
-    const p = { x: sum[k]!.x / tiles[k]! + 0.5, y: sum[k]!.y / tiles[k]! + 0.5 };
-    if (tiles[k]! >= HOME_ISLE && gap(p, m.home) > 16 && id[tileAt(m.home, N)] !== k && m.guesses.every((g) => gap(g, p) > 16)) out.push(p);
-  }
-  return out;
-}
-const HOME_ISLE = 150; // näin monelle ruudulle mahtuu tukikohta
 
 const RUINS_MOVE = 28;
 /** Aloituspaikka (homeSpots-indeksi), jonka kohdalla vihollisen päärakennus on, tai -1. Päärakennus voi olla noin 8 ruudun päässä. */

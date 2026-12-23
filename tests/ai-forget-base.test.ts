@@ -268,17 +268,18 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     seeOthers(f); byScout(f); wipe(f, false);
     f.a.w.buildings = f.a.w.buildings.filter((b) => b.owner === 0); f.a.foe.king.x = 79.5; f.a.foe.king.y = 14.5;
     f.look(2);
-    for (const p of f.m.guesses) drawDisc(f.a.b.chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick); // aloituspaikka on tyhjä
+    for (const p of f.m.guesses) drawDisc(f.a.b.chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick); // aloituspaikat ovat tyhjiä
     f.a.b.chartVersion++; f.look(1); f.look(1);
-    expect(f.m.foeHomes.some((p) => f.m.guesses.includes(p))).toBe(false); // jäljellä on vain muita saaria
+    expect([foeLost(f.m), knowsFoe(f.m)]).toEqual([true, false]); // vihollinen on jossain muualla: sitä etsitään koko kartalta
     const main = f.a.raise('main', 78, 16, 1);
     f.a.put(0, 'minicommander', 76.5, 19.5); f.look(2);
     expect([f.m.foeBuildings.size, f.m.forgotAt]).toEqual([1, -1]); // löytyi: tavalliset säännöt palaavat
     f.a.w.buildings = f.a.w.buildings.filter((b) => b !== main);
     f.look(2);
     expect(f.m.foeBuildings.size).toBe(0);
-    expect(f.m.foeHomes).toEqual(f.m.guesses);
-    expect(foeBase(f.m)).toEqual(f.m.guesses[0]);
+    expect(foeSite(f.m)).toBeNull(); // kuningas näkyy yhä, mutta tukikohtaa ei tiedetä
+    expect(f.m.foeHomes.length).toBeGreaterThan(0);
+    expect(f.m.guesses).toContain(foeBase(f.m));
   });
 
   it('kun jokaisen arvauksen vieressä on liittolaisen rakennus, arvauksia jää silti', () => {
@@ -332,7 +333,7 @@ describe('tieto ja arvaus tukikohdasta', () => {
     wipe(f, false, FOE, second);
     expect([f.m.foeBuildings.size, knowsFoe(f.m)]).toEqual([0, false]);
     expect(f.m.forgotAt).toBeGreaterThan(0);
-    if (kind === 'classic') expect(isFoe(foeBase(f.m))).toBe(false); // Saaristossa muita paikkoja ei aina ole
+    expect(isFoe(foeBase(f.m))).toBe(false);
   });
 
   it.each(['classic', 'archipelago'] as const)('%s: oikean ottelun alussa botti ei kerro devmodelle tukikohtaa vaan paikat, joista sitä etsitään', (mapKind) => {
