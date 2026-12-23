@@ -46,6 +46,7 @@ export interface Step {
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
   riders?: { seq: number; ids: number[]; back?: Step; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
+  escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti

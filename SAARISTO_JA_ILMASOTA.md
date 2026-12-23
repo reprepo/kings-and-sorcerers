@@ -81,14 +81,15 @@ Eteneminen ottelussa:
 
 ### Autolautta
 
-Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus, kerää tai palauta kuorma), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
+Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus, kerää, palauta kuorma tai seuraa omaa joukkoa), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
 
-* Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
+* Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Jos tyhjä kuljetus on itse mukana valinnassa, se kelpaa myös liikkeeltä. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
 * Lautta ja joukot lähtevät heti toisiaan vastaan. Noutopaikka on se rannan kohta, josta ollaan aikaisimmin kohderannassa: hitain ratkaisee, ja kaukaisille lasketaan mukaan myös käskyn vientiaika. Ilmakuljetus voi noutaa joukot myös sisämaasta. Paikka lasketaan pelaajan kartasta ja siitä, missä pelaaja luulee lautan ja joukkojen olevan.
 * Joukot nousevat kyytiin noutopaikassa. Lautta odottaa enintään 20 sekuntia saapumisestaan tai viimeisestä noususta, ja tyhjänä enintään minuutin, jos joku on vielä tulossa. Sitten se vie joukot kohdesaaren rantaan, josta ne jatkavat käskyään.
 * Purun jälkeen lautta jää rantaan. Jos kukaan ei tullut kyytiin, se palaa lähtöpaikkaansa.
 * Kaukainen lautta ja kaukaiset joukot saavat käskynsä viestinviejältä kuten muutkin. Jos lautta ei tule ajoissa, joukot jatkavat käskyään ilman sitä, ja pelaaja saa siitä ilmoituksen. Määräaika lasketaan vain siitä, mitä pelaaja tietää, joten se ei paljasta kaukaisen lautan kohtaloa.
-* Joukkojen uusi käsky toiselle saarelle käyttää samaa lauttaa. Pelaajan oma käsky lautalle päättää noudon, ja kyydissä jo olevat jäävät pelaajan purettaviksi.
+* Joukkojen uusi käsky toiselle saarelle käyttää samaa lauttaa. Pelaajan oma käsky lautalle merelle päättää noudon, ja kyydissä jo olevat jäävät pelaajan purettaviksi. Jos lautalla on matkustajia ja se käsketään maalle, se vie matkustajat sinne ja purkaa heidät. Käsin lastattu kuljetus ei pura itse.
+* **Seuraaminen:** lautta vie joukot sille saarelle, jolla seurattava on. Jos seurattava on itse kyydissä tai odottaa omaa lauttaansa, joukot viedään sinne, minne se on menossa. Jos se vaihtaa saarta matkan aikana, lautta kääntyy sen perään. Jos se tulee joukkojen omalle saarelle tai kaatuu ennen lähtöä, joukot jäävät odottamatta lauttaa. Perillä joukot seuraavat kävellen: jos seurattava lähtee myöhemmin toiselle saarelle, tarvitaan uusi käsky. Laivaa ja lentävää seurataan rannalta.
 * Jos valinnassa on mukana kuljetus ja se kutsutaan lautaksi, se hakee muut joukot eikä lähde tyhjänä niiden kohteeseen.
 * **Keräys:** jos kohdesaarella ei ole varastoa, lautta jää työläisten sukkulaksi. Työläiset tuovat kuormansa ruumaan, ja lautta vie ne kotisaaren rantaan. Purku kestää yhtä kauan kuin työläiseltä kestäisi kävellä rannasta varastoon. Paneeli näyttää ruuman sisällön, ja jos lautta tuhoutuu, kuormat menetetään.
   * Sukkulan palvelema työläinen vie kuormansa aina sille, vaikka toinen kuljetus olisi vapaana. Vihollisen hallintaan ottama sukkula lopettaa kuljetukset.
