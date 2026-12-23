@@ -1052,6 +1052,18 @@ Ensimmäinen versio osti nuolia ja jousia vuorotellen (raja 8 ruokaa, +5 tasoa k
 
 Yksikään kehitys ei heikennä joukkoja, eikä tekoälyn arvio omasta voimastaan (`upgradesOf`) laske näitä. Jousien kantama vei kuitenkin noin puolet sahan rahoista lähes ilman hyötyä, joten järjestys vaihdettiin.
 
+### Ottelut mainin tekoälyä vastaan
+
+Uusi ja mainin tekoäly samassa ottelussa, sama rotu ja taso (Brute ja Noble, tavallinen ja vaikea), jokainen kartta molemmilta puolilta. Rajat päätettiin ennen tuloksia, eikä siemeniä (loppu0…) käytetty kehityksessä.
+
+| Pelimuoto | Pohja | Otteluita | Voitot | Tappiot | Ratkeamatta | Raja |
+|---|---|---|---|---|---|---|
+| Saaristo, 60 min | 496d9cf | 32 (16 karttaa) | 16 | 11 | 5 | voittoja vähintään yhtä monta kuin tappioita |
+
+Saaristossa uusi tekoäly voitti 2 karttaa molemmilta puolilta eikä hävinnyt yhtään molemmilta. Se osti keskimäärin 5,8 nuolien, jousien tai katapulttien tasoa ottelua kohti. Ero on sattuman rajoissa: tulos näyttää, ettei tekoäly enää häviä ostojen takia, mutta ei todista sitä vahvemmaksi.
+
+Ensimmäinen versio hävisi Saaristossa 5–10. Ne ottelut pelattiin ennen saarten tasausta kahdella kartalla, joilla toinen aloituspuoli oli selvästi parempi, joten osa eroista johtui kartasta. Kehityssarjassa (duelli0 ja duelli1, tasatut saaret, 16 ottelua) korjattu versio pelasi 7–7, ja duelli0:lla voitti kaikissa kahdeksassa ottelussa sama puoli kuin mainin tekoälyjen keskinäisessä ottelussa. Armeijan arvossa ja päärakennusten määrässä ei ollut 13–20 minuutin kohdalla mitattavaa eroa verrokkiin.
+
 ### Väärennetyn alun ottelut
 
 `valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
