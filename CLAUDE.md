@@ -13,7 +13,8 @@ tekoäly rakentuvat sen päälle. Koodi, kommentit, testien nimet ja commit-vies
 ## Rakenne
 
 - `src/sim` on pelin säännöt ja tila. Sama syöte tuottaa aina saman tuloksen: ei `Math.random`ia eikä kelloa.
-- `src/ai` on tekoäly. Se pelaa samalla `Game`-rajapinnalla kuin ihminen, näkee vain oman `GameView`nsä ja
+- `src/ai` on tekoäly. Se pelaa samalla `Game`-rajapinnalla kuin ihminen, näkee vain oman `GameView`nsä
+  ja sen, mitä `Game.remembered()` kertoo (itse nähdyt vihollisen rakennukset, joita ei ole pyyhitty kartalta), ja
   saa tuoda `src/sim`-kansiosta vain `types.ts`:n, `data.ts`:n ja `game.ts`:n. Se ei saa käyttää tietoa,
   jota se ei ole itse nähnyt.
 - `src/net` ja `src/server` ovat verkkopeli, `src/render` piirto, `src/ui` käyttöliittymä, `src/audio` äänet.
