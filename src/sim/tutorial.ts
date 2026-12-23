@@ -1430,15 +1430,15 @@ export class TutorialDirector {
           4,
           'Formations, stances & queuing',
           'Muodostelmat, käytöstilat ja käskyjono',
-          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change Stance (L cycles, D holds position). Patrol (P) loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
-          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa (L kiertää, D pitää paikan). Partio (P) kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
+          'Select at least 2 soldiers and try the tactical controls:\n1) Hold right-click and drag a line to arrange a formation.\n2) Change stance: [L] cycles stances, [D] holds position. Patrol [P] loops between points.\n3) Hold Shift while clicking two spots to queue orders (sent when you release Shift).',
+          'Valitse vähintään 2 sotilasta ja kokeile taktiikkakäskyjä:\n1) Pidä oikea nappi pohjassa ja vedä viiva muodostelmaksi.\n2) Vaihda käytöstilaa: [L] vaihtaa tilaa, [D] pitää paikan. Partioi [P] kiertää pisteiden välillä.\n3) Pidä Shift pohjassa ja klikkaa kaksi pistettä käskyjonoksi (lähtee, kun nostat Shiftin).',
           [
             { id: 'formation', done: this.didFormation, labelEn: 'Drag a formation line with right-click', labelFi: 'Vedä muodostelmaviiva oikealla napilla' },
             { id: 'stance', done: this.didStance, labelEn: 'Change Stance or Hold position', labelFi: 'Vaihda käytöstilaa tai pidä paikka' },
             { id: 'queue', done: this.didQueue, labelEn: 'Queue orders by holding Shift', labelFi: 'Luo käskyjono pitämällä Shift pohjassa' },
           ],
           { at: STAGING_SPOT, radius: 6.0, key: 'tactics' },
-          { tipEn: 'Return home (H) walks units back after orders; right-clicking an ally makes units Follow and guard them.', tipFi: 'Palaa kotiin (H) palauttaa joukot käskyn jälkeen; oman joukon oikea klikkaus käskee seuraamaan ja vartioimaan sitä.' },
+          { tipEn: 'Return home [H] walks units back after orders; right-clicking an ally makes units Follow and guard them.', tipFi: 'Palaa kotiin [H] palauttaa joukot käskyn jälkeen; oman joukon oikea klikkaus käskee seuraamaan ja vartioimaan sitä.' },
         );
 
       case 'messengers_minicommander': {
