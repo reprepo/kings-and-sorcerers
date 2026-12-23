@@ -7,6 +7,8 @@ import { startHost, type Host } from '../src/server/host';
 import { createMatch } from '../src/sim/game';
 import type { GameView } from '../src/sim/types';
 import { shortage, waitingInfo } from '../src/ui/economy';
+import { NetState } from '../src/ui/net-hud';
+import { chatSeat } from '../src/ui/online';
 
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
@@ -52,5 +54,27 @@ describe('tauko, kun pelaavia ihmisiä ei enää ole', () => {
     a.resign(); await until(() => a.state.eliminated, 'putosi');
     expect(b.state.status!.paused).not.toBeNull();
     b.unpause(); await until(() => !b.state.status!.paused, 'jatkui');
+  }, 40_000);
+});
+
+describe('huoneessa on suljettu paikka välissä', () => {
+  it('kyltin nimi ja viestin lähettäjä ovat oikeat', async () => {
+    const h = await host(), a = client(h), b = client(h), c = client(h);
+    a.create('Aino', 'brute'); await until(() => a.state.room, 'huone');
+    a.setMode('teams'); a.closeSeat(1); await until(() => a.state.room!.seats[1]?.kind === 'closed', 'suljettu');
+    b.join(a.state.room!.code, 'Bertta', 'noble'); await until(() => b.state.room, 'b');
+    c.join(a.state.room!.code, 'Cecilia', 'noble'); await until(() => c.state.room, 'c');
+    b.setReady(true); c.setReady(true);
+    await until(() => a.state.room!.seats.filter((s) => s.kind === 'human' && s.ready).length === 3, 'valmiit');
+    a.begin(); await until(() => inMatch(a) && inMatch(b) && inMatch(c), 'ottelu');
+    c.pause(); await until(() => b.state.status!.paused, 'tauko');
+    const net = new NetState(b.state.game!.seat);
+    net.update(b.state);
+    expect(net.notice()!.text).toContain('Cecilia');
+    b.say('hei'); await until(() => b.state.chat.length && c.state.chat.length, 'viesti');
+    expect(b.state.game!.seat).not.toBe(b.state.room!.you); // paikat todella eroavat
+    const by = b.state.chat[0]!.seat;
+    expect(chatSeat(b.state, b.state.game!.seat)).toBe(by);
+    expect(chatSeat(c.state, c.state.game!.seat)).not.toBe(by);
   }, 40_000);
 });

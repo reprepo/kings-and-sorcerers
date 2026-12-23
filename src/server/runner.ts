@@ -322,8 +322,9 @@ export class Runner {
   }
   private welcome(s: Seat): void {
     s.encoder = new ViewEncoder();
-    const players = this.ffa ? this.seats.map((x) => ({ seat: x.id, name: x.name ?? '', faction: x.faction ?? 'brute', color: x.color ?? x.id })) : undefined;
-    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed, ...(players ? { players, spectator: this.spectatorAllowed } : {}) });
+    // Ottelun paikat eroavat huoneen paikoista, kun huoneessa on suljettu tai tyhjä paikka välissä, joten nimet lähetetään aina.
+    const players = this.seats.map((x) => ({ seat: x.id, name: x.name ?? '', faction: x.faction ?? 'brute', color: x.color ?? x.id }));
+    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed, players, ...(this.ffa ? { spectator: this.spectatorAllowed } : {}) });
     if (s.eliminated && !this.match.over) {
       this.say(s, { t: 'eliminated', reason: s.eliminatedReason, by: s.eliminatedBy, allowed: this.spectatorAllowed });
     }

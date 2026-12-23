@@ -16,6 +16,9 @@ export const codeProblem = (code: string): string | null =>
     ? null
     : tr(`The code has ${CODE_LENGTH} letters. Ask the host for it.`, `Koodissa on ${CODE_LENGTH} kirjainta. Kysy se huoneen luojalta.`));
 
+/** Oma paikka viestien lähettäjiin verrattuna. Viestissä on huoneen paikka, joka eroaa ottelun paikasta, kun huoneessa on aukkoja. */
+export const chatSeat = (s: Pick<LobbyState, 'room'>, matchSeat: number): number => s.room?.you ?? matchSeat;
+
 // ---- Kutsuosoite ----
 const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
 /** Osoite, joka avaa pelin huoneen koodi valmiina. null, jos tämä osoite toimii vain omalla koneella. */
