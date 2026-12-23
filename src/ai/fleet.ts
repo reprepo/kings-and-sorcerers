@@ -162,7 +162,7 @@ export function warshipProduct(m: Mind): WarKind | null {
 
 /**
  * Vaikean ensimmäinen sota-alus. Se ostetaan heti, kun kahden kuljetuksen jälkeen varat riittävät: ennen kolmatta kuljetusta sekä
- * varausten ja FLEET_CUSHIONin ohi. Siihen ei säästetä. Tavallinen ostoehto (warshipProduct) ei täyttynyt osalla boteista koko
+ * varausten ja FLEET_CUSHIONin ohi, mutta ei matkalla olevan retken päärakennuksen rahoilla (pledge). Siihen ei säästetä. Tavallinen ostoehto (warshipProduct) ei täyttynyt osalla boteista koko
  * ottelussa: kasarmit käyttivät varausten yli jäävän kullan, ja telakka teki kuljetuksia tai niiden korvaajia (docs/VAIHE6.md).
  */
 export function firstWarship(m: Mind): WarKind | null {
