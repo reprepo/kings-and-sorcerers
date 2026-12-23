@@ -224,6 +224,11 @@ export class ClimateWidget {
     this.el = h('div', { class: 'ilmasto', hidden: true }, this.orbWrap, this.seasonBox);
   }
 
+  /** Näkyvät osat: palkin leveys muuttuu niiden mukana, vaikka teksti pysyisi yhtä pitkänä ("Autumn" → "Winter" ja lumikuvake). */
+  get shape(): string {
+    return [this.el, this.orbWrap, this.seasonBox, this.seasonTimeEl, this.weatherBadge, this.thawBadge].map((e) => (e.hidden ? 0 : 1)).join('');
+  }
+
   retranslate(): void {
     this.lastTooltipKey = '';
     this.lastWeatherKey = '';

@@ -5,8 +5,8 @@
 // Kulku: yksi aloitussaari tehdään mallina ja leimataan jokaiselle pelaajalle kierrettynä tai peilattuna, joten
 // aloitussaaret ovat täsmälleen yhtä hyviä (sama kulta, puu ja rakennustila). Aloitussaaret ovat kehällä kartan
 // keskipisteen ympärillä tasavälein. Keskelle tulee keskussaari (hyvin suurella ja massiivisella kaksi), sitten
-// jokaiselle pelaajalle samassa asennossa oleva lähisaari ("satelliitti"), jos sellaiset mahtuvat, ja lopuksi
-// muut saaret satunnaisesti kauemmas. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös vinottain),
+// jokaiselle pelaajalle samassa asennossa oleva lähisaari ("satelliitti"), jos sellaiset mahtuvat, sitten
+// muut saaret satunnaisesti kauemmas ja lopuksi pienet ja keskikokoiset lisäsaaret vapaaseen mereen. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös vinottain),
 // joten saaret eivät koskaan kosketa toisiaan, eivät edes talven jääreunuksen kautta.
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, HOME_MINE_GOLD, MINE_SIZE, STRAIT_MIN } from './data';
 import { layered, gradientNoise, type Noise } from './mapgen';
@@ -55,8 +55,12 @@ const CROWDED_CENTRE_R = [13, 14] as const;
 const RADIUS: Record<Exclude<IslandKind, 'start'>, readonly [number, number]> = {
   big: [13, 18], small: [6, 9], rich: [6, 8], centre: [13, 18],
 };
-/** Muiden kuin aloitussaarten määrä (sis. keskussaaret), vähintään yksi pelaajaa kohti. */
+/** Muiden kuin aloitussaarten määrä (sis. keskussaaret) ennen lisäsaaria, vähintään yksi pelaajaa kohti. */
 const OTHERS: Record<'large' | 'huge' | 'massive', readonly [number, number]> = { large: [5, 8], huge: [7, 11], massive: [14, 22] };
+/** Lisäsaaria tulee näin suuri osuus muuten valmiin kartan saarista, sen mukaan mitä mahtuu. */
+const EXTRA_SHARE = 0.5;
+/** Lisäsaaren säde: ensin arvottu koko, ja ahtaassa paikassa pienempi. Keskikokoinen on kaivoksiltaan kuin pieni saari. */
+const EXTRA_MEDIUM_R = [10, 12] as const, EXTRA_MEDIUM_SHARE = 0.4;
 const BIG_SHARE = 0.35;     // muista kuin keskussaarista noin näin moni on iso, loput pieniä
 const RICH_SHARE = 0.25;    // pienistä saarista noin neljäsosa on rikkaita
 const CORE = 0.55;          // tätä lähempänä keskustaa (säteen osuutena) on aina maata
@@ -539,6 +543,29 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   const near = nearestFree();
   guard = Math.min(...near);
   if (Math.max(...near) > guard * FAIRNESS) return null;
+
+  // Lisäsaaret vapaaseen mereen. Ne arvotaan viimeisenä, joten muut saaret ovat samat kuin ilman niitä, eikä yksikään tule
+  // kenellekään lähemmäs kuin lähin vapaa saari: aloitukset pysyvät yhtä hyvinä.
+  for (let left = Math.round(placed.length * EXTRA_SHARE), misses = 0; left > 0 && misses < 3; ) {
+    const medium = rng.next() < EXTRA_MEDIUM_SHARE, kind = !medium && rng.next() < RICH_SHARE ? 'rich' : 'small';
+    const [rlo, rhi] = medium ? EXTRA_MEDIUM_R : RADIUS[kind];
+    let done = false;
+    for (let r = rng.int(rlo, rhi); r >= RADIUS[kind][0] && !done; r -= 2) {
+      const patch = patchOf(kind, r, 1);
+      if (!patch) continue;
+      const room: number[] = [];
+      const lo2 = EDGE + patch.extent, hi2 = N - 1 - EDGE - patch.extent;
+      for (let y = lo2; y <= hi2; y++) for (let x = lo2; x <= hi2; x++) if (claim[y * N + x] === 0 && bases.every((b) => dist(b.x, b.y, x + 0.5, y + 0.5) >= guard)) room.push(y * N + x);
+      for (let k = 0; k < 250 && room.length > 0 && !done; k++) {
+        const c = rng.pick(room), cx = c % N, cy = (c - cx) / N, tiles = footprint(patch, cx, cy, 0, N);
+        if (!tiles || !free(claim, tiles) || bases.some((b) => nearest(b, tiles, N) < guard)) continue;
+        claimAround(claim, tiles, N);
+        placed.push({ patch, cx, cy, t: 0, player: null, tiles });
+        done = true;
+      }
+    }
+    if (done) left--; else misses++; // kolmas huti: meri on täynnä
+  }
 
   // Kartta.
   const terrain = new Uint8Array(N * N).fill(T.WATER);
