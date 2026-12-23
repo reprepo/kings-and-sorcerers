@@ -22,6 +22,7 @@ export interface Forgery {
   tiles: Map<number, { was: number; now: number }>;
   marks: Map<number, Mark>; goneMarks: UnitKind[]; goneIds?: Set<number>; // goneIds = poistettujen oikeiden joukkojen ja rakennusten tunnukset
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
+  changed?: number;    // milloin piirrosta viimeksi muutettiin (tick = ensimmäinen kerta): sen jälkeen nähtyä pyyhkiminen ei vie
   drawn?: Set<number>; // oppilaan hallinnassa muutetut ruudut: hän näkee ne myös PUPIL_FORGE.see-rajan takana
   mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
@@ -212,6 +213,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   u.pen = null; // yksi keskeytys, yksi väärennös
   Object.assign(sketch, draft);
   const f = record(w, u, me, sketch);
+  f.changed = w.tick;
   for (const { edit, mark, house } of steps) {
     // Oman väärennöksen poistaminen vain kumoaa sen.
     if (edit.type === 'addMark') f.marks.set(edit.mark.id, edit.mark);
