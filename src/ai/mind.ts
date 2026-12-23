@@ -25,6 +25,7 @@ export interface Mind {
   readonly foeHomes: Vec[];     // mahdolliset vihollisen aloituspaikat, joita ei vielä ole todettu tyhjiksi
   readonly guesses: readonly Vec[]; // kaikki arvaukset arvotussa järjestyksessä: näistä foeHomes täytetään uudestaan, kun tukikohta on unohtunut
   forgotAt: number;             // milloin vihollisen tukikohta pyyhkiytyi kartalta, -1 = ei koskaan tai se on sen jälkeen löytynyt
+  wiped: { x: number; y: number; tick: number }[]; // mistä ja milloin tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
   homesFrom: number;            // vain tätä uudempi havainto karsii arvauksen: kun kaikki oli jo nähty tyhjiksi, ne tutkitaan uudestaan
   foeGone: boolean;             // unohtamisen jälkeen kaikki arvaukset on tutkittu turhaan: vihollinen on muualla
   foeHomesChecked: Vec[];       // ehdokkaat, joista on nähty suurin osa eikä mitään löytynyt: ne ovat viimeisenä vuorossa
@@ -80,7 +81,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes, guesses: [...foeHomes], forgotAt: -1, homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
@@ -400,10 +401,11 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   if (m.forgotAt >= 0) {
     let found = false;
     for (const b of m.foeBuildings.values()) if (isMain(b.kind) && b.tick > m.forgotAt) { found = true; break; }
-    if (found) { m.forgotAt = m.homesFrom = -1; m.foeGone = false; keepHomes(m, m.foeHomes.filter((p) => m.guesses.includes(p)), m.guesses); }
+    if (found) { m.forgotAt = m.homesFrom = -1; m.wiped = []; m.foeGone = false; keepHomes(m, m.foeHomes.filter((p) => m.guesses.includes(p)), m.guesses); }
   }
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
+    for (const c of forgot) m.wiped.push({ x: c.x, y: c.y, tick: m.tick });
     keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
     if (m.foeHomes.length === 0) searchAgain(m);
   }
@@ -419,9 +421,12 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
 }
 /** Jäljelle jäävät arvaukset. Jos niitä ei ole, tilalle tulevat varalla olevat (spare): foeBase tarvitsee aina ainakin yhden paikan. */
 const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): void => { m.foeHomes.splice(0, m.foeHomes.length, ...(homes.length > 0 ? homes : spare)); };
-/** Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. */
+/**
+ * Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. Paikka, josta tukikohta
+ * katosi, lasketaan nähdyksi silloin. Kun myös maasto on pyyhitty, kartta kertoo siitä vain vanhan ajan, ja se olisi muuten ensimmäisenä.
+ */
 function searchAgain(m: Mind): void {
-  const seen = (p: Vec): number => Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
+  const seen = (p: Vec): number => Math.max(...m.wiped.map((c) => (gap(c, p) <= 16 ? c.tick : -1)), m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
   const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
   keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
