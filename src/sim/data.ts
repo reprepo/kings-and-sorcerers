@@ -1,5 +1,5 @@
 // Hinnat ja muut luvut, joita sekä säännöt että käyttöliittymä tarvitsevat. Selitykset: docs/VAIHE2.md ja docs/VAIHE2B.md.
-import type { AutoKind, BuildingKind, Faction, MapKind, ProductKind, ResearchKind, SpellKind, TrainableKind, TutorialPermissions, UnitKind, UpgradeKind } from './types';
+import type { AutoKind, BuildingKind, Faction, MapEdit, MapKind, ProductKind, ResearchKind, SpellKind, TrainableKind, TutorialPermissions, UnitKind, UpgradeKind, Vec } from './types';
 
 export interface Cost { gold: number; wood: number }
 export interface BuildingInfo {
@@ -296,7 +296,24 @@ export const WEATHER = {
 export const LIGHTNING = { dmgMin: 70, dmgMax: 90 };
 /** Hallitun scoutin kaappauspaikan ympäriltä (ruutuina) piirros ei näytä hallinneen puolen rakennuksia eikä joukkoja ennen kotiinpaluuta. */
 export const BLIND_RADIUS = 50;
-export const FORGE = { radius: 6, sketchMana: 20, letterMana: 15, graceSeconds: 2 }; // graceSeconds = näin kauan kesken jäänyt väärennös ehtii vielä perille hallinnan tai kantaman loputtua
+/** Oppilaan hallitseman piirroksesta näkee vain lähimmät ruudut kaappauspaikan ympäriltä (see), ja sitä voi muuttaa vähän kauempaakin (edit).
+ *  Muuten pelaaja löytäisi vihollisen tukikohdan suoraan tämän kartasta. Velhon hallinnassa rajoja ei ole. */
+export const PUPIL_FORGE = { see: 50, edit: 70 } as const;
+/** Ovatko alueen kaikki ruudut enintään r ruudun päässä paikasta at. Alueen vasen yläruutu on (x, y). */
+const tilesWithin = (at: Vec, r: number, x: number, y: number, size = 1): boolean =>
+  Math.hypot(Math.max(Math.abs(x + 0.5 - at.x), Math.abs(x + size - 0.5 - at.x)), Math.max(Math.abs(y + 0.5 - at.y), Math.abs(y + size - 0.5 - at.y))) <= r;
+/** Saako piirrosta muuttaa tästä. limit = kaappauspaikka, kun hallitsija on oppilas (ThrallView.limit). Poistettavan pitää muutenkin näkyä. */
+export function forgeReaches(limit: Vec | undefined, e: MapEdit, mapSize: number): boolean {
+  if (!limit) return true;
+  switch (e.type) {
+    case 'terrain': return tilesWithin(limit, PUPIL_FORGE.edit, e.tile % mapSize, Math.floor(e.tile / mapSize));
+    case 'addBuilding': return tilesWithin(limit, PUPIL_FORGE.edit, e.x, e.y, BUILDINGS[e.kind].size);
+    case 'addMark': case 'addMine': return Math.hypot(e.x - limit.x, e.y - limit.y) <= PUPIL_FORGE.edit;
+    default: return true;
+  }
+}
+/** Kartan väärennys ei maksa hallinnan päälle mitään, käskyn väärennys maksaa letterMana. */
+export const FORGE = { radius: 6, letterMana: 15, graceSeconds: 2 }; // graceSeconds = näin kauan kesken jäänyt väärennös ehtii vielä perille hallinnan tai kantaman loputtua
 export const REPAIR = { cost: 0.3, time: 0.4 }; // osuus rakentamisen hinnasta ja ajasta, kun vaurio on täysi
 /** Työläisen ja kuninkaan automaattikorjaus (autorepair.ts). */
 export const AUTO_REPAIR = {
