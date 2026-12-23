@@ -905,6 +905,27 @@ Yksikään ottelu ei muuttunut ratkaisevasti: korjatut tilanteet ovat harvinaisi
 
 Edellisen kierroksen havainto varhaisista raunioista selvisi: Classic h4-f3:ssa p0 kirjaa p1:n kodin tuhotuksi 4,6 minuutin kohdalla, koska sen tiedustelijan piirroksessa kodin ruudut on nähty tyhjinä. Simulaatio piirtää rakennuksen ruudut tyhjiksi vain hallitun tiedustelijan piirrokseen tai sokealla alueella (`src/sim/scouts.ts`, `drawHeld` ja `hideFootprints`), eli vihollisen huijaus toimii tekoälyyn kuten ihmiseen. Se on tarkoituksellista, eikä sitä muutettu.
 
+## Saaristoon lisää saaria (23.12.2026)
+
+Käyttäjän pyynnöstä Saaristossa on noin 1,5-kertaisesti saaria, enimmäkseen pieniä ja keskikokoisia (`EXTRA_SHARE`, `archipelago.ts`). Uudet saaret lisätään vanhan asettelun jälkeen, joten kodit, niiden kaivokset ja muut saaret ovat ennallaan. Saaria kartalla (30 siementä kokoa kohti, pelaajamäärän mukaan): iso 8,2–13,0 → 12,5–20,0, valtava 10,9–13,8 → 16,6–20,0 ja jättimäinen 19,4–23,1 → 27,9–34,8. Maata tuli 2–5 prosenttiyksikköä lisää.
+
+Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartta vaihtui:
+
+| Taso, siemen | Vanha kartta | Uusi kartta |
+|---|---|---|
+| Tavallinen saari12 | 29,4 | 30,6 |
+| Tavallinen saari13 | 34,7 | ratkaisematta (jatkettuna 49,3) |
+| Tavallinen saari14 | 30,9 | 38,7 |
+| Tavallinen saari15 | 30,8 | 40,2 |
+| Vaikea saari0 | 19,4 | 24,5 |
+| Vaikea saari1 | 26,1 | 25,3 |
+| Vaikea saari2 | 26,0 | 31,4 |
+
+- **Tulos:** ottelut pitenevät, tavallisella tasolla keskimäärin noin 7–8 minuuttia ja vaikealla noin 3. Voittaja pysyi kuudessa ottelussa seitsemästä. saari13:ssa voittaja vaihtui, eikä ottelu ollut jumissa: se ratkesi, kun raja nostettiin 70 minuuttiin.
+- **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
+- **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
+- **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
+
 ## Tekoäly ja jousien, nuolien ja katapulttien kehitykset (23.12.2026)
 
 Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`): sahalta vuorotellen nuolia ja jousia, kun jousimiehiä ja kentaureja on vähintään 8 ruoan verran (+5 jokaista valmista tasoa kohti), ja sepältä katapulttien vahinkoa, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.

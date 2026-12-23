@@ -18,13 +18,16 @@ export const ALARM_NEAR = 14;
 /** Ruudulla näkyvä taistelu tarvitsee vain hillityn varoituksen, kuningas aina täyden. */
 const SEEN_GAIN: Record<Alarm, number> = { underAttack: 0.55, baseAttacked: 0.75, kingAttacked: 1 };
 
+/** Samaa taistelua, myös silloin, kun jommankumman paikkaa ei tiedetä. */
+const samePlace = (a: Vec | undefined, b: Vec | undefined): boolean => !a || !b || Math.hypot(a.x - b.x, a.y - b.y) <= ALARM_NEAR;
+
 export class Alarms {
   private rung: { alarm: Alarm; at: Vec | undefined; tick: number }[] = [];
 
   reset(): void { this.rung = []; }
 
-  /** Soiko varoitus viimeisen välin aikana: silloin vähäisemmät ilmoitukset samasta asiasta jätetään pois. */
-  recent(tick: number): boolean { return this.rung.some((r) => tick - r.tick < ALARM_GAP); }
+  /** Soiko samasta paikasta varoitus viimeisen välin aikana: silloin vähäisemmät ilmoitukset samasta asiasta jätetään pois. */
+  recent(tick: number, at?: Vec): boolean { return this.rung.some((r) => tick - r.tick < ALARM_GAP && samePlace(at, r.at)); }
 
   /** Tärkein nyt soitettava varoitus, tai null. Ruudun ulkopuolinen kohde menee samanarvoisen näkyvän edelle. */
   pick(threats: readonly Threat[], tick: number, cam: CameraView): { alarm: Alarm; opts: PlayOptions } | null {
@@ -42,7 +45,6 @@ export class Alarms {
   }
 
   private quiet({ alarm, at }: Threat, tick: number): boolean {
-    return this.rung.some((r) => RANK[r.alarm] >= RANK[alarm]
-      && (tick - r.tick < ALARM_GAP || !at || !r.at || Math.hypot(at.x - r.at.x, at.y - r.at.y) <= ALARM_NEAR));
+    return this.rung.some((r) => RANK[r.alarm] >= RANK[alarm] && (tick - r.tick < ALARM_GAP || samePlace(at, r.at)));
   }
 }

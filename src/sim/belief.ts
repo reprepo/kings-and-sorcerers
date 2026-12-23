@@ -6,7 +6,7 @@ import { canPlaceOn, foodCap, missingFor, queuedFood } from './buildings';
 import { clearChart, emptyChart, mergeChart } from './chart';
 import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
-import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
+import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, canAutocast, gearOf, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf } from './deceit';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
@@ -15,10 +15,10 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, planFerry, returning, type Carrier, type FerryPlan, type Trip as FerryTrip } from './ferry';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
-import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, tilesOf, workRound } from './places';
+import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, stepLeg, takesLoad, tilesOf, workRound } from './places';
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
@@ -470,7 +470,7 @@ function deliver(w: World, b: Belief, order: Order, group: Ghost[], pigeon: bool
 
 // ---- Autolautta (ferry.ts) ----
 
-const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle']);
+const FERRY_KINDS: ReadonlySet<QueueStep['kind']> = new Set(['move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle']);
 
 /** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
  *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas. */
@@ -528,6 +528,13 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   const map = planningMap(b);
   const target = first.kind === 'move' || first.kind === 'attack' ? first.points[first.areaRadius ? 0 : first.points.length - 1] : workTarget(w, b.me, first, map)?.at;
   if (!target) return null;
+  // Kuorma, jota klikattu varasto ei ota (tai pelkkä palautusnappi): lautta haetaan vain, jos omalla saarella ei ole varastoa eikä sukkulaa
+  // ja kohdesaarella on. Muuten kulta päätyisi sahan rantaan, josta sitä ei saa mihinkään.
+  if (first.kind === 'deliver') {
+    const clicked = w.buildings.find((o) => o.id === first.buildingId);
+    group = group.filter((g) => !g.carrying || (clicked && takesLoad(clicked, g.carrying))
+      || (!dropsHere(w, map, g.live ? w.byId.get(g.id) : undefined, b.me, g, g.carrying) && dropsHere(w, map, undefined, b.me, target, g.carrying)));
+  }
   const ids = new Set(group.filter((g) => !g.thrall).map((g) => g.id)), carriers: Carrier[] = [], loaded: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids);
@@ -1252,6 +1259,11 @@ function drawOwnBuildings(w: World, b: Belief): void {
   if (news) { b.chartVersion++; b.liveTerrainVersion++; }
 }
 
+/** Rakennuksen ulkoasussa näkyvät kehitykset näkymään. Puuttuu, kun näytettävää ei ole. */
+export function gearSeen(w: World, o: Building): { gear?: number } {
+  const { upgrades, research } = w.players[o.owner], gear = o.progress >= 1 ? gearOf(o.kind, upgrades, research) : 0;
+  return gear > 0 ? { gear } : {};
+}
 export function buildingView(o: Building): BuildingView {
   const v: BuildingView = {
     id: o.id, kind: o.kind, x: o.x, y: o.y, size: o.size, hp: Math.max(1, Math.ceil(o.hp - 1e-6)), maxHp: o.maxHp,
@@ -1300,7 +1312,7 @@ export function loftsOf(w: World, b: Belief): Map<number, PigeonView[]> {
 /** Rakennukset ja varat. Ruoka lasketaan pelaajan tuntemista joukoista, jotta se ei paljasta kaukaista kuolemaa. */
 export function syncHoldings(w: World, b: Belief): void {
   const p = w.players[b.me];
-  b.buildings = w.buildings.filter((o) => mine(b, o)).map(buildingView);
+  b.buildings = w.buildings.filter((o) => mine(b, o)).map((o) => ({ ...buildingView(o), ...gearSeen(w, o) }));
   b.resources = { gold: p.gold, wood: p.wood, foodUsed: knownFoodUsed(w, b), foodCap: foodCap(w, b.me), ...(devRule(w, 'free', b.me) ? { free: true as const } : {}) };
 }
 
@@ -1522,7 +1534,7 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
     b.enemyBuildings.push({
       id, kind, x, y, size, hp, maxHp, progress,
       ...(w.colored ? { owner: o.owner, faction: owner.faction, color: owner.color } : {}),
-      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}),
+      ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o),
     });
   }
   seeTrails(w, b, lit);
@@ -1593,7 +1605,7 @@ function seeAllies(w: World, b: Belief, grid: LitGrid): void {
     if (o.owner === b.me || o.team !== team) continue;
     if (!b.allyLinked && (outside(o.x, o.y, o.size) || !grid.rect(o))) continue;
     const { id, kind, x, y, size, hp, maxHp, progress } = buildingView(o);
-    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}) });
+    b.allyBuildings.push({ id, kind, x, y, size, hp, maxHp, progress, faction: w.players[o.owner].faction, ...(w.colored ? { color: w.players[o.owner].color } : {}), ...(o.dock ? { dock: o.dock } : {}), ...(o.wet ? { wet: o.wet } : {}), ...gearSeen(w, o) });
   }
 }
 

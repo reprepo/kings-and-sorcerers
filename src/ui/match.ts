@@ -44,7 +44,7 @@ import { isLitAt, Minimap } from './minimap';
 import { fromNearEnd, mineLines, mineRow, planMines, type MinePlan } from './mines';
 import { NetMenu, NetSign, NetState, RematchBox, type NetLink } from './net-hud';
 import { FORGE_FAIL } from './draft';
-import { eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
+import { chatSeat, eliminatedText, endText, hasAnySpectatorMode, pausesText, type EndText } from './online';
 import type { LobbyState } from '../net/client';
 import { localRules } from '../net/local';
 import type { EliminatedNotice } from '../net/protocol';
@@ -770,7 +770,7 @@ export class Match {
       else this.hud.say(result === 'ok' ? tr('Forgery complete.', 'Väärennös on valmis.') : FORGE_FAIL[result]);
     };
     const tabs = this.hud.goOnline(chat, sign.el);
-    chat.update(lobby.state.chat, game.seat);
+    chat.update(lobby.state.chat, chatSeat(lobby.state, game.seat));
     return { link, state: new NetState(game.seat), sign, menu, chat, tabs, rematch: null };
   }
   /** Huoneen tila muuttui: yhteys, tauko, viestit tai tulos. */
@@ -782,7 +782,7 @@ export class Match {
     net.rematch?.update(s);
     this.hud.setSpectatorAllowed(s.spectatorAllowed);
     if (!net.state.online) this.editor?.unanswered();
-    const fresh = s.chat.length ? net.chat.update(s.chat, net.link.game.seat) : [], last = fresh.at(-1);
+    const fresh = s.chat.length ? net.chat.update(s.chat, chatSeat(s, net.link.game.seat)) : [], last = fresh.at(-1);
     if (fresh.length) this.audio.play('chatMsg');
     if ((net.tabs.arrived(fresh.length) || (fresh.length > 0 && this.hud.isUiHidden())) && last) this.hud.say(`${last.name}: ${last.text}`);
     if (s.error && s.room && !this.ended) { this.hud.say(s.error); net.link.lobby.clearError(); }
@@ -1914,7 +1914,14 @@ export class Match {
     return uncollect(this.collected, mouse) !== null || plannedAt(this.view.plannedBuilds, mouse, this.selected) !== null;
   }
   private placeResult(kind: BuildingKind, at: Vec): PlaceResult {
+    if (kind === 'gate' && this.gateSplitsWall(at)) return this.game.canPlace(kind, at); // portti korvaa jonossa olevan muurinpalan (gateSteps)
     return overlapsQueued(this.collected, kind, at, this.game.canPlace(kind, at), this.view.plannedBuilds, this.queueing(kind) ? this.selected : undefined);
+  }
+  /** Onko kohdalla valittujen työläisten vielä rakentamaton muurinpala, jonka tilalle portti käy suoraan. */
+  private gateSplitsWall(at: Vec): boolean {
+    const same = (t: Vec): boolean => t.x === at.x && t.y === at.y;
+    return !this.input.shift && !this.dragShift && !this.input.front && !this.collected.length && this.units().some((u) => this.wallCrew.has(u.id))
+      && this.wallPlan.some(same) && !this.wallGates.some(same);
   }
   private placeFail({ at, result }: LinePlan['tiles'][number]): string {
     if (this.placing === 'gate' && buildingAt(this.view.buildings, { x: at.x + 0.5, y: at.y + 0.5 })?.kind === 'wall') return tr('Cannot place a gate on top of a wall. Leave a gap in the wall.', 'Muurin tilalle ei voi tehdä porttia. Jätä muuriin aukko.');
@@ -2049,12 +2056,15 @@ export class Match {
       if (intent.type === 'cast' && !tut.spells.includes(intent.spell)) { this.denyLocked(); return; }
     }
     const step: Step = { intent, ...(othersMove ? { othersMove } : {}) }, given: Step[] = after ? [step, { intent: after, othersMove: true }] : [step];
-    const front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
+    let front = this.input.front && !shift && !this.collected.length && tut?.commands.queue !== false;
     if (this.input.front) this.input.useFront();
-    if (front && (isEndless([step]) || intent.type === 'patrol') && this.units().some((u) => this.hasQueue(u))) {
-      this.audio.play('uiError');
-      this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
-      return;
+    if (front && (isEndless([step]) || intent.type === 'patrol')) {
+      if (this.units().some((u) => this.hasQueue(u))) {
+        this.audio.play('uiError');
+        this.hud.say(tr('This order does not end on its own, so it cannot go ahead of the queue', 'Tämä käsky ei lopu itse, joten sitä ei voi ottaa jonon edelle'));
+        return;
+      }
+      front = false; // ei jonoa, vain liike tai keruu: tavallinen käsky korvaa sen heti. Edelle otettuna keruu alkaisi vasta vanhan matkan jälkeen
     }
     if ((shift || this.collected.length > 0) && isEndless(this.collected)) {
       const last = this.collected.find((s) => s.intent.type === 'gather' || s.intent.type === 'follow');
@@ -2065,7 +2075,8 @@ export class Match {
       return;
     }
     const onward = !front && this.continuesWall(intent);
-    if (!onward && !front && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
+    // Jonon edelle otettu jatkaa vanhaa muuria vain, jos joku vielä rakentaa sitä.
+    if (!onward && (!front || this.wallCrew.size === 0) && intent.type === 'build' && isWallPart(intent.building)) { this.wallPlan = []; this.wallGates = []; this.wallCrew.clear(); }
     const steps = onward && !shift && !this.collected.length && intent.type === 'build' && intent.building === 'gate' ? this.gateSteps(step, intent.at) : null;
     const specs = buildSpecs(this.units(), steps ?? given, front ? 'first' : onward && !steps, this.mapSize);
     if (!specs.length) { this.audio.play('uiError'); this.hud.say(this.selected.size ? CANNOT[intent.type] ?? tr('Selected units cannot fight', 'Valitut joukot eivät osaa taistella') : tr('Select units first', 'Valitse ensin joukkoja')); return; }

@@ -547,9 +547,11 @@ export class Hud {
     });
   }
   private labelAllyRow(row: AllyRow): void {
-    const fi = getLang() === 'fi', to = row.name;
-    for (const a of ['title', 'aria-label']) setAttr(row.gold, a, fi ? `Lahjoita ${DONATE_AMOUNT} kultaa liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} gold to your ally${to ? ` ${to}` : ''}.`);
-    for (const a of ['title', 'aria-label']) setAttr(row.wood, a, fi ? `Lahjoita ${DONATE_AMOUNT} puuta liittolaiselle${to ? ` (${to})` : ''}.` : `Send ${DONATE_AMOUNT} wood to your ally${to ? ` ${to}` : ''}.`);
+    const to = row.name;
+    for (const [btn, en, fi] of [[row.gold, 'gold', 'kultaa'], [row.wood, 'wood', 'puuta']] as const) {
+      const text = tr(`Send ${DONATE_AMOUNT} ${en} to your ally${to ? ` ${to}` : ''}.`, `Lahjoita ${DONATE_AMOUNT} ${fi} liittolaiselle${to ? ` (${to})` : ''}.`);
+      setAttr(btn, 'title', text); setAttr(btn, 'aria-label', text);
+    }
   }
 
   /**
@@ -564,7 +566,7 @@ export class Hud {
     const thralls = row.parentElement?.querySelector<HTMLElement>('.hallitut:not([hidden])') ?? null;
     let mask = 0;
     for (let i = 0; i < this.top.children.length; i++) if (!(this.top.children[i] as HTMLElement).hidden) mask |= 1 << i;
-    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
+    const key = `${innerWidth}|${getLang()}|${(this.top.textContent?.length ?? 0) - (this.kings.box.textContent?.length ?? 0)}|${mask}|${this.climate.shape}|${this.allyRows.map((row) => (row.gold.hidden ? 0 : 1)).join('')}|${thralls ? thralls.offsetWidth : 0}`;
     if (!force && key === this.fitKey) return;
     this.fitKey = key;
     // Oikeaan reunaan jää tilaa hallittujen joukkojen listalle, jos se on yläpalkin korkeudella.

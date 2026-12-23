@@ -5,6 +5,7 @@ import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type SeaSide, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
 import { buildingArt, type Art, type ArtName, type Stage } from './art';
+import { drawLife, hasLife, LIFE_MIN_TILE, type Living } from './building-life';
 import { dockSides, sideTiles } from './dock';
 import { mineBlocks } from './features';
 import { U } from './ground';
@@ -213,8 +214,8 @@ export class House {
     if (this.icon) this.icon.visible = icon;
     if (e.mode === 'chart') return;
     const health = this.health;
-    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.kind === 'futuristicTech' || b.queue.length));
-    if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now);
+    const quiet = health >= 0.66 && now - this.stageBorn > DUST_MS && !(stage === 'done' && (CHIMNEY[b.kind] || b.kind === 'manaFountain' || b.kind === 'futuristicTech' || b.queue.length || this.alive(tilePx)));
+    if (quiet || share <= 0) { this.fx?.begin(); this.fx?.end(); } else this.effects(stage, health, now, tilePx);
   }
 
   private health = 1;                   // kunto siihen nähden, mitä rakennusvaiheessa voi olla
@@ -296,7 +297,17 @@ export class House {
     return this.fx = new Stamps(this.art, layer);
   }
 
-  private effects(stage: Stage, health: number, now: number): void {
+  /** Näkyvätkö liikkuvat osat: valmis rakennus väreissä ja riittävän läheltä katsottuna. */
+  private alive(tilePx: number): boolean { return tilePx >= LIFE_MIN_TILE && hasLife(this.kind) && this.body.visible; }
+  private life: Living | null = null;
+  private living(): Living {
+    const { b, faction, enemy, color, mask, dock, mode } = this.e, l = this.life ??= {} as Living;
+    l.id = b.id; l.kind = b.kind; l.faction = faction; l.enemy = enemy; l.color = color; l.mask = mask; l.dock = dock; l.gear = b.gear ?? 0; l.winter = this.winter;
+    l.face = this.face; l.alpha = this.body.alpha * (mode === 'ally' ? 0.9 : 1); l.pale = mode === 'ally';
+    return l;
+  }
+
+  private effects(stage: Stage, health: number, now: number, tilePx: number): void {
     const b = this.e.b, fx = this.smoke(), R = b.size / 2;
     fx.begin();
     const puffs = (name: 'smoke' | 'dust', at: Vec, n: number, size: number, rise: number, ms: number, alpha: number): void => {
@@ -305,6 +316,7 @@ export class House {
         fx.put(name, at.x + (0.5 * t + 0.1 * Math.sin(t * 7 + i * 2)) * size, at.y - rise * t, size * (0.35 + 0.75 * t), alpha * Math.min(1, t * 6) * (1 - t), t * 1.5 + i);
       }
     };
+    if (stage === 'done' && this.alive(tilePx)) drawLife(fx, this.living(), buildingArt(b.kind, 'done', 'colour', this.e.enemy, this.e.faction, this.e.mask, this.e.dock), now);
     if (stage === 'done' && CHIMNEY[b.kind] && health > 0.5 && this.shade > 0.5) puffs('dust', CHIMNEY[b.kind]!, 3, 0.5, 1.1, 4200, 0.55);
     if (b.kind === 'manaFountain' && stage === 'done' && this.body.visible) { // hohto sykkii ja tuikkeet nousevat altaasta, koulutettaessa vilkkaammin
       const busy = b.queue.length > 0, n = busy ? 6 : 3;

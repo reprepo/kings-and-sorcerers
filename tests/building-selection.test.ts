@@ -4,7 +4,7 @@ import { setQuota, train } from '../src/sim/buildings';
 import { QUEUE_MAX } from '../src/sim/data';
 import { TPS, type BuildingKind, type BuildingView } from '../src/sim/types';
 import {
-  addBuildings, cancelTargets, isAlike, keepAlike, makersOf, mergeProduction, sameRally, sharedProblem, toggleBuilding, trainTargets,
+  addBuildings, cancelTargets, isAlike, keepAlike, makersOf, mergeProduction, queuesTitle, sameRally, sharedProblem, toggleBuilding, trainTargets,
 } from '../src/ui/building-selection';
 import { productClick, productCounter, type Shortage } from '../src/ui/economy';
 import { groupTooltip, pruneGroups, resolveGroups, type ControlGroup } from '../src/ui/groups';
@@ -60,6 +60,11 @@ describe('mille rakennuksille käsky menee', () => {
     expect(ids(makersOf(list, 'worker'))).toEqual([1, 2, 3]);
     expect(ids(makersOf(list, 'fortress'))).toEqual([1]);
     expect(ids(makersOf(list, 'pigeon'))).toEqual([2, 3]);
+  });
+  it('otsikko kertoo, meneekö käsky jokaiselle vai yhdelle', () => {
+    expect(queuesTitle(2, ['swordsman', 'archer'])).toMatch(/Each building|jokaiselle/);
+    expect(queuesTitle(2, ['weapons', 'armor'])).toMatch(/One building|yhdelle/);
+    expect(queuesTitle(0, [])).toMatch(/Each building|jokaiselle/);
   });
   it('päärakennuksen päivitys ja kehitykset menevät yhteen, lyhimpään jonoon', () => {
     const mains = [b(1, 'main'), b(2, 'main'), b(3, 'main', { progress: 0.5 })];
