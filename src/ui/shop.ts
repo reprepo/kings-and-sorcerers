@@ -1,5 +1,5 @@
-// Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Rakennusvalikossa alla on selitysrivi osoitetusta napista,
-// tuotantorakennuksessa napissa näkyy aina valmistusaika, ja selitys näkyy vain osoittamisen ajan.
+// Ostonapit: kuva, nimi, hinta ja syy, miksi nappi ei ole käytössä. Rakennusvalikossa osoitetun napin selitys on nappien alla aina kahden
+// rivin tilassa. Tuotantorakennuksessa napissa näkyy aina valmistusaika, ja selitys näkyy vain osoittamisen ajan.
 import { tr } from '../i18n';
 import type { Cost } from '../sim/data';
 import { h, setAttr, setText, show, SteadyText } from './dom';
@@ -29,7 +29,8 @@ export class Shop<K extends string> {
   private pointed: K | null = null;
   private detailName = h('b');
   private detailText = h('span');
-  private steady = new SteadyText(this.detail, this.detailName, ' ', this.detailText);
+  private detailPrice = h('span');
+  private steady = new SteadyText(this.detail, this.detailName, ' ', this.detailText, ' ', this.detailPrice);
 
   /** pick saa klikkauksen tiedot. making = tuotantorakennus: myös oikea klikkaus välitetään, aika on napissa ja selitys näkyy vain, kun nappia osoitetaan. */
   constructor(private wares: ReadonlyMap<K, Ware>, pick: (kind: K, how: PickInfo) => void, private making = false) {
@@ -63,14 +64,16 @@ export class Shop<K extends string> {
       const w = this.wares.get(kind)!;
       const shortcut = o.key ?? w.key;
       setText(i.name, withKey(breakable(o.name ?? w.name), shortcut));
-      this.setKey(i.el, shortcut);
+      this.setKey(i.el, shortcut, o.problem?.text);
       const seconds = this.making ? Math.round(o.seconds ?? 0) : 0;
-      const key = `${o.cost.gold},${o.cost.wood},${o.food ?? 0},${seconds}`;
+      const lacks = (!this.making && o.problem?.lacks) || [];
+      const key = `${o.cost.gold},${o.cost.wood},${o.food ?? 0},${seconds},${lacks.join()}`;
       if (i.price.dataset.key !== key) {
         i.price.dataset.key = key;
-        i.price.replaceChildren(price({ ...o.cost, food: o.food ?? 0 }), ...(seconds ? [duration(seconds, o.timeLabel ?? tr('Time', 'Kesto'))] : []));
+        i.price.replaceChildren(price({ ...o.cost, food: o.food ?? 0 }, lacks), ...(seconds ? [duration(seconds, o.timeLabel ?? tr('Time', 'Kesto'))] : []));
       }
       setProblem(i.el, i.note, o.problem);
+      i.note.classList.toggle('varat', !!lacks.length); // vajaat varat näkyvät hinnassa punaisena, jottei nappi kasva kesken pelin
       setAttr(i.el, 'aria-pressed', String(!!o.pressed));
       setText(i.counter, o.counter?.queue ?? '');
       const q = o.counter?.quota;
@@ -80,14 +83,14 @@ export class Shop<K extends string> {
       if (o.pressed) this.pointed = kind;
     }
     if (this.pointed !== null && !offers.has(this.pointed)) this.pointed = null; // piiloon jäänyt nappi ei kerro hiiren poistumisesta
-    this.steady.reserve([...offers].flatMap(([kind]) => { const w = this.wares.get(kind); return w && (w.help || !this.making) ? [[`${w.name}.`, w.help ?? ''] as const] : []; }));
+    if (this.making) this.steady.reserve([...offers].flatMap(([kind]) => { const w = this.wares.get(kind); return w?.help ? [[`${w.name}.`, w.help] as const] : []; }));
     this.explain();
   }
 
-  /** Pikanäppäin ruudunlukijalle ja rakennusvalikossa myös vihjeeseen. */
-  private setKey(el: HTMLElement, key: string | undefined): void {
+  /** Pikanäppäin ruudunlukijalle ja rakennusvalikossa myös vihjeeseen, jossa on lisäksi koko ongelma: matalassa ikkunassa pitkä vaatimus lyhenee napissa. */
+  private setKey(el: HTMLElement, key: string | undefined, problem?: string): void {
     if (key) setAttr(el, 'aria-keyshortcuts', key.toLowerCase()); else el.removeAttribute('aria-keyshortcuts');
-    if (key && !this.making) setAttr(el, 'title', `${tr('Shortcut', 'Pikanäppäin')} ${key.length === 1 ? key.toUpperCase() : key}.`); else el.removeAttribute('title');
+    if (key && !this.making) setAttr(el, 'title', `${problem ? `${problem}. ` : ''}${tr('Shortcut', 'Pikanäppäin')} ${key.length === 1 ? key.toUpperCase() : key}.`); else el.removeAttribute('title');
   }
 
   private explain(): void {
@@ -102,7 +105,12 @@ export class Shop<K extends string> {
     const w = kind !== undefined && this.wares.get(kind);
     show(this.detail, !!w);
     if (!w) return;
+    const { cost, problem } = this.shown.get(kind!)!, locked = problem && !problem.lacks.length;
     setText(this.detailName, `${w.name}.`);
     setText(this.detailText, w.help ?? '');
+    const key = locked ? `${cost.gold},${cost.wood}` : ''; // vaatimus on napissa hinnan paikalla, joten hinta näkyy täällä
+    if (this.detailPrice.dataset.key === key) return;
+    this.detailPrice.dataset.key = key;
+    this.detailPrice.replaceChildren(...(locked ? [tr('Cost ', 'Hinta '), price({ ...cost })] : []));
   }
 }

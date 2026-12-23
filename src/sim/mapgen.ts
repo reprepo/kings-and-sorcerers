@@ -1089,7 +1089,9 @@ function rasterizeWater(
 // ---- Joen vähimmäisleveys ----
 
 const BANK_WINDOW = 5; // rannat ovat samaa rantaa, jos ne yhtyvät maata pitkin näin monen ruudun sisällä
-const AROUND: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+/** Naapuriruutujen suunnat: neljä sivua ja sitten neljä kulmaa. */
+const SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const AROUND: readonly (readonly [number, number])[] = [...SIDES, [1, 1], [-1, 1], [1, -1], [-1, -1]];
 
 /**
  * Liian kapeat kohdat: joukot kahlaavat veteen, joka on kiinni maassa, joten kahden eri rannan rantavedet eivät saa koskettaa
@@ -1103,8 +1105,8 @@ export function narrowSpots(isWater: (i: number) => boolean, N: number): number[
   let mark = 0;
   /** Lisää maaruudut, jotka ovat kiinni vesiruudussa (x, y). */
   const banks = (x: number, y: number, to: number[]): void => {
-    for (let k = 1; k <= 4; k++) {
-      const bx = x + AROUND[k]![0], by = y + AROUND[k]![1];
+    for (const [dx, dy] of SIDES) {
+      const bx = x + dx, by = y + dy;
       if (inMap(bx, by, N) && !isWater(idx(bx, by, N)) && !to.includes(idx(bx, by, N))) to.push(idx(bx, by, N));
     }
   };
@@ -1113,8 +1115,8 @@ export function narrowSpots(isWater: (i: number) => boolean, N: number): number[
     const land: number[] = [];
     banks(x, y, land);
     if (land.length === 0) continue;
-    for (let k = 1; k < 9; k++) {
-      const wx = x + AROUND[k]![0], wy = y + AROUND[k]![1];
+    for (const [dx, dy] of AROUND) {
+      const wx = x + dx, wy = y + dy;
       if (inMap(wx, wy, N) && isWater(idx(wx, wy, N))) banks(wx, wy, land);
     }
     if (land.length === 1) continue;
@@ -1126,8 +1128,8 @@ export function narrowSpots(isWater: (i: number) => boolean, N: number): number[
     seen[at(land[0]!)] = mark;
     for (let q = 0; q < queue.length; q++) {
       const cx = queue[q]! % N, cy = Math.floor(queue[q]! / N);
-      for (let k = 1; k <= 4; k++) {
-        const nx = cx + AROUND[k]![0], ny = cy + AROUND[k]![1];
+      for (const [dx, dy] of SIDES) {
+        const nx = cx + dx, ny = cy + dy;
         if (!inMap(nx, ny, N) || Math.abs(nx - x) > BANK_WINDOW || Math.abs(ny - y) > BANK_WINDOW) continue;
         const i = idx(nx, ny, N);
         if (seen[at(i)] === mark || isWater(i)) continue;
@@ -1983,7 +1985,6 @@ function addHiddenPaths(
   const baseSafe = WOOD_REACH + 1.5;
   const wantMin = Math.max(1, Math.round(1.4 * scale));
   const wantMax = Math.max(2, Math.round(2.6 * scale));
-  const dirs: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
   const mids: Vec[] = [];
 
   const canCarve = (x: number, y: number): boolean => {
@@ -2014,7 +2015,7 @@ function addHiddenPaths(
       if (d >= limit) continue;
       const cx = cur % N, cy = (cur / N) | 0;
       for (let k = 0; k < 4; k++) {
-        const nx = cx + dirs[k][0], ny = cy + dirs[k][1];
+        const nx = cx + AROUND[k][0], ny = cy + AROUND[k][1];
         if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
         const j = ny * N + nx;
         if (j === goal) return true;
@@ -2071,7 +2072,7 @@ function addHiddenPaths(
       if (cur === gLocal) break;
       const lx = cur % w, ly = (cur / w) | 0, gx = lx + x0, gy = ly + y0;
       for (let k = 0; k < 4; k++) {
-        const nx = gx + dirs[k][0], ny = gy + dirs[k][1];
+        const nx = gx + AROUND[k][0], ny = gy + AROUND[k][1];
         if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
         const nLocal = (ny - y0) * w + (nx - x0);
         const isGoal = nLocal === gLocal;
@@ -2081,7 +2082,7 @@ function addHiddenPaths(
           const t = terrain[idx(nx, ny, N)];
           let grassTouch = 0;
           for (let j = 0; j < 4; j++) {
-            const tx = nx + dirs[j][0], ty = ny + dirs[j][1];
+            const tx = nx + AROUND[j][0], ty = ny + AROUND[j][1];
             const ti = idx(tx, ty, N);
             if (ti !== start && ti !== goal && terrain[ti] === T.GRASS) grassTouch++;
           }
@@ -2107,7 +2108,7 @@ function addHiddenPaths(
       if (!side[i] || open[i] || riverDist[i] < 2.5) continue;
       let touchesWild = false;
       for (let k = 0; k < 4; k++) {
-        const nk = terrain[idx(x + dirs[k][0], y + dirs[k][1], N)];
+        const nk = terrain[idx(x + AROUND[k][0], y + AROUND[k][1], N)];
         if (nk === T.FOREST || nk === T.MOUNTAIN) { touchesWild = true; break; }
       }
       if (touchesWild) edges.push(i);
@@ -2118,8 +2119,8 @@ function addHiddenPaths(
     for (let tries = 0, done = 0; tries < maxTries && done < want; tries++) {
       const start = rng.pick(edges);
       const ax = start % N, ay = (start / N) | 0;
-      const dIdx = rng.int(0, dirs.length - 1);
-      const [dx, dy] = dirs[dIdx];
+      const dIdx = rng.int(0, AROUND.length - 1);
+      const [dx, dy] = AROUND[dIdx];
       const stepLen = dx !== 0 && dy !== 0 ? Math.SQRT2 : 1;
       const ux = dx / stepLen, uy = dy / stepLen;
       let wildCount = 0, goal = -1;

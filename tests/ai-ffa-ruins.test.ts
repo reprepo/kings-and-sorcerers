@@ -3,11 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { gap } from '../src/ai/geo';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, fledFrom, look, type Mind } from '../src/ai/mind';
+import { combThrough, createMind, fledFrom, foeBase, look, type Mind } from '../src/ai/mind';
 import { Dice } from '../src/ai/rng';
 import { createScouting, newsAge, runScouting } from '../src/ai/scouting';
 import { createWar, runWar } from '../src/ai/war';
-import { TPS, type Vec } from '../src/sim/types';
+import { T, TPS, type Vec } from '../src/sim/types';
 import { MIN, N, building, harbour, stage, unit, type Stage } from './ai-stage';
 
 /** Kahden pelaajan FFA-näkymä avoimella kartalla: vihollinen on pelaaja 1. */
@@ -133,5 +133,64 @@ describe('hyökkäys paenneen vihollisen perään', () => {
     expect(fledFrom(m)).not.toBeNull();
     expect(newsAge(m)).toBeGreaterThan(4 * MIN);
     expect(orders).toBeGreaterThan(0);
+  });
+});
+
+describe('raunioilta ei löytynyt kuningasta', () => {
+  /** Vihollisen laajennus oli tyhjän aloituspaikan (spots[0]) vieressä, ja se on tuhottu. Muita aloituspaikkoja ei ole nähty. */
+  const lost = (): { s: Stage; m: Mind; ruin: Vec; near: Vec; far: Vec } => {
+    const probe = ffa().spots, { s, m, spots } = ffa(probe.slice(1)), ruin = spots[0];
+    see(s, m, [main(900, ruin)]);
+    gone(s, m, ruin);
+    const [near, far] = m.foeHomes.filter((p) => gap(p, ruin) > 16).sort((a, b) => gap(a, ruin) - gap(b, ruin));
+    return { s, m, ruin, near, far };
+  };
+
+  it('ensin tutkitaan rauniot, sitten tutkimattomat aloituspaikat raunioita lähin ensin, ja vasta sen jälkeen haravoidaan', () => {
+    const { m, ruin, near, far } = lost();
+    expect(foeBase(m)).toEqual(ruin);
+    expect(combThrough(m)).toBe(true);
+    expect(foeBase(m)).toEqual(near);
+    expect(combThrough(m)).toBe(true);
+    expect(foeBase(m)).toEqual(far);
+    expect(combThrough(m)).toBe(false);
+    expect(foeBase(m)).toEqual(ruin);
+  });
+
+  it('vuorten sulkemaa aloituspaikkaa ei yritetä', () => {
+    const { s, m, near, far } = lost();
+    const { chart } = s.view;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) >= 2) {
+      const i = (Math.floor(near.y) + dy) * N + Math.floor(near.x) + dx;
+      chart.terrain[i] = T.MOUNTAIN; chart.seenAt[i] = s.view.tick;
+    }
+    s.view.chartVersion++;
+    s.view.tick += MIN; look(m);
+    expect(m.foeHomes).toContainEqual(near); // yhä karsimaton arvaus
+    expect(combThrough(m)).toBe(true);
+    expect(foeBase(m)).toEqual(far);
+  });
+
+  it('kun vihollisen päärakennus tuhotaan muualla, etsintä alkaa uusilta raunioilta', () => {
+    const { s, m, near } = lost();
+    combThrough(m);
+    expect(foeBase(m)).toEqual(near);
+    see(s, m, [main(950, CENTRE)], 30);
+    gone(s, m, CENTRE);
+    expect(foeBase(m)).toEqual(CENTRE);
+  });
+
+  it('armeija jatkaa raunioilta koossa seuraavaan paikkaan eikä hajaannu haravoimaan', () => {
+    const { s, m, ruin, near } = lost();
+    const { view: v } = s;
+    for (let i = 0; i < 20; i++) v.own.push(unit(v, 700 + i, 'swordsman', { x: ruin.x + (i % 5) - 2, y: ruin.y + Math.floor(i / 5) - 2 }));
+    v.lights = [...v.lights, { x: ruin.x, y: ruin.y, px: ruin.x, py: ruin.y, r: 20 }];
+    s.view.tick += TPS; look(m);
+    const w = createWar(m);
+    w.phase = 'siege'; w.phaseAt = v.tick; w.launches = 1; w.force = new Set(Array.from({ length: 20 }, (_, i) => 700 + i));
+    for (let i = 0; i < 4; i++) { v.tick += 2 * TPS; look(m); runWar(m, w, 0); }
+    expect(m.beaten).toBe(false);
+    expect([w.phase, w.force.size]).toEqual(['march', 20]);
+    expect(gap(w.path[w.path.length - 1], near)).toBeLessThan(12);
   });
 });

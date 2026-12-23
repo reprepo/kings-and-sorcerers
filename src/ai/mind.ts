@@ -1,7 +1,7 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
 import { BUILDINGS, isMain, isShip, satisfiesBuilding, type Cost } from '../sim/data';
 import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
-import { MINUTE, SECOND, centreOf, explore, gap, least, tileAt, type Field } from './geo';
+import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, reaches, tileAt, type Field } from './geo';
 import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
 import { byWing } from './post';
@@ -46,6 +46,7 @@ export interface Mind {
   homeIds: Map<number, number>;  // aloituspaikka → päärakennus, jonka perusteella omistaja kirjattiin (pienin id = vanhin)
   ruins: Map<PlayerId, Vec>;    // kunkin vihollisen tuhotuksi todettu kotipesä tai sen jälkeen muualla tuhottu päärakennus (fledFrom)
   ruinsAt: Map<PlayerId, number>; // milloin rauniot todettiin: sitä ennen viimeksi nähty päärakennus ei siirrä niitä
+  combed: Vec[];                // rauniot ja aloituspaikat, joista armeija on jo etsinyt paennutta kuningasta turhaan (foeBase)
   reserve: Cost;                // tähän säästetään: joukkoihin käytetään vain se, mikä jää yli
   outpost: Vec | null;          // minne huijaaminen toivoo väijytystornia
   alarm: number;                // askel, jolloin kotona viimeksi nähtiin uhka
@@ -83,7 +84,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
     foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
-    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
+    bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), combed: [], reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
     isles: null, walk: new Uint8Array(0), pledge: { gold: 0, wood: 0 }, shore: null, idleIsles: [],
   };
@@ -346,6 +347,7 @@ function seeFoes(m: Mind): void {
         if (fresh && ((home >= 0 && m.homeOwners.get(home) === b.owner) || (ruin && isMain(b.kind) && gap(ruin, c) > RUINS_MOVE))) {
           m.ruins.set(b.owner, c);
           m.ruinsAt.set(b.owner, m.tick);
+          m.combed = [];
         }
       }
     }
@@ -469,7 +471,7 @@ function noteHome(m: Mind, b: { id: number; kind: BuildingKind; x: number; y: nu
     if (m.homeIds.get(old)! <= b.id) return; // omistajan koti on muualla: tämä on laajennus
     // Aiemmin kodiksi luultu oli laajennus. Sen tuhosta kirjatut rauniot olivat vääriä: oikea koti on nähty pystyssä.
     m.homeOwners.delete(old); m.homeIds.delete(old);
-    m.ruins.delete(owner); m.ruinsAt.delete(owner);
+    m.ruins.delete(owner); m.ruinsAt.delete(owner); m.combed = [];
   }
   m.homeOwners.set(i, owner); m.homeIds.set(i, b.id);
 }
@@ -496,7 +498,7 @@ export function foeBase(m: Mind): Vec {
   if (mains.length > 0) return least(mains, (p) => gap(p, m.home))!;
   if (m.foeBuildings.size > 0) return least([...m.foeBuildings.values()].map(centreOf), (p) => gap(p, m.home))!;
   const fled = fledFrom(m);
-  if (fled) return fled;
+  if (fled) return (m.combed.some((p) => gap(p, fled) < 1) && nextGuess(m, fled)) || fled;
   // Pyyhityn tukikohdan jälkeen arvaukset käydään läpi omassa järjestyksessään (searchAgain).
   if (m.homesFrom >= 0) return m.foeHomes.find((p) => !m.foeHomesChecked.includes(p)) ?? m.foeHomes[0];
   return least(m.foeHomes, (p) => gap(p, m.home) + (m.foeHomesChecked.includes(p) ? 1000 : 0)) ?? m.foeHomes[0];
@@ -513,6 +515,22 @@ export function fledFrom(m: Mind): Vec | null {
   if (alive.length !== 2) return null; // itse ja viimeinen vihollinen
   for (const p of alive) { const at = m.ruins.get(p.id); if (at) return at; }
   return null;
+}
+/**
+ * Raunioilta ei löytynyt kuningasta. Tuhottu kotipesä on voinut olla vain laajennus tyhjän aloituspaikan vieressä, ja oikea koti on silloin jossain
+ * tutkimattomassa aloituspaikassa. Ne käydään läpi raunioita lähin ensin, koska laajennukset tehdään kodin lähelle. Vuorten sulkemaan
+ * paikkaan ei pääse, joten sitä ei yritetä. Saaristossa vastapäisen saaren arvauksen valitsee laivasto, joten siellä tätä ei käytetä.
+ */
+function nextGuess(m: Mind, fled: Vec): Vec | undefined {
+  if (m.isles) return undefined;
+  const field = fieldFrom(m, 'home', m.home), open = (p: Vec): boolean => { const near = pointOf(openNear(m.walk, p), m.mapSize); return gap(near, p) < 12 && reaches(field, near); };
+  return least(m.foeHomes.filter((p) => gap(p, fled) > 16 && !m.combed.some((c) => gap(c, p) < 1) && open(p)), (p) => gap(p, fled));
+}
+/** Armeija on etsinyt tukikohta-arvauksen ympäristön tyhjin toimin. Palauttaa, onko seuraava paikka tiedossa: silloin armeija jatkaa sinne koossa. */
+export function combThrough(m: Mind): boolean {
+  if (!fledFrom(m)) return false;
+  m.combed.push(foeBase(m));
+  return !m.combed.some((p) => gap(p, foeBase(m)) < 1);
 }
 /** Kaikki tunnetut vihollisen rakennukset on hävitetty tai todettu kadonneiksi: vihollinen on siirtynyt jonnekin, mitä ei tiedetä. */
 export const foeLost = (m: Mind): boolean => m.foeBuildings.size === 0 && (m.clearedBuildings.size > 0 || m.foeGone);

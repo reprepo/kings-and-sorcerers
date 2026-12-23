@@ -82,6 +82,25 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
 
 export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI), (text, k) => text + seaExtra(k));
 
+/** Rakennusvalikon selitykselle on aina varattu kaksi riviä (tests/ui-shop.test.ts), joten pitkistä ohjeista on siellä lyhyempi muoto. */
+const BUILD_HELP_EN: Partial<Record<BuildingKind, string>> = {
+  main: 'Trains workers, provides 10 food, and takes in gold and wood. Can be upgraded to a fortress.',
+  lumberMill: 'Takes in wood, so build it next to a forest. Improves bows and arrows.',
+  manaFountain: "Trains sorcerers and your faction's own mage. Mana regenerates fast nearby.",
+  futuristicTech: 'See your units in real time, and orders arrive instantly.',
+  archerTower: 'Shoots ground and flying units. Upgrades to a cannon or rocket tower.',
+  knowledgeTower: 'Research unlocks stronger troops and is kept even if the tower falls.',
+  gate: 'Only your own units can pass. Goes in a 1-tile gap or an unbuilt spot in a wall.',
+};
+const BUILD_HELP_FI: Partial<Record<BuildingKind, string>> = {
+  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Päivittyy linnoitukseksi.',
+  lumberMill: 'Tänne voi tuoda puuta, joten rakenna se metsän viereen. Parantaa jousia ja nuolia.',
+  futuristicTech: 'Näet joukkosi reaaliajassa, ja käskyt menevät perille heti.',
+  knowledgeTower: 'Kehitykset avaavat uusia joukkoja ja säilyvät, vaikka torni tuhoutuisi.',
+  gate: 'Vain omat pääsevät läpi. Tulee muurin 1 ruudun aukkoon tai aloittamattomaan kohtaan.',
+};
+export const buildHelp = (k: BuildingKind): string => tr(BUILD_HELP_EN[k] ?? BUILDING_HELP_EN[k], BUILD_HELP_FI[k] ?? BUILDING_HELP_FI[k]);
+
 /** Joukkojen lyhyet kuvaukset koulutusvalikkoon, kun osoitat joukkoa. */
 const UNIT_HELP_EN: Record<TrainableKind, string> = {
   worker: 'Gathers gold and wood, builds, and attacks with an axe on order.',
@@ -106,7 +125,7 @@ const UNIT_HELP_EN: Record<TrainableKind, string> = {
   fighterShip: 'Fast warship for small threats. Short reach on land.',
   antiAirShip: 'Strong against flying units, weak against big ships and land.',
   battleship: 'Slow and tough. Fires farther inland than smaller ships.',
-  flagship: "The commander's ship: very slow, but with a very long range.",
+  flagship: "Commander's ship, very long range. The fleet keeps its slow pace.",
   fireShip: 'Explodes among enemy ships, or at the shore when ordered.',
   submarine: 'Maps the terrain hidden underwater. Visible only near the shore.',
   scoutPlane: 'Unarmed flyer who maps the terrain from above and brings the map home.',
@@ -144,7 +163,7 @@ const UNIT_HELP_FI: Record<TrainableKind, string> = {
   fighterShip: 'Nopea sotalaiva pikku-uhkien torjuntaan. Yltää maalle vain lähelle.',
   antiAirShip: 'Vahva lentäviä, heikko isoja laivoja ja maakohteita vastaan.',
   battleship: 'Hidas ja kestävä. Ampuu maalle pienempiä laivoja kauemmas.',
-  flagship: 'Komentajan laiva: hyvin hidas, mutta kantama on hyvin pitkä.',
+  flagship: 'Komentajan laiva, pitkä kantama. Laivasto kulkee sen hidasta vauhtia.',
   fireShip: 'Räjähtää vihollislaivojen keskellä tai käskystä rannassa.',
   submarine: 'Piirtää karttaa piilossa veden alla. Näkyy vain rannan lähellä.',
   scoutPlane: 'Aseeton lentäjä, joka piirtää karttaa ilmasta ja tuo sen kotiin.',

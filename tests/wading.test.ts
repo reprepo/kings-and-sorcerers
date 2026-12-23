@@ -231,3 +231,45 @@ describe('jää', () => {
     for (const u of [away, going]) { expect(u.dead).toBe(false); expect(wet(a, u)).toBe(false); }
   });
 });
+
+describe('joki, laiva joessa ja vihollinen vastarannalla', () => {
+  /** Joki sarakkeissa 40..43, ainoa silta kaukana rivillä 60. */
+  const river = (t: Uint8Array): void => { for (let y = 0; y < MAP_SIZE; y++) for (let x = 40; x <= 43; x++) t[idx(x, y)] = y === 60 ? T.BRIDGE : T.WATER; };
+  /** Hyökkää kohteen kimppuun. Kertoo, kävikö joukko vedessä ja kuinka pitkällä idässä. */
+  const attack = (kind: UnitKind, what: 'laiva' | 'vastaranta'): { hit: boolean; wet: boolean; x: number; y: number } => {
+    const a = beach(river), u = a.put(0, kind, 37.5, 30.5); // vastaranta on näkyvissä
+    const foe = what === 'laiva' ? target(a, 41.5, 30.5) : target(a, 44.5, 30.5, 'giant'), hp = foe.hp;
+    a.command({ unitIds: [u.id], kind: 'attack', points: [p(foe.x, foe.y)], targetId: foe.id });
+    const seen = { hit: false, wet: false, x: 0, y: 0 };
+    for (let i = 0; i < 15 * TPS && !seen.hit; i++) {
+      a.run(1);
+      seen.wet ||= wet(a, u); seen.x = Math.max(seen.x, u.x); seen.y = Math.max(seen.y, u.y); seen.hit = foe.hp < hp;
+    }
+    return seen;
+  };
+  it('jousimies ampuu laivaa ja joen yli omalta rannaltaan eikä kastele jalkojaan', () => {
+    for (const what of ['laiva', 'vastaranta'] as const) {
+      const s = attack('archer', what);
+      expect(s.hit, what).toBe(true);
+      expect(s.wet, what).toBe(false);
+      expect(s.x, what).toBeLessThan(40);
+      expect(s.y, what).toBeLessThan(40); // ei lähtenyt sillalle
+    }
+  });
+  it('lyöjä kahlaa laivan kimppuun, mutta vastarannalle se lähtee sillan kautta', () => {
+    const ship = attack('swordsman', 'laiva'), across = attack('swordsman', 'vastaranta');
+    expect(ship.hit).toBe(true);
+    expect(ship.y).toBeLessThan(40);
+    expect(across.wet).toBe(false);
+    expect(across.y).toBeGreaterThan(40);
+  });
+  it('sekaryhmä samalla käskyllä: jousimies jää maalle ja miekkamies kahlaa', () => {
+    const a = beach(river), ship = target(a, 41.5, 30.5), bow = a.put(0, 'archer', 36.5, 30.5), sword = a.put(0, 'swordsman', 36.5, 31.5);
+    a.command({ unitIds: [bow.id, sword.id], kind: 'attack', points: [p(41.5, 30.5)], targetId: ship.id });
+    let bowWet = false, swordWet = false;
+    for (let i = 0; i < 12 * TPS; i++) { a.run(1); bowWet ||= wet(a, bow); swordWet ||= wet(a, sword); }
+    expect(bowWet).toBe(false);
+    expect(swordWet).toBe(true);
+    expect(ship.hp).toBeLessThan(1e6);
+  });
+});
