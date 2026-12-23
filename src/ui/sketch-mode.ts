@@ -131,7 +131,8 @@ export class SketchMode extends Editor {
         return fail ? no(text, fail) : { hover: { building: this.house, ...at }, action: { type: 'addBuilding', id: this.nextId, kind: this.house, ...at }, fail: null, text };
       }
       case 'terrain': {
-        const tile = idx(Math.floor(p.x), Math.floor(p.y), n), text = TERRAINS.find((t) => t.value === this.ground)!.name, far = reachFail(this.limit, { type: 'terrain', tile, value: this.ground }, n);
+        const tile = idx(Math.floor(p.x), Math.floor(p.y), n), text = TERRAINS.find((t) => t.value === this.ground)!.name;
+        const far = brushTiles(p, this.size, n).some((t) => forgeReaches(this.limit, { type: 'terrain', tile: t, value: this.ground }, n)) ? null : reachFail(this.limit, { type: 'terrain', tile, value: this.ground }, n);
         return far ? no(text, far) : { hover: { tile, value: this.ground, size: this.size }, action: null, fail: null, text };
       }
       case 'mine': {
@@ -157,6 +158,7 @@ export class SketchMode extends Editor {
   down(sx: number, sy: number): void {
     if (this.sending) return;
     if (this.tool === 'terrain') {
+      if (this.plan(sx, sy).fail) this.host.nudge(); // veto voi silti jatkua sallitulle alueelle
       const p = this.host.renderer.screenToTile(sx, sy);
       this.stroke = { tiles: new Set(), last: p };
       this.paint(brushTiles(p, this.size, this.mapSize()));
