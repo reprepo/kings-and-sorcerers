@@ -957,9 +957,39 @@ Kolmas mittaus, pohja 2d1a3a2, raja 60 min. Siemeniä ei ollut käytetty aiemmin
 - **Yhteenveto:** mittaukset osoittavat eri suuntiin, ja yksittäisen siemenen tulos vaihtuu lähes mistä tahansa muutoksesta. Uudet säännöt eivät näytä huonontavan otteluiden ratkeamista, mutta pieni ero suuntaan tai toiseen jää kohinaan.
 - **Tekoälyn tahti** (`deceit.ts`, `SKETCH`): sääntö on kaikille ilmainen, mutta tekoäly väärentää kuin ennen, eli velholla on oltava 20 manaa ja väliä on vähintään 40 s. Tahti ei palauttanut h4-f1:n (45,0 min) eikä h4-f2:n kestoa. Se jätettiin varovaisena oletuksena.
 - **Jumi h4-f0:ssa:** kaikilta loppui kulta, eikä kukaan hyökännyt 69. minuutin jälkeen. Se on kirjattu omana vikanaan avointen asioiden listaan (kohta T).
-- **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi).
+- **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi). *(kumottu samana päivänä käyttäjän pyynnöstä: Pyyhitty tukikohta)*
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f0 → h4-f35. h4-f0 jumittuu eri vikaan (kohta T). h4-f35:ssä p0 etsii viimeisen vihollisen kuningasta raunioilta 33,7–42,9 minuutissa, ja testi vaatii nyt, että etsintä alkoi raunioilta.
 - **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.
+
+## Pyyhitty tukikohta (23.12.2026)
+
+Käyttäjän havainto: tekoäly ei unohda vihollistukikohdan paikkaa, vaikka sen tiedustelijan kartasta pyyhkii tukikohdan kaikki merkinnät. Syitä oli kolme (`src/ai/mind.ts`):
+
+- **Arvaukset:** tyhjiksi nähdyt aloituspaikat oli karsittu, joten viimeinen arvaus oli juuri oikea paikka.
+- **Omat havainnot:** omin silmin nähty rakennus ei ole pelaajan kartalla, eikä sitä unohdettu, vaikka sama rakennus pyyhittiin kartalta.
+- **Rauniot:** kun vain merkinnät pyyhitään ja maasto jää, kartta näyttää samalta kuin tuhotun tukikohdan jälkeen. FFA:ssa paikka kirjattiin raunioiksi, joilta etsintä alkoi.
+
+Säännöt nyt:
+
+- **Unohtaminen:** kun vihollisen rakennus katoaa kartalta, tekoäly unohtaa sen, vaikka se olisi nähnyt sen itsekin. Pyyhityn rakennuksen vierestä (16 ruutua) unohtuu myös se, minkä tekoäly näki vain itse. Yhä kartalla olevat merkinnät jäävät.
+- **Osittainen piirros:** jos tiedustelija piirsi tukikohdasta vain osan ja se osa pyyhitään, myös vierestä itse nähdyt unohtuvat, kun kartalla ei ole 16 ruudun päässä enää muita vihollisen rakennuksia. Jos muita on, vain kadonnut rakennus unohtuu.
+- **Pelkkä hallinta riittää:** kun tiedustelija otetaan hallintaan tukikohdan lähellä, sen piirros ei näytä hallitsijan rakennuksia ennen kotiinpaluuta (`blind`, `src/sim/scouts.ts`). Tekoäly unohtaa tukikohdan silloinkin, vaikka mitään ei pyyhittäisi. Myös tekoälyt tekevät näin toisilleen.
+- **Arvaukset palaavat:** kun päärakennus katoaa kartalta, jäljelle jäävät vain aloituspaikat, joita ei ole nähty tyhjinä. Jos sellaisia ei ole, kaikki palaavat, ja ne tutkitaan uudestaan siinä järjestyksessä, missä on käyty kauimmin sitten. Kahden pelaajan Saaristossa aloituspaikkoja on vain yksi, joten mukaan tulevat tunnetut isot saaret.
+- **Ensin tiedustellaan:** hyökkäys odottaa enintään 5 minuuttia, että tiedustelija löytää tukikohdan. Matkalla oleva hyökkäys kääntyy kotiin, jos sen kohde pyyhitään. Aiemmin ilman minikomentajaa lähetetty joukko jatkaa saamansa käskyn mukaan.
+- **Löytyminen:** uusi havainto päärakennuksesta palauttaa tavalliset säännöt. Jos mistään arvauksesta ei löydy mitään, vihollisen uskotaan siirtyneen, ja sitä etsitään koko kartalta.
+- **Rauniot** kirjataan vain, kun tekoäly näkee tuhon omin silmin. Tiedustelijan kertomaa tuhoa ei voi erottaa pyyhitystä, joten sekin unohtuu.
+- **Rajoitus:** jos tukikohta on nähty vain omin silmin, yksikään tiedustelija ei ole piirtänyt siitä mitään ja maasto pyyhitään tuntemattomaksi, tekoälyn kartta ei muutu mitenkään. Silloin se ei unohda. Sama näyttäisi siltä, että aito tiedustelija ei vain käynyt paikalla.
+
+Testit: `tests/ai-forget-base.test.ts` (väärennys tehdään oikealla simulaatiolla). `tests/ai-ffa-ruins.test.ts` katsoo tuhon nyt omin silmin.
+
+Mittaus: vaikea vastaan vaikea, kartta 166, raja 60 min, samat 14 siementä mainilla (b0c051c) ja korjauksella. Raja päätettiin ennen ajoja: korjaus kelpaa, jos se ratkaisee enintään 2 ottelua vähemmän kuin main.
+
+| | FFA h4-f50…f55 | Manner un-m0…m3 | Saaristo un-s0…s3 | Yhteensä |
+| --- | --- | --- | --- | --- |
+| main | 6/6 | 4/4 | 3/4 | 13/14 |
+| korjaus | 6/6 | 4/4 | 3/4 | 13/14 |
+
+Voittaja vaihtui yhdessä ottelussa (h4-f53). Korjauksella tukikohta unohtui 10 ottelussa 14:stä. Kuudessa niistä syy tarkistettiin: viidessä vihollisbotti oli ottanut unohtaneen botin tiedustelijan tai vakoojan hallintaan juuri ennen unohtamista, ja yhdessä (h4-f51) päärakennus oli oikeasti tuhottu. Osittaisen piirroksen sääntö lisättiin mittauksen alettua.
 
 ## Saaristoon lisää saaria (23.12.2026)
 
