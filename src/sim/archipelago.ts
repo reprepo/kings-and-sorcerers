@@ -47,7 +47,7 @@ export interface ArchipelagoMap {
   islands: IslandSpec[];
 }
 
-const MAX_ATTEMPTS = 60;
+const MAX_ATTEMPTS = 400;   // kahdeksan aloitussaaren kartalla noin joka kymmenes yritys kelpaa: 60 ei aina riittänyt
 const STRICT_ATTEMPTS = 6; // näin monta ensimmäistä yritystä vaatii tasauksen tavoitteen, loput vain ehdottoman rajan
 const EDGE = 5;             // vähintään näin monta ruutua vettä saaren ja kartan reunan välissä
 const FAIRNESS = 1.25;      // matka lähimmälle vapaalle saarelle saa erota pelaajien välillä enintään 25 %

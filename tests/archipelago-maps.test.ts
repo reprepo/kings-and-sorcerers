@@ -215,6 +215,11 @@ describe('Saariston kartta', () => {
     }
   }, 120_000);
 
+  it('kartta syntyy myös siemenellä, jolla 60 yritystä ei riittänyt', () => {
+    const map = generateArchipelago('koe1128', false, MAP_SIZES.large, 'sides', 6);
+    expect(problems(map, MAP_SIZES.large, 6, 'large', false, 'sides', { rich: 0, small: 0, islands: 0, maps: 0, uneven: 0 })).toEqual([]);
+  });
+
   it('islandAnchors: pelaajat + 2 paikkaa, oma ensimmäisenä, ja sama joukko mistä tahansa paikasta laskettuna', () => {
     for (let players = 2; players <= 6; players++) {
       const start = { x: 120.5, y: 40.5 }, spots = islandAnchors(start, 192, players);
