@@ -1,12 +1,12 @@
 // Tekoälyn muisti ja käsitys tilanteesta. Kaikki tulee GameView'stä: samasta, mitä ihminen näkee ruudulta.
-import { BUILDINGS, isMain, satisfiesBuilding, type Cost } from '../sim/data';
+import { BUILDINGS, isMain, isShip, satisfiesBuilding, type Cost } from '../sim/data';
 import { MAP_SIZE, T, mapSizeOf, spawnAnchors, type BuildingKind, type PlayerId, type BuildingMark, type BuildingView, type CommandSpec, type Game, type GameView, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { MINUTE, SECOND, centreOf, explore, gap, least, openNear, pointOf, reaches, tileAt, type Field } from './geo';
 import { islesOf, ringHomes, type Isles } from './isles';
 import type { Skill } from './levels';
 import { byWing } from './post';
 import { Dice } from './rng';
-import { hitsGround, isRaider, isSoldier, isTower, valueOf } from './stats';
+import { flies, hitsGround, isRaider, isSoldier, isTower, valueOf } from './stats';
 
 /** Vihollinen, jonka tekoäly muistaa nähneensä. seen = näkyy juuri nyt. sketch = tieto on scoutin piirroksesta. */
 export interface Foe { id: number; kind: UnitKind; x: number; y: number; tick: number; health: number; seen: boolean; sketch: boolean; mark: { x: number; y: number; tick: number } | null } // mark = sama vihollinen kartan merkintänä
@@ -564,12 +564,21 @@ export function towersNear(m: Mind, at: Vec, r: number): FoeBuilding[] {
 
 // ---- Käskyt ----
 
+/** Rantaveteen osuva maali siirretään viereiseen maaruutuun: sinne käsketyt maajoukot jäisivät veteen hitaina ja haavoittuvina.
+ *  Kauemmas veteen osuvan maalin peli siirtää itse maalle. Laivat ja lentävät saavat maalinsa sellaisenaan. */
+function ashore(m: Mind, ids: readonly number[], points: Vec[]): Vec[] {
+  const p = points[points.length - 1]!, N = m.mapSize, t = tileAt(p, N);
+  if (m.land[t] !== T.WATER) return points;
+  const x = t % N, dry = [x > 0 ? t - 1 : -1, x < N - 1 ? t + 1 : -1, t - N, t + N].find((n) => m.land[n] === T.GRASS);
+  if (dry === undefined || !m.v.own.some((u) => ids.includes(u.id) && !isShip(u.kind) && !flies(u.kind))) return points;
+  return [...points.slice(0, -1), { x: (dry % N) + 0.5, y: Math.floor(dry / N) + 0.5 }];
+}
 /** Liike- tai hyökkäyskäsky. Kyydissä olevia ei käsketä: käsky jäisi odottamaan purkua ja veisi ne väärään paikkaan.
  *  Kaukaisille se lähtee kyyhkyllä, kun taso sitä käyttää (urgent = kiireinen käsky). Palauttaa, lähtikö se kyyhkyllä. */
 export function order(m: Mind, us: readonly { id: number }[], kind: 'move' | 'attack', points: Vec[], more: Partial<CommandSpec> = {}, urgent = false): boolean {
   const ids = us.map((u) => u.id).filter((id) => !m.aboard.has(id));
   if (ids.length === 0 || points.length === 0) return false;
-  const spec: CommandSpec = { unitIds: ids, kind, points, ...more }, winged = byWing(m, spec, urgent);
+  const spec: CommandSpec = { unitIds: ids, kind, points: more.targetId ? points : ashore(m, ids, points), ...more }, winged = byWing(m, spec, urgent);
   m.game.command(spec);
   return winged;
 }

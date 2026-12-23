@@ -1323,6 +1323,32 @@ Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin 
 
 Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).
 
+## Lyövät joukot kahlaavat laivojen kimppuun (23.12.2026)
+
+Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Uusi sääntö tekoälylle: joutilas laiva siirtyy vähintään 5 ruudun päähän vihollisen lyövästä joukosta, joka on alle 3,5 ruudun päässä (`offShore`, `src/ai/fleet.ts`). Matkalla olevaan, lastaavaan tai purkavaan laivaan se ei koske.
+
+Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, siemenet saari21–saari26, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Kahlaamisen kanssa ratkeaa vähintään yhtä monta ottelua kuin ennen, miinus yksi, ja ratkenneiden keskikesto pitenee enintään 20 %.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| saari21 | ei ratkennut | ei ratkennut |
+| saari22 | 20,6 | 20,0 |
+| saari23 | ei ratkennut | 29,5 |
+| saari24 | 38,7 | ei ratkennut |
+| saari25 | 41,9 | 31,1 |
+| saari26 | 23,6 | 32,5 |
+| **Ratkesi** | **4/6** | **4/6** |
+| **Ratkenneiden keskiarvo** | **31,2** | **28,3** |
+
+Raja täyttyy. Ottelut eivät osoita hyötyä eivätkä haittaa: kehityksen aikana sama siemen saattoi ratketa tai jäädä ratkeamatta pienestä korjauksesta (välivaiheessa ratkesi 6/6). Ottelut on pelattu ennen kuin haaraan yhdistettiin mainin muutos pyyhityn tukikohdan arvauksiin. Ne paljastivat kaksi vikaa, jotka korjattiin ennen näitä lukuja:
+
+- **Tekoälyn siirtokäsky osui rantaveteen**, ja jousimiehet jäivät sinne seisomaan (saari21: yli 3 000 yksikkösekuntia). Nyt tekoäly siirtää maalin viereiseen maaruutuun (`ashore`, `src/ai/mind.ts`).
+- **Jään sulaminen jätti joutilaat veteen**, koska niiden oma paikka oli ollut jäällä. Nyt ne nousevat itse, myös kun laiva särkee jään tai joukko on sulamisen hetkellä muualla (`staysAfloat` ja `postsAshore`, `src/sim/climate.ts`). saari23:ssa miekkamies seisoi sen takia vedessä 393 sekuntia.
+
+**Merikampanja (Noble), sama testipelaaja, kahdeksan aloitusviivettä (0, 1, 3, 7, 11, 20, 37 ja 60 askelta):** main voittaa 8, kahlaaminen 7. Seitsemän viivettä päättyy samaan tulokseen 0,1 minuutin tarkkuudella. Viiveellä 0 main voittaa niukasti (26,2 min) ja kahlaamisen kanssa hävitään (28,6 min). `tests/tutorial-sea-play.test.ts` alkaa siksi viiveellä 1.
+
+**Simulaation askel (mediaani, hiljainen kone):** 200 joukkoa ja 60 muuria: ei eroa (noin 0,9 ms). 200 lyövää joukkoa rannassa ja 40 vihollislaivaa edustalla: 0,35 → 0,45 ms, koska joukot nyt taistelevat laivoja vastaan. Pelkkä maataistelu (200 vastaan 100): taistelu kulkee täsmälleen samoin, ja ajat menevät toistoissa limittäin (1,3–2,0 ms kummallakin).
+
 ## Jousimiehet ampuvat joen yli (23.12.2026)
 
 Kun kohde oli joen takana ampumamatkan päässä, jousimies juoksi ennen sillan kautta vihollisen puolelle. Nyt maata kulkeva ampuja hakee paikan omalta puoleltaan: jos reitti on yli 8 ruutua (`ROUNDABOUT`) suoraa matkaa pidempi tai perille ei pääse, `shotSpot` (`src/sim/combat.ts`) etsii enintään 9 askeleen päästä (`SHOT_SEARCH`) lähimmän vapaan ruudun, josta ase yltää kohteeseen. Sama koskee rakennuksia. Lähitaistelijat kiertävät kuten ennen.

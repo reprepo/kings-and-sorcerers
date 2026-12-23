@@ -357,8 +357,9 @@ describe('purjehdus ja soutu', () => {
 });
 
 describe('merikerros', () => {
-  it('laivaan osuvat jousimies, katapultti, sorcerer, pommittaja ja tornit, mutta eivät lähitaistelijat, hävittäjä eikä rocket tower', () => {
-    const shooters: [UnitKind, boolean][] = [['archer', true], ['catapult', true], ['sorcerer', true], ['bomber', true], ['swordsman', false], ['spearman', false], ['cavalry', false], ['fighter', false]];
+  // Lähitaistelijat lyövät rannassa olevaa laivaa 23.12.2026 alkaen (tests/wading.test.ts).
+  it('laivaan osuvat jousimies, katapultti, sorcerer, pommittaja, rannassa lähitaistelijat ja tornit, mutta eivät hävittäjä eikä rocket tower', () => {
+    const shooters: [UnitKind, boolean][] = [['archer', true], ['catapult', true], ['sorcerer', true], ['bomber', true], ['swordsman', true], ['spearman', true], ['cavalry', true], ['fighter', false]];
     for (const [kind, hits] of shooters) {
       const a = isles();
       kingAt(a, 38.5, 31.5);

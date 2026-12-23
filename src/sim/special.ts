@@ -3,14 +3,15 @@ import { follow, halt, plan } from './movement';
 import { openTo, walkable } from './path';
 import { centreOfTile, rectDist, ringSpot } from './places';
 import { razeTarget } from './raze';
-import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
+import { isSea } from './regions';
+import { ATTACK_AREA_RADIUS, idx, type Vec } from './types';
 import { BURROW_TICKS, EMERGE, SPY_EXPOSED_TICKS, SPY_NOTICED, STATS, TOWERS, TRAIL_TICKS, type Weapon } from './units';
 import { blast, canAim, canHit, isBuilding, looksArmed, noticeable } from './weapons';
 import { dist, hostile, rivalsOf, spared, tileOf, vec, type Building, type Unit, type World } from './world';
 
 const MOUND_GAP = 0.7;       // kohoumien väli ruutuina
 const UNDER_TARGET = 0.9;    // näin lähellä kohdetta noustaan
-const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, look: 'bomb', vs: {} }; // räjähdys, jota kilpimies ei torju
+const BURST: Weapon = { ...STATS.mole.weapon!, splash: EMERGE.radius, look: 'bomb', vs: {}, hits: ['ground'] }; // räjähdys, jota kilpimies ei torju
 
 const surfaceFree = (w: World, u: Unit): boolean => openTo('walk', w.ground[u.team][tileOf(u, w.mapSize)]);
 
@@ -23,8 +24,8 @@ export function moleStep(w: World, u: Unit): boolean {
     if (!u.burrowed || surfaceFree(w, u)) turn(w, u);
   }
   if (u.wantBurrow === u.burrowed) return false;
-  // Jään alla ei voi kaivautua: M.O.L.E kulkee jään pinnalla.
-  if (u.wantBurrow && !u.burrowed && w.ground[u.team][tileOf(u, w.mapSize)] === T.ICE) {
+  // Jään alla eikä vedessä voi kaivautua: M.O.L.E kulkee jään pinnalla ja kahlaa.
+  if (u.wantBurrow && !u.burrowed && isSea(w.ground[u.team][tileOf(u, w.mapSize)])) {
     u.wantBurrow = false;
     return false;
   }

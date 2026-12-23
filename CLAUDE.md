@@ -43,8 +43,9 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
   (`tiimi vuoro ota "<istunnon nimi>" --odota 9`), jos johtajaa ei ole. Kaksi yhtäaikaista koko sarjan ajoa
   kaataa koneen.
 - Tyyppitarkistus: `npx tsc --noEmit`
-- Suorituskyvyn mittaus: `npx vitest run tests/speed.test.ts`. Se mittaa aikaa ja epäonnistuu
-  kuormitetulla koneella: aja se yksin hiljaisena hetkenä ennen kuin pidät sitä rikkinäisenä.
+- Suorituskyvyn mittaus: `tiimi hiljaa "<istunnon nimi>" -- npx vitest run tests/speed.test.ts`. Muuritesti vertaa
+  askelta vakiotyöhön ja kestää kuormaa. Muut rajat ovat millisekunteja ja voivat ylittyä kuormitetulla koneella:
+  aja testi yksin hiljaisena hetkenä ennen kuin pidät sitä rikkinäisenä.
 - vitest piilottaa konsolitulosteen: kirjoita mittausten tulokset tiedostoon (`writeFileSync`).
 
 ### Sovellus

@@ -5,11 +5,11 @@ import { isDamaged, isMachineDamaged } from './buildings';
 import { effectiveSpeed, iceCostOf, iceRisky, mudForWay, unitSight } from './climate';
 import { breaksIce, iceToAvoid, occupiedIce } from './naval';
 import { homeSpot, isHome } from './places';
-import { OPEN, SHORE_ONLY, findPath, lineClear, openTo, searchCost, type Way } from './path';
+import { OPEN, SHORE_ONLY, besideBuilding, cutOff, findPath, lineClear, openTo, searchCost, slotsAround, wadeOpen, type Way } from './path';
 import type { Regions } from './regions';
 import { stunned } from './shield';
 import { MAP_SIZE, T, TPS, passable, type PlayerId, type Vec } from './types';
-import { groundGun, isChief, isShip, layerOf, trustsMap, wayOf } from './units';
+import { canWade, groundGun, isChief, isShip, layerOf, strikesFromShore, strikesOnOrder, trustsMap, wayOf } from './units';
 import { anyIce } from './weather';
 import { cloaked, dist, knowsGround, tileOf, vec, type Unit, type World } from './world';
 
@@ -353,16 +353,27 @@ export function stampBuildings(w: World, u: Unit): void {
   for (const t of w.players[u.master].ours) u.nav[t] = ground[t];
 }
 
+/** Saako yksikkö lähteä kahlaamaan laivan luo. Työläinen ja vakooja lyövät vain hyökkäyskäskystä. */
+export const mayWade = (u: Unit): boolean => strikesFromShore(u.kind) && !u.burrowed && (!strikesOnOrder(u.kind) || u.active?.kind === 'attack');
+/** Onko maali rantavedessä, johon yksikkö on käsketty: käskyn oma paikka tai paikka, johon se jäi käskyn jälkeen. Jäälle annettu
+ *  käsky ei vie veteen, kun jää on sulanut (Step.wet). Työ, kyytiin nousu ja seuraaminen hoituvat maalta. */
+const sentToWater = (u: Unit, goal: Vec): boolean => canWade(u.kind) && !u.burrowed && !u.oars
+  && (goal === u.post || (u.active !== null && u.current?.wet === true && goal === u.active.points[u.active.points.length - 1]));
+
 /** Laskee reitin maaliin. */
 export function plan(w: World, u: Unit, goal: Vec): void {
   u.goal = goal;
   u.pathI = 0; u.aim = null; u.cut = false; u.stuck = 0;
   u.checkX = u.x; u.checkY = u.y;
-  const trust = trusting(w, u), map = believedMap(w, u), way = wayOf(u), mud = roughFor(w, u, way);
+  const N = w.mapSize, trust = trusting(w, u), map = believedMap(w, u);
+  // Veteen mennään vain lyömään laivaa tai kun käskyn maali on siellä: muuten joukko hajoaisi, kun osa oikoisi lahtien yli, ja
+  // laivaa seuraava tai kyytiin nouseva kahlaisi turhaan. Vedestä nousee aina itse.
+  u.wade = map[tileOf(goal, N)] === T.WATER && ((u.target !== 0 && mayWade(u)) || sentToWater(u, goal));
+  const way = wayOf(u), mud = roughFor(w, u, way);
   const avoid = way === 'sail' ? iceToAvoid(w, u) : NO_TILES;
   u.path = avoid.length > 0 ? sailAround(w, u, goal, map, avoid, mud) : findPath(map, u, goal, way, mud, iceCostOf(w), regionsOf(w, u), u.safe);
   if (u.active && goal === u.active.points[u.active.leg] && u.path.some((t) => map[t] === T.UNKNOWN)) joinMate(w, u, goal, map, mud);
-  const N = w.mapSize;
+  if (way === 'wade') u.wade = u.path.some((t) => map[t] === T.WATER);
   const last = u.path.length ? u.path[u.path.length - 1] : tileOf(u, N);
   u.partial = last !== tileOf(goal, N);
   if (trust) {
@@ -529,6 +540,7 @@ export function steer(w: World, u: Unit, to: Vec, speed = effectiveSpeed(w, u)):
 }
 
 export function halt(u: Unit): void {
+  if (u.wade) u.wade = false;
   u.goal = null; u.path = []; u.pathI = 0; u.aim = null; u.cut = false; u.partial = false; u.stuck = 0;
 }
 
@@ -594,7 +606,7 @@ export function followOrder(w: World, u: Unit): void {
     return;
   }
   u.active = null;
-  u.post = vec(u);
+  u.post = u.wading && (a.kind === 'attack' || !isWet(w, goal)) ? slotsAround(u.nav, u, 1)[0] ?? vec(u) : vec(u); // laivan lyönyt nousee maalle, veteen käsketty jää sinne
   halt(u);
   if (!a.home && !u.build && !(u.gather && u.area)) u.stepDone = true; // rakentaminen ja aluekeruu jatkuvat perillä
 }
@@ -643,18 +655,21 @@ function block(w: World, u: Unit): void {
   halt(u);
 }
 
+const isWet = (w: World, p: Vec): boolean => w.ground[0][tileOf(p, w.mapSize)] === T.WATER;
+
 /** Vapaa yksikkö palaa paikalleen, jos taistelu tai tungos on vienyt sen sivuun. */
 export function holdPost(w: World, u: Unit): void {
   if (u.goal !== u.post) {
     if (u.goal) halt(u);
-    if (dist(u, u.post) < 1.5) return;
+    if (dist(u, u.post) < 1.5 && !(u.wading && !isWet(w, u.post))) return; // vedestä noustaan aina
     plan(w, u, u.post);
   }
   if (follow(w, u)) { halt(u); u.post = vec(u); }
 }
 
 function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): void {
-  const N = w.mapSize, ground = w.ground[u.team], open = OPEN[wayOf(u)];
+  const N = w.mapSize, ground = w.ground[u.team], way = wayOf(u), open = OPEN[way];
+  if (way === 'wade') { shiftWader(u, ground, N, dx, dy, avoidIce); return; }
   const ux = u.x, uy = u.y;
   const nx = ux + dx, ny = uy + dy;
   const tx0 = Math.floor(ux), ty0 = Math.floor(uy);
@@ -681,6 +696,23 @@ function shift(w: World, u: Unit, dx: number, dy: number, avoidIce = false): voi
     if (xOk) u.x = nx;
     else u.y = ny;
   }
+}
+
+/** Kahlaajan siirto: maalle kuten kävelijä, veteen vain rantaan. Omassa ruudussaan saa aina liikkua, jotta vedestä pääsee pois, ja jos
+ *  eteen on rakennettu, myös rakennuksen viertä. */
+function shiftWader(u: Unit, ground: Uint8Array, N: number, dx: number, dy: number, avoidIce: boolean): void {
+  const nx = u.x + dx, ny = u.y + dy, x0 = Math.floor(u.x), y0 = Math.floor(u.y), x1 = Math.floor(nx), y1 = Math.floor(ny);
+  const out = cutOff(ground, y0 * N + x0, N);
+  const ok = (x: number, y: number): boolean => {
+    if (x === x0 && y === y0) return true;
+    if (x < 0 || y < 0 || x >= N || y >= N) return false;
+    const t = y * N + x;
+    return (wadeOpen(ground, t, N) || (out && besideBuilding(ground, t, N))) && (!avoidIce || ground[t] !== T.ICE);
+  };
+  const xOk = ok(x1, y0), yOk = ok(x0, y1);
+  if ((xOk || yOk) && ok(x1, y1)) { u.x = nx; u.y = ny; return; }
+  if (xOk) u.x = nx;
+  else if (yOk) u.y = ny;
 }
 
 const PUSH_PAD = BODY + 0.35; // riittää kattamaan saman askeleen sisäiset työnnöt
@@ -787,10 +819,11 @@ export function moveAll(w: World): void {
   for (let i = 0; i < dirtyLen; i++) pushHead[pushDirty[i]] = -1;
 }
 
-/** Soutaako lähetti tai scout nyt: vedessä soutaa, maalla ja jäällä kävelee. Päivitetään liikkeen jälkeen. */
+/** Soutaako lähetti tai scout nyt: vedessä soutaa, maalla ja jäällä kävelee. Samoin, seisooko kahlaaja vedessä. Päivitetään liikkeen jälkeen. */
 export function updateRowing(w: World): void {
   const N = w.mapSize, ground = w.ground[0];
   for (const u of w.units) {
+    if (u.wade || u.wading) u.wading = !u.dead && u.aboard === 0 && !u.burrowed && ground[tileOf(u, N)] === T.WATER;
     if (!u.oars) continue;
     u.rowing = !u.dead && u.aboard === 0 && ground[tileOf(u, N)] === T.WATER;
   }

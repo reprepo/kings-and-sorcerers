@@ -20,7 +20,7 @@ export const canHold = (k: UnitKind): boolean => hasMainGun(k);
 /** Missä kohde on aseiden kannalta: lentävä, merellä (laiva tai soutaja) vai maassa. */
 export const targetLayer = (target: UnitKind, rowing = false, landed = false): 'air' | 'sea' | 'ground' => (landed ? 'ground' : AIRCRAFT.has(target) ? 'air' : isShip(target) || rowing ? 'sea' : 'ground');
 /** Osuuko joukko kohteeseen: sama sääntö kuin simulaatiossa (ase osuu vain omiin kerroksiinsa). Lentävään osuvat jousimiehet,
- *  velhot, hävittäjät ja ilmatorjuntalaiva, viestikyyhkyyn myös griippiratsastaja, joka osuu myös soutajaan; laivoihin eivät lähitaistelijat, hävittäjät eikä kuljetuslaiva; maalle osuvat kaikki aseistetut laivat. */
+ *  velhot, hävittäjät ja ilmatorjuntalaiva, viestikyyhkyyn myös griippiratsastaja, joka osuu myös soutajaan; laivoihin eivät hävittäjät eikä kuljetuslaiva, ja lähitaistelijat vain rannassa oleviin; maalle osuvat kaikki aseistetut laivat. */
 export const canHit = (k: UnitKind, target: UnitKind, rowing = false, landed = false): boolean => {
   if (k === 'griffinRider' && (target === 'pigeon' || rowing)) return true;
   const { weapon, shore } = STATS[k], layer = targetLayer(target, rowing, landed);

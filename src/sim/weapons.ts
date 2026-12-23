@@ -1,7 +1,7 @@
 // Osumat: yksi malli kaikille aseille, myös torneille. Ase osuu vain oikeisiin kerroksiin (maa, ilma, maan alla),
 // ja kaikki räjähdykset / laajat iskut (splash) satuttavat myös omia yksiköitä ja rakennuksia (mutta eivät ampujaa itseään).
 import { isNightSpy } from './climate';
-import { CATAPULT_TREE_HITS, FORTS, WEATHER } from './data';
+import { CATAPULT_TREE_HITS, FORTS, WADING, WEATHER } from './data';
 import { changeTerrain } from './movement';
 import { cartsNear, ignite, sparks } from './powder';
 import { razer } from './raze';
@@ -42,7 +42,7 @@ export let hurtSeq = 0;
 /** Palauttaa true, jos kilpimies torjui iskun. */
 export function strikeUnit(w: World, t: Unit, weapon: Weapon, damage: number, attacker: number): boolean {
   const blocked = parry(w, t, weapon, attacker);
-  if (!blocked && !devRule(w, 'god', t.owner)) t.hp -= damage * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
+  if (!blocked && !devRule(w, 'god', t.owner)) t.hp -= damage * (t.wading ? WADING.hurt : 1) * (weapon.vs[t.kind] ?? 1) * armorFactor(w.players[t.owner].power[t.kind].armor);
   const own = razer(w, attacker, t);
   if (own) { // käskystä tuhottava oma ei puolustaudu, pakene eikä hälytä muita avuksi
     if (own.master !== t.master) w.news.push({ kind: 'betrayed', owner: t.master, by: own.master, what: null, unit: t.kind, at: vec(t), unitId: t.id });

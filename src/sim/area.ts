@@ -3,10 +3,10 @@ import { isDamaged, isMachineDamaged } from './buildings';
 import { unitSight } from './climate';
 import { canSee, closesIn, hostilesOf, onLand, sideSees } from './combat';
 import { halt } from './movement';
-import { slotsAround, walkable } from './path';
+import { slotsAround, strikeSpot, walkable } from './path';
 import { centreOf, nearestDrop, rectDist, seaSpot, tileRect, type Rect } from './places';
 import { ATTACK_AREA_RADIUS, T, idx, type Vec } from './types';
-import { STATS, canAttack, canAttackGround, fellsTrees, hitsBuildings, strikesOnOrder } from './units';
+import { SPOT_SLACK, STATS, canAttack, canAttackGround, fellsTrees, flies, hitsBuildings, layerOf, strikeRange, strikesOnOrder } from './units';
 import { isShip } from './data';
 import { canAim, noticeable } from './weapons';
 import { beginBuild, buildSpot, canAssignMine, gatherSpot, mineWorkers } from './workers';
@@ -404,12 +404,13 @@ export function continueAreaCombat(w: World, u: Unit): boolean {
       const t = foes[i]!;
       if (t.dead || t.safe || !hostile(u.team, t) || spared(u.team, t) || !noticeable(w, t) || !((weapon && canAim(weapon, t)) || (shore && canAim(shore, t) && !area.skip.has(t.id)))) continue;
       if (dist(t, area.center) > area.radius) continue;
+      if (weapon?.look === 'melee' && !flies(u.kind) && layerOf(t) === 'sea' && !strikeSpot(u.nav, u, t, strikeRange(weapon, t) - SPOT_SLACK)) continue; // ulapalla oleva laiva
       if (!(shore ? sideSees(w, u, t) : canSee(w, u, t))) continue;
       const until = u.rejected.get(t.id);
       if (until !== undefined && until > w.tick) continue;
       let taken = 0;
       for (const o of w.units) if (o.id !== u.id && !o.dead && o.team === u.team && o.target === t.id) taken++;
-      const score = dist(u, t) + taken * 3.5;
+      const score = dist(u, t) + taken * 3.5 + (weapon?.look === 'melee' && layerOf(t) === 'sea' ? 200 : 0); // lyövät käyvät ensin maalla olevien kimppuun
       if (score < bestScore) { bestScore = score; bestFoe = t; }
     }
     if (bestFoe) {
