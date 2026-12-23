@@ -875,22 +875,50 @@ describe('piirroksen väärentäminen', () => {
     expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: 4242 }, { type: 'removeBuilding', id: NaN }])).toBe('ok'); // ehti kadota: ei mitään tehtävää
   });
 
-  it('kartan väärentäminen maksaa kiinteän määrän manaa, eikä kappalerajaa ole', () => {
+  it('kartan väärentäminen ei maksa manaa, eikä kappalerajaa ole', () => {
     const { a, s, m } = ready();
     const some = (n: number): MapEdit[] => Array.from({ length: n }, (_, i) => mark('archer', 30.5 + i, 60.5));
-    m.mana = FORGE.sketchMana - 1;
-    expect(forgeSketch(a.w, 1, s.id, [mark('archer', 30.5, 60.5), { type: 'terrain', tile: 5, value: T.WATER }, { type: 'addBuilding', kind: 'farm', x: 5, y: 5 }])).toBe('mana');
-    expect([m.mana, sketchOf(a, s).marks.size, sketchOf(a, s).buildings.size]).toEqual([FORGE.sketchMana - 1, 0, 0]);
-    expect(forgeSketch(a.w, 1, s.id, [])).toBe('ok'); // tyhjä muutos ei kuluta manaa
-    expect(m.mana).toBe(FORGE.sketchMana - 1);
-    m.mana = 50;
+    m.mana = 0;
+    expect(forgeSketch(a.w, 1, s.id, [])).toBe('ok');
     expect(forgeSketch(a.w, 1, s.id, [...some(6), { type: 'terrain', tile: 5, value: T.WATER }, { type: 'addBuilding', kind: 'farm', x: 5, y: 5 }])).toBe('ok');
-    expect(m.mana).toBe(50 - FORGE.sketchMana);
+    expect(m.mana).toBe(0);
     expect([sketchOf(a, s).marks.size, sketchOf(a, s).buildings.size, sketchOf(a, s).terrain[5]]).toEqual([6, 1, T.WATER]);
-    // Rikkain kantamalla oleva sorcerer maksaa manan.
-    const rich = mage(a, 36.5, 43.5, 90);
-    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: [...sketchOf(a, s).marks.keys()][0] }])).toBe('ok');
-    expect([m.mana, rich.mana]).toEqual([50 - FORGE.sketchMana, 90 - FORGE.sketchMana]);
+  });
+
+  it('pyyhitty joukko ja rakennus katoavat vastaanottajan kartalta kokonaan, myös vanha merkintä muualla', () => {
+    const { a, s } = ready(), chart = a.w.players[0].belief!.chart;
+    const old = (id: number, x: number): void => { chart.marks.set(id, { id, kind: 'commander', x, y: 70.5, tick: 1 }); };
+    for (const [id, x] of [[7001, 60.5], [7002, 62.5], [7003, 64.5], [7004, 66.5]] as const) old(id, x); // paikat, joissa tiedustelija ei käynyt
+    chart.buildings.set(7005, { id: 7005, kind: 'farm', x: 60, y: 74, size: 2, tick: 1 });
+    for (const id of [7001, 7003]) s.sketch!.marks.set(id, { id, kind: 'commander', x: 38.5, y: 41.5, tick: a.w.tick });
+    s.sketch!.buildings.set(7005, { id: 7005, kind: 'farm', x: 38, y: 44, size: 2, tick: a.w.tick });
+    s.sketch!.terrain[idx(66, 70)] = T.GRASS; s.sketch!.seenAt[idx(66, 70)] = 1;
+    expect(forgeSketch(a.w, 1, s.id, [
+      { type: 'removeMark', id: 7001 }, { type: 'removeMark', id: 7003 }, { type: 'removeBuilding', id: 7005 },
+      { type: 'terrain', tile: idx(66, 70), value: T.UNKNOWN }, // 7004 on tyhjäksi pyyhityssä ruudussa
+    ])).toBe('ok');
+    s.thrall!.until = a.w.tick + 1;
+    a.run(2);
+    s.sketch!.marks.set(7003, { id: 7003, kind: 'commander', x: 30.5, y: 30.5, tick: a.w.tick }); // nähty uudestaan vapautumisen jälkeen
+    s.x = a.me.king.x + 2; s.y = a.me.king.y + 2;
+    a.until(() => a.w.forgeries[0].delivered, 60 * TPS);
+    expect([7001, 7002, 7003, 7004].map((id) => chart.marks.get(id)?.x)).toEqual([undefined, 62.5, 30.5, undefined]); // 7002:ta ei pyyhitty: se jää
+    expect(chart.buildings.has(7005)).toBe(false);
+  });
+
+  it('pyyhitty joukko katoaa myös liittolaisen kartalta eikä palaa sieltä', () => {
+    const a = arena('blank', undefined, undefined, { seats: FOUR }), s = a.put(0, 'scout', 36.5, 41.5), charts = [0, 2].map((i) => a.w.players[i].belief!.chart);
+    a.run(6);
+    control(a, s, { x: 32.5, y: 41.5 });
+    for (const c of charts) c.marks.set(7001, { id: 7001, kind: 'commander', x: 60.5, y: 70.5, tick: 1 });
+    s.sketch!.marks.set(7001, { id: 7001, kind: 'commander', x: 38.5, y: 41.5, tick: a.w.tick });
+    expect(forgeSketch(a.w, 1, s.id, [{ type: 'removeMark', id: 7001 }])).toBe('ok');
+    s.thrall!.until = a.w.tick + 1;
+    a.run(2);
+    s.x = a.me.king.x + 2; s.y = a.me.king.y + 2;
+    a.until(() => a.w.forgeries[0].delivered, 60 * TPS);
+    a.run(5);
+    expect(charts.map((c) => c.marks.has(7001))).toEqual([false, false]);
   });
 
   it('väärennös tulee uhrin kartalle tavallisena piirroksena, eikä omien rakennusten päälle voi valehdella', () => {
@@ -1172,14 +1200,14 @@ describe('keskeytynyt väärennös', () => {
   };
   const EDIT = [mark('archer', 30, 30)];
 
-  it.each(CAUSES)('%s: muutokset menevät läpi kerran ja maksavat normaalisti', (cause) => {
+  it.each(CAUSES)('%s: muutokset menevät läpi kerran, eivätkä ne maksa manaa', (cause) => {
     const { a, s, m } = scout();
     m.mana = 70;
     cut(a, s, m, cause);
     a.run(10);
     const mana = m.mana;
     expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('ok');
-    expect(m.mana).toBeCloseTo(mana - FORGE.sketchMana, 5);
+    expect(m.mana).toBe(mana);
     expect([...s.sketch!.marks.values()].some((k) => k.kind === 'archer' && k.x === 30)).toBe(true);
     expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe(cause === 'far' ? 'far' : 'notPossible');
     expect(a.w.forgeries).toMatchObject([{ by: 1, owner: 0 }]);
@@ -1191,14 +1219,6 @@ describe('keskeytynyt väärennös', () => {
     cut(a, s, m, cause);
     a.run(GRACE);
     expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe(cause === 'far' ? 'far' : 'notPossible');
-    expect(a.w.forgeries).toEqual([]);
-  });
-
-  it.each(CAUSES)('%s: ilman manaa väärennös ei mene läpi', (cause) => {
-    const { a, s, m } = scout();
-    m.mana = FORGE.sketchMana - 2;
-    cut(a, s, m, cause);
-    expect(forgeSketch(a.w, 1, s.id, EDIT)).toBe('mana');
     expect(a.w.forgeries).toEqual([]);
   });
 
