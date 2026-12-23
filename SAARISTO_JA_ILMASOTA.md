@@ -89,7 +89,9 @@ Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rak
 * Purun jälkeen lautta jää rantaan. Jos kukaan ei tullut kyytiin, se palaa lähtöpaikkaansa.
 * Kaukainen lautta ja kaukaiset joukot saavat käskynsä viestinviejältä kuten muutkin. Jos lautta ei tule ajoissa, joukot jatkavat käskyään ilman sitä, ja pelaaja saa siitä ilmoituksen. Määräaika lasketaan vain siitä, mitä pelaaja tietää, joten se ei paljasta kaukaisen lautan kohtaloa.
 * Joukkojen uusi käsky toiselle saarelle käyttää samaa lauttaa. Pelaajan oma käsky lautalle päättää noudon, ja kyydissä jo olevat jäävät pelaajan purettaviksi.
+* Jos valinnassa on mukana kuljetus ja se kutsutaan lautaksi, se hakee muut joukot eikä lähde tyhjänä niiden kohteeseen.
 * **Keräys:** jos kohdesaarella ei ole varastoa, lautta jää työläisten sukkulaksi. Työläiset tuovat kuormansa ruumaan, ja lautta vie ne kotisaaren rantaan. Purku kestää yhtä kauan kuin työläiseltä kestäisi kävellä rannasta varastoon. Paneeli näyttää ruuman sisällön, ja jos lautta tuhoutuu, kuormat menetetään.
+  * Sukkulan palvelema työläinen vie kuormansa aina sille, vaikka toinen kuljetus olisi vapaana. Vihollisen hallintaan ottama sukkula lopettaa kuljetukset.
 * Tekoäly ei käytä autolauttaa, vaan ohjaa kuljetuksiaan itse.
 
 ### Käskyt ja väärentäminen
@@ -208,6 +210,10 @@ Tekoäly osaa Saariston heti ensimmäisessä julkaistussa versiossa. Se näkee e
 | Erikoislaivat | Ei | Joskus | Kyllä |
 | Ilmajoukot ja ilmatorjunta | Vain rocket tower | Kyllä | Kyllä, myös maihinlasku |
 | Kuninkaan kuljettaminen | Ei koskaan | Vain pakoon | Vain pakoon, saattajien kanssa |
+
+Uusien saarten valtaus: ensimmäiseksi valitaan mieluiten saari, joka on selvästi lähempänä omaa kuin vihollisen tukikohtaa. Saari, jolla tiedetään olevan vihollisen päärakennus, ohitetaan, kunnes rakennuksen tiedetään tuhoutuneen. Vaikea voi ensimmäisen saaren jälkeen olla kahdella valtausmatkalla yhtä aikaa. Säännöt ja mittaukset: `docs/VAIHE6.md`, Laajentuminen Saaristossa.
+
+Tekoäly ei vielä tee tiedustelukoneita eikä tiedustelulaivoja.
 
 *(koko taulukko on ehdotus)*
 

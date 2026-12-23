@@ -348,7 +348,8 @@ function nextLead(w: World, u: Unit, c: Courier): Vec | null {
     }
     if (!t.leads) {
       t.leads = expandLeads(t);
-      if (u.kind === 'pigeon') t.leads.push(...ringLeads(t, t.leads[t.leads.length - 1], w.mapSize));
+      // Saaristossa kaivaja voi odottaa sukkulaa rannassa kauempana kuin lähetti kaivokselta näkee.
+      if (u.kind === 'pigeon' || (w.mapKind === 'archipelago' && t.kind === 'worker')) t.leads.push(...ringLeads(t, t.leads[t.leads.length - 1], w.mapSize));
     }
     const group = foundWith(c, t);
     const { since = 0 } = t;

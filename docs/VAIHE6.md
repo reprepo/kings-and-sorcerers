@@ -490,7 +490,7 @@ Ratkenneita 11/24 → 13/24. Häviäjän puuvarasto kasvoi (keskimäärin 4 300 
 
 Bugijahdissa osa Classicin otteluista ei ratkennut koskaan, tai toinen puoli ei hyökännyt kertaakaan. Syyt ja korjaukset (`defence.ts`, `mind.ts`, `scouting.ts`, `war.ts`, `economy.ts`):
 
-- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa eikä vapaassa ottelussa.
+- **Kulta loppui molemmilta** (`lastPush`): kun 12. minuutin jälkeen kulta ei riitä halvimpaan sotilaaseen eikä ole lisääntynyt viiteen minuuttiin (joukkuepelissä kahdeksaan) ja sotilaita on alle kahdeksan, kuningas, minikomentajat ja sotilaat hyökkäävät. Kaivosten kultamäärään ei luoteta, koska kaukaisten kaivosten tieto on vanhaa. Ei käytössä Saaristossa. Vapaassa ottelussa käytössä 23.12.2026 alkaen (alla, Kulta loppui kaikilta).
 - **Vihollinen siirsi tukikohtansa** (`foeLost`): kun kaikki tunnetut rakennukset ovat kadonneet, scoutit etsivät ensin sieltä, missä on käyty kauimmin sitten, eivätkä vanhan arvauksen suunnasta, ja kuninkaan etsintä alkaa aiemmin.
 - **Arvattuun tukikohtaan ei päässyt** (`reachableNear`): maaliksi valittiin lähin vapaa ruutu, vaikka se oli vuorten tai metsän sulkema, ja hyökkäys jäi lähtemättä. Nyt mennään lähimpään ruutuun, johon pääsee.
 - **Tyhjä nurkka pysyi arvauksena** (`foeHomesChecked`): ehdokas, josta on nähty vähintään 60 % eikä mitään löytynyt, on viimeisenä vuorossa.
@@ -1031,7 +1031,7 @@ Otteluiden minuuttijäljistä löytyi, mikä laajentumista jarrutti, ja jokaisee
 
 | Syy | Sääntö |
 |---|---|
-| Molemmat valitsivat ensin saman rikkaan keskussaaren, ja myöhempi seisoi siellä 3–4 min ilman päärakennusta | Ensimmäiselle saarelle 40 pisteen vähennys, jos vihollinen on lähempänä kuin 1,3 × oma matka. Vihollisen jo valtaama saari hylätään heti, ja väki haetaan pois. Epäonnistuneen saaren vähennys 12 → 45 pistettä |
+| Molemmat valitsivat ensin saman rikkaan keskussaaren, ja myöhempi seisoi siellä 3–4 min ilman päärakennusta | Ensimmäiselle saarelle 40 pisteen vähennys, jos vihollinen on lähempänä kuin 1,3 × oma matka. Vihollisen jo valtaama saari hylätään heti, ja väki haetaan pois. Saari vapautuu, kun vihollisen päärakennuksen tiedetään tuhoutuneen. Epäonnistuneen saaren vähennys 12 → 45 pistettä |
 | Linnoitus aloitettiin vasta 4,5 minuutin jälkeen, vaikka Saaristossa kukaan ei pääse hyökkäämään ennen laivoja | Saaristossa jo 3 minuutin jälkeen ja pienemmällä armeijalla |
 | Valmis telakka odotti ensimmäistä laivaa jopa 0,9 min, koska kulta oli varattu tallille, viisaiden tornille ja lisäparakille | Ensimmäinen kuljetus tilataan varausten ohi, ja nuo rakennukset odottavat ensimmäistä saarta (enintään `expandAt` + 4 min) |
 | Hyökkäykset veivät kaikki laivat, eikä valtaus lähtenyt hyökkäyksen lastauksen aikana | Hyökkäys jättää yhden laivan valtaukselle, laivatavoite nousee yhdellä, ja valtaus saa lähteä lastauksen aikana |
@@ -1074,6 +1074,64 @@ Peiliotteluiden keskiarvot pelaajaa kohti:
 - **saari11** (tavallinen, raja 60 min) ei ratkennut vanhalla eikä uudella versiolla. Uudessa oli mukana myös koulutustaukojen poisto (alla).
 - **Helppo taso:** neljä kaksintaistelua uusi vastaan vanha (saari42–45, paikka ja kansa puoliksi): uusi voitti 2 (saari43 36,7 ja saari45 36,9 min), hävisi 1 (saari44 21,8 min) ja saari42 ei ratkennut. Uusi keräsi kultaa 645/min ja vanha 508/min. Helppo ei siis rikkoutunut eikä muuttunut selvästi vaikeammaksi, mutta neljä ottelua ei erota pientä muutosta. Peiliotteluita ei pelattu helpolla.
 
+### Korjaukset laajentumisen jälkeen (23.12.2026)
+
+Bugijahdin löydöt, korjattu tiedostossa `naval.ts`:
+
+- **Hylätty saari vapautuu.** Saari, jolla vihollisella oli päärakennus, jäi hylätyksi loppuotteluksi, vaikka päärakennus tuhottiin. Nyt se ohitetaan vain niin kauan kuin päärakennuksen tiedetään olevan pystyssä (`foeMainBy`).
+- **Muisti seuraa saaren paikkaa.** Saaret numeroidaan alusta aina, kun kartta muuttuu. Kun tiedustelu löysi uuden saaren, vanhat numerot siirtyivät: sama retki lähti heti uudestaan, ja epäonnistuminen kirjattiin väärälle saarelle. `renumber` siirtää muistin ja matkojen kohteet uusille numeroille.
+
+Mittaus: kaksintaistelut, molemmat korjaukset yhdessä vastaan main 6c9add4, saari42–44, raja 45 min: 2 voittoa, 3 tappiota ja 1 ratkeamaton (vaikea 1–2–0: 42,2, 27,1 ja 34,5 min, tavallinen 1–1–1: 17,9, – ja 25,9 min). Ehto sovittiin ennen otteluita: enintään 2 tappiota enemmän kuin voittoja. Kuusi ottelua riittää sulkemaan pois vain suuren haitan. Korjaukset tehtiin virheiden vuoksi, eivät voittojen.
+
+### Kokeiltu mutta jätetty pois: toinen retki vasta kahden päärakennuksen hinnalla
+
+Vaikean toinen valtausretki lähtee, kun kultaa on yhteen päärakennukseen, vaikka ensimmäinen retki on vielä merellä eikä sen päärakennusta ole maksettu (bugijahdin löytö). Kokeilussa vaadittiin 800 kultaa 400:n sijaan. Vaikea, kaksintaistelut kokeilu vastaan main 6c9add4, saari42–49, raja 45 min: 1 voitto (saari42), 2 tappiota (saari45 ja saari48) ja 5 ratkeamatonta. Otteluita on liian vähän todistamaan haittaa, mutta hyötyä ei näkynyt. Mukana oli myös hylätyn saaren vapautuminen (yllä).
+
 ### Kokeiltu mutta jätetty pois: koulutus ilman taukoja
 
 Kun kultaa oli yli 1 500 varausten jälkeen, joukkoja koulutettiin ilman erien välisiä taukoja, ja parakkeja sai olla kaksi enemmän. Pelattiin vain muutama ottelu: saari42:n molemmat kaksintaistelut muuttuivat ratkeamattomista voitoiksi (vaikea 44,4 ja tavallinen 25,7 min), mutta vaikean saari42:n peiliottelu jäi ratkeamatta. Vaikean voittajalle jäi yhä 26 525 kultaa. Näyttöä ei ole kumpaankaan suuntaan riittävästi.
+
+## Kulta loppui kaikilta: vapaan ottelun jumi (23.12.2026)
+
+Osa pitkistä FFA-otteluista (Classic, 166 × 166) ei ratkennut koskaan: kaikilla oli kulta lopussa, eikä kukaan hyökännyt. Tekoälyn käsitystä verrattiin pelin todelliseen tilaan ottelussa h4-f30:
+
+- **Kartan kaikki 14 kaivosta olivat tyhjiä 45 minuutin kohdalla.** Kukaan ei saanut sen jälkeen uutta armeijaa. Työläisten kutsuminen töihin ei auttaisi, ja useimmat kultatyöläiset, joista ei kuulunut mitään, olivat kaatuneet.
+- **Viimeinen hyökkäys oli pois käytöstä.** `lastPush` (`defence.ts`) lähettää kuninkaan ja loput taistelijat liikkeelle juuri tässä tilanteessa, mutta se oli rajattu pois vapaasta ottelusta. Nyt se toimii siinäkin, kun kulta ei ole lisääntynyt 8 minuuttiin (kaksinpelissä 5).
+- **Maksamaton tuote piti armeijan kotona** (`producing`, `war.ts`): rahaton armeija odotti jonossa olevaa tuotetta, johon ei koskaan tullut kultaa. Nyt vain maksettua tuotetta odotetaan.
+
+Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min, molemmat versiot samalta pohjalta (main 73c4331). Sääntö päätettiin ennen ajoa: korjaus kelpaa, jos se ratkaisee enintään 2 ottelua vähemmän kuin main.
+
+| Siemen | Main | Korjaus |
+|---|---|---|
+| h4-f50 | 22,3 | 22,3 |
+| h4-f51 | ei ratkennut | 54,5 |
+| h4-f52 | 25,5 | 25,5 |
+| h4-f53 | 43,9 | 43,9 |
+| h4-f54 | 32,6 | 30,7 |
+| h4-f55 | 41,3 | 46,8 |
+| h4-f56 | 34,7 | 34,7 |
+| h4-f57 | 47,5 | 44,7 |
+| h4-f58 | 55,5 | 52,1 |
+| **Ratkesi** | **8/9** | **9/9** |
+
+Suunnitelluista 12 parista pelattiin 9; h4-f59–f61 jäivät pelaamatta. Sääntö täyttyy, vaikka korjaus häviäisi ne kaikki. Hyöty ratkeamisessa näkyi yhdellä siemenellä. Myös alkuperäiset jumit h4-f0 ja h4-f30 ratkesivat (45,2 ja 45,0 min), mutta niissä oli mukana myös uudempi main.
+
+Kokeiltu ja hylätty: kauas jääneiden sotilaiden kutsuminen kotiin kyyhkyllä, kun viestinviejään ei ole varaa. h4-f0 ei ratkennut sen kanssa 90 minuutissakaan.
+
+## Bugijahdin erä 9: vapaan ottelun tarkistus (23.12.2026)
+
+Erä korjaa muun muassa väärennetyn merkinnän omistajan, käskyjonon ohituksen ja kuorman viennin. Testin `ai-ffa-end` siemen h4-f35 jäi sen jälkeen ratkeamatta (mainissa 42,9 min). Kultajumin korjaus ei muuttanut tulosta, joten syy ei ole kullan loppuminen.
+
+Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö päätettiin ennen ajoa: erä kelpaa, jos se ratkaisee enintään yhden ottelun vähemmän kuin main. Main on mitattu pohjalta 73c4331 ja erä versiolla 99bc258, jonka pohja on main 6c9add4; väliin jäävien muutosten (katselmus-6 ja siistija-3) vaikutusta ei mitattu erikseen.
+
+| Siemen | Main | Erä 9 |
+|---|---|---|
+| h4-f50 | p0, 22,3 | p0, 22,3 |
+| h4-f51 | ei ratkennut | ei ratkennut |
+| h4-f52 | p0, 25,5 | p0, 25,5 |
+| h4-f53 | p0, 43,9 | p0, 43,9 |
+| h4-f54 | p0, 32,6 | p0, 32,6 |
+| h4-f55 | p2, 41,3 | p2, 41,3 |
+
+- **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
+- **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).

@@ -1,16 +1,16 @@
 // Väärentäminen: hallitun scoutin piirros ja hallitun lähetin käsky (docs/VAIHE3.md), ja niiden paljastaminen ottelun lopuksi.
 // Syötteet tulevat suoraan verkosta, joten mikä tahansa arvo pitää kestää.
 import { formatLieMsg, type LieMsg } from '../i18n';
-import { BUILDINGS, FORGE, PUPIL_FORGE, SEA_MINE, forgeReaches, isForger } from './data';
+import { BUILDINGS, FORGE, PUPIL_FORGE, SEA_MINE, TRAINING, forgeReaches, isForger } from './data';
 import { forge, newest, type Edit } from './forge';
 import { clampToMap, makeOrder } from './orders';
 import { tilesOf } from './places';
 import { isSea } from './regions';
 import {
   T, TPS, idx, inMap, mapSizeOf,
-  type BuildingMark, type Chart, type ForgeResult, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind, type Vec,
+  type BuildingMark, type Chart, type ForgeResult, type Faction, type Letter, type LetterView, type MapEdit, type Mark, type PlayerId, type Stance, type ThrallView, type UnitKind, type Vec,
 } from './types';
-import { STATS, sketches, takesLetter } from './units';
+import { STATS, isTrainable, sketches, takesLetter } from './units';
 import { dist, vec, type Courier, type CourierTarget, type Order, type Unit, type World } from './world';
 
 /** Yhden piirroksen tai käskyn kaikki muutokset. Samat muutokset eri kerroilla ovat yksi väärennös. */
@@ -23,7 +23,9 @@ export interface Forgery {
   marks: Map<number, Mark>; goneMarks: UnitKind[]; goneIds?: Set<number>; // goneIds = poistettujen oikeiden joukkojen ja rakennusten tunnukset
   houses: Map<number, BuildingMark>; goneHouses: BuildingMark[];
   changed?: number;    // milloin piirrosta viimeksi muutettiin (tick = ensimmäinen kerta): sen jälkeen nähtyä pyyhkiminen ei vie
-  drawn?: Set<number>; // oppilaan hallinnassa muutetut ruudut: hän näkee ne myös PUPIL_FORGE.see-rajan takana
+  // Kunkin väärentäjän omat muutokset: ne hän näkee oppilaan hallinnassa myös PUPIL_FORGE.see-rajan takana. ids = lisätyt merkinnät,
+  // rakennukset ja miinat, tiles = oppilaan hallinnassa muutetut ruudut. Samaa piirrosta voi väärentää usea pelaaja.
+  drawn?: Map<PlayerId, { tiles: Set<number>; ids: Set<number> }>;
   mines: Set<number>; goneMines: number; // olemattomat miinat ja poistettujen oikeiden määrä
 }
 
@@ -101,12 +103,12 @@ export const copyOf = (c: Chart): Chart => ({
  * Kauempana olevasta ei saa jäädä mitään jälkeä, ei edes tietoa siitä, onko tiedustelija käynyt siellä.
  */
 function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
-  const out = copyOf(sketch), N = w.mapSize, f = forgeryOf(w, sketch), own = f?.by === me ? f : undefined, shown = new Set(own?.drawn);
+  const out = copyOf(sketch), N = w.mapSize, own = forgeryOf(w, sketch)?.drawn?.get(me), shown = new Set(own?.tiles);
   const r2 = PUPIL_FORGE.see ** 2;
   const near = (x: number, y: number): boolean => (x + 0.5 - limit.x) ** 2 + (y + 0.5 - limit.y) ** 2 <= r2;
   for (const [id, b] of out.buildings) {
     const tiles = tilesOf(b, N);
-    if (own?.houses.has(id) || tiles.some((t) => near(t % N, Math.floor(t / N)))) for (const t of tiles) shown.add(t);
+    if (own?.ids.has(id) || tiles.some((t) => near(t % N, Math.floor(t / N)))) for (const t of tiles) shown.add(t);
     else out.buildings.delete(id);
   }
   let latest = 0;
@@ -116,10 +118,10 @@ function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
   }
   for (const t of shown) if (out.terrain[t] !== T.UNKNOWN && !near(t % N, Math.floor(t / N))) out.seenAt[t] = latest;
   const close = (p: Vec): boolean => near(Math.floor(p.x), Math.floor(p.y));
-  for (const [id, m] of out.marks) if (!close(m)) { if (own?.marks.has(id)) m.tick = latest; else out.marks.delete(id); }
-  for (const [id, b] of out.buildings) if (own?.houses.has(id) && !tilesOf(b, N).every((t) => near(t % N, Math.floor(t / N)))) b.tick = latest;
+  for (const [id, m] of out.marks) if (!close(m)) { if (own?.ids.has(id)) m.tick = latest; else out.marks.delete(id); }
+  for (const [id, b] of out.buildings) if (own?.ids.has(id) && !tilesOf(b, N).every((t) => near(t % N, Math.floor(t / N)))) b.tick = latest;
   out.mines = out.mines.filter((m) => close(m));
-  for (const [id, m] of out.seaMines) if (!close(m) && !own?.mines.has(id)) out.seaMines.delete(id);
+  for (const [id, m] of out.seaMines) if (!close(m) && !own?.ids.has(id)) out.seaMines.delete(id);
   return out;
 }
 
@@ -133,6 +135,15 @@ const PAINTS: readonly number[] = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRI
 const has = <K extends string>(table: Record<K, unknown>, k: unknown): k is K => typeof k === 'string' && Object.hasOwn(table, k);
 const inside = (p: { x: number; y: number }, N: number): boolean => Number.isFinite(p.x) && Number.isFinite(p.y) && inMap(p.x, p.y, N);
 
+type Livery = Pick<Mark, 'owner' | 'faction' | 'color'>;
+/** Väärennetyn merkinnän omistaja, kun pelaajia on yli kaksi: väärentäjä itse tai liittolainen, jonka joukkoihin laji kuuluu. Ilman omistajaa väärennös erottuisi aidoista. */
+function liveryOf(w: World, me: PlayerId, faction?: Faction): Livery {
+  if (!w.colored) return {};
+  const own = w.players[me], fits = (p: { faction: Faction }): boolean => faction === undefined || p.faction === faction;
+  const o = fits(own) ? own : w.players.find((p) => p.team === own.team && !p.eliminated && fits(p)) ?? own;
+  return { owner: o.id, faction: o.faction, color: o.color };
+}
+
 /** Milloin tiedustelija näki ruudut viimeksi. Näkemätön saa piirroksen tuoreimman ajan. */
 function ageAt(sketch: Chart, tiles: readonly number[], latest: number): number {
   const seen = Math.max(...tiles.map((t) => sketch.seenAt[t]));
@@ -140,7 +151,7 @@ function ageAt(sketch: Chart, tiles: readonly number[], latest: number): number 
 }
 
 /** Muutos sellaisena kuin se tehdään piirrokseen. null = mahdoton, 'none' = ei mitään tehtävää, 'covered' = rakennus on tiellä. */
-function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number): Edit | null | 'none' | 'covered' {
+function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number, livery: (faction?: Faction) => Livery): Edit | null | 'none' | 'covered' {
   const N = mapSizeOf(sketch.terrain);
   const covered = (t: number): boolean => [...sketch.buildings.values()].some((b) => tilesOf(b, N).includes(t));
   switch (e.type) {
@@ -151,14 +162,14 @@ function edited(sketch: Chart, e: MapEdit, latest: number, nextId: () => number)
     case 'addMark': {
       if (!has(STATS, e.kind) || !inside(e, N)) return null;
       // Aito merkintä on yhtä vanha kuin ruutu, jossa se on.
-      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: ageAt(sketch, [idx(Math.floor(e.x), Math.floor(e.y), N)], latest) } };
+      return { type: 'addMark', mark: { id: nextId(), kind: e.kind, x: e.x, y: e.y, tick: ageAt(sketch, [idx(Math.floor(e.x), Math.floor(e.y), N)], latest), ...livery(isTrainable(e.kind) ? TRAINING[e.kind].faction : undefined) } };
     }
     case 'addBuilding': {
       if (!has(BUILDINGS, e.kind) || !Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
       const { size } = BUILDINGS[e.kind], box = { x: e.x, y: e.y, size };
       if (!inMap(e.x, e.y, N) || !inMap(e.x + size - 1, e.y + size - 1, N)) return null;
       if (tilesOf(box, N).some(covered)) return 'covered';
-      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: ageAt(sketch, tilesOf(box, N), latest) } };
+      return { type: 'addBuilding', mark: { id: nextId(), kind: e.kind, ...box, tick: ageAt(sketch, tilesOf(box, N), latest), ...livery() } };
     }
     case 'removeMark': return sketch.marks.has(e.id) ? { type: 'removeMark', id: e.id } : 'none'; // merkintä ehti kadota luonnostelun aikana
     case 'removeBuilding': return sketch.buildings.has(e.id) ? { type: 'removeBuilding', id: e.id } : 'none';
@@ -183,7 +194,7 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
   let next = ids.next;
   const steps: { edit: Edit; mark?: Mark; house?: BuildingMark }[] = [], was = new Map<number, number>();
   for (const e of edits) {
-    const edit = edited(seen, e, latest, () => next++);
+    const edit = edited(seen, e, latest, () => next++, (faction) => liveryOf(w, me, faction));
     // Vapautunut scout on voinut jo nähdä rakennuksen, joka hallinnan aikana oli piilossa: totuus jää silloin voimaan.
     if (edit === null || (edit === 'covered' && !late) || !forgeReaches(limit, e, N)) return 'notPossible';
     if (edit === 'none' || edit === 'covered') continue;
@@ -199,6 +210,8 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       const over = edit.type === 'terrain' ? [edit.tile] : edit.type === 'addBuilding' ? tilesOf(edit.mark, N) : [];
       // Rakennus, jota oppilas ei näe, jää maalatun alle: torjunta paljastaisi sen.
       for (const b of [...draft.buildings.values()]) if (!seen.buildings.has(b.id) && tilesOf(b, N).some((t) => over.includes(t))) take({ type: 'removeBuilding', id: b.id });
+      // Samoin miina, jota oppilas ei näe: maalle tai rakennuksen alle jäänyt miina paljastaisi väärennöksen.
+      if (edit.type !== 'terrain' || !isSea(edit.value)) for (const m of [...draft.seaMines.values()]) if (!seen.seaMines.has(m.id) && over.includes(idx(Math.floor(m.x), Math.floor(m.y), N))) take({ type: 'removeMine', id: m.id });
       // Aito merkintä on yhtä vanha kuin ruutunsa, myös silloin, kun oppilas ei näe ruutua.
       if (edit.type === 'addMark') edit.mark.tick = ageAt(draft, [idx(Math.floor(edit.mark.x), Math.floor(edit.mark.y), N)], latest);
       if (edit.type === 'addBuilding') edit.mark.tick = ageAt(draft, over, latest);
@@ -225,7 +238,11 @@ export function forgeSketch(w: World, me: PlayerId, unitId: number, edits: MapEd
       w.seaMines.push({ ...edit.mark, owner: me, team: w.players[me].team, gone: true }); // merkintä poistuu, kun paikka nähdään tyhjäksi
     } else if (edit.type === 'removeMine' && !f.mines.delete(edit.id)) f.goneMines++;
   }
-  if (limit) { f.drawn ??= new Set(); for (const t of touched) f.drawn.add(t); }
+  f.drawn ??= new Map();
+  const own = f.drawn.get(me) ?? { tiles: new Set(), ids: new Set() };
+  f.drawn.set(me, own);
+  for (const { edit } of steps) if ('mark' in edit) own.ids.add(edit.mark.id);
+  if (limit) for (const t of touched) own.tiles.add(t);
   for (const [t, value] of was) {
     const first = f.tiles.get(t)?.was ?? value, now = sketch.terrain[t];
     if (first === now) f.tiles.delete(t); else f.tiles.set(t, { was: first, now });

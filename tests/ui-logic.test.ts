@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import type { OwnView, UnitKind } from '../src/sim/types';
 import {
-  advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextHold, nextIdle, nextLeader,
+  advance, allSoldiers, applySelection, buildCommand, canHit, formatTime, idleUnits, isSoldier, KIND_ORDER, nearestLeader, nextBurrow, nextHold, nextIdle, nextLeader, selectableIds,
   nextReturnHome, noteRequest, pickBox, pickNearest, pressed, pruneRequests, randomSeed, routeMisses, summarize, type Requested,
 } from '../src/ui/logic';
 import { bodyHeight, bodyReach, swingPose } from '../src/render/units';
@@ -118,9 +118,24 @@ describe('valinta', () => {
     expect(nextIdle(own, 'scout', new Set([b.id]))?.id).toBe(a.id);
     expect(nextIdle([busy], 'scout', new Set())).toBeNull();
   });
+  it.each(['worker', 'scout'] as const)('saman kuljetuksen vapaat matkustajat ovat kierrossa yksi kohta, eikä kierto jää siihen: %s', (kind) => {
+    const ship = unit('transportShip'), a = unit(kind, { aboard: ship.id }), b = unit(kind), c = unit(kind, { aboard: ship.id }), d = unit(kind), own = [ship, a, b, c, d], seen: number[] = [];
+    let selected = new Set<number>();
+    for (let i = 0; i < 4; i++) { selected = new Set(selectableIds(own, [nextIdle(own, kind, selected)!.id])); seen.push([...selected][0]!); }
+    expect(seen).toEqual([ship.id, b.id, d.id, ship.id]);
+  });
   it('vapaa työläinen on paikallaan, ilman työtä ja yhteydessä', () => {
     const free = unit('worker'), digging = unit('worker', { job: 'gold' }), far = unit('worker', { live: false });
     expect(idleUnits([digging, far, free], 'worker')).toEqual([free]);
+  });
+
+  it('lautan matkustaja ja lautan odottaja eivät ole vapaita, mutta joutilaaseen kuljetukseen jäänyt on', () => {
+    const next = { kind: 'move' as const, at: { x: 5, y: 5 } }, ship = unit('transportShip', { state: 'moving' }), rider = unit('worker', { aboard: ship.id }), waiting = unit('worker', { queue: [next] });
+    expect(idleUnits([ship, rider, waiting], 'worker')).toEqual([]);
+    expect(idleUnits([{ ...ship, state: 'idle' }, rider], 'worker')).toEqual([rider]);
+    const loaded = { ...rider, queue: [next] }; // pysäytetyn lautan matkustaja: vienti odottaa purkua
+    expect(idleUnits([{ ...ship, state: 'idle' }, loaded], 'worker')).toEqual([loaded]);
+    expect(idleUnits([{ ...ship, state: 'idle', duty: 'riders' }, loaded], 'worker')).toEqual([]); // lautta odottaa muita rannassa
   });
 });
 

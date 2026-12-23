@@ -112,7 +112,7 @@ const LIFE: Record<BuildingKind, Both> = {
       for (let i = 0; i < 3; i++) { const t = l.phase(700, i / 3); l.put('chips.wood', 128 - 26 * t, 150 - 16 * t + 34 * t * t, 0.3, 0.9 * (1 - t), i + t * 3); } // sahanpuru
       l.flag(186, 22, 0.7);
     },
-    brute: (l) => { l.patch('saw.brute', 1300); const t = l.phase(650); l.put('chips.wood', 180, 158 + 16 * t, 0.36, 0.8 * (1 - t), t); l.flag(186, 26, 0.72); },
+    brute: (l) => { l.patch('saw.brute', 850); const t = l.phase(650); l.put('chips.wood', 172 - 16 * t, 175 + 12 * t * t, 0.32, 0.85 * (1 - t), t); l.flag(186, 26, 0.72); },
   },
   blacksmith: {
     noble: (l) => { l.patch('forge.noble', 950); l.put('glow', 177, 178, 1.15 + 0.14 * Math.sin(l.now / 130) + 0.08 * Math.sin(l.now / 57), 0.5, 0, 0xffb060, true); l.sparks(130, 188, 1250, 6, 34); },

@@ -62,7 +62,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -165,8 +165,6 @@ interface Online { link: NetLink; state: NetState; sign: NetSign; menu: NetMenu;
 const STEP_BUDGET_MS = 40; // devmoden suurilla nopeuksilla askeliin käytettävä aika ruutua kohti
 const PREY_MS = 8000; // näin kauan ilmoituksesta klikattua saalista odotetaan velhon luo
 const OPEN_MS = 4000; // näin kauan odotetaan, että palvelin lähettää hallitun kartan tai käskyn
-
-const SAME_CLICK = 8; // ruutua: näin lähellä toisiaan alkavat saman klikkauksen käskyt vievät samaan paikkaan (muodostelman ja rakennuksen koko)
 
 export class Match {
   readonly game: Game;
@@ -2030,7 +2028,6 @@ export class Match {
     this.refresh();
   }
 
-  /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa. */
   /** Oikea klikkaus varastoon: kantavat vievät kuormansa. Jos rakennus on vaurioitunut, rakentajat korjaavat sen sitten, ja
    *  tyhjin käsin olevat aloittavat korjauksen heti. */
   private issueDeliver(b: BuildingView, shift: boolean): void {
@@ -2038,7 +2035,8 @@ export class Match {
     const fix: StepIntent | undefined = isDamaged(b) && (!tut || tut.commands.repair) ? { type: 'repair', buildingId: b.id, at } : undefined;
     this.issue({ type: 'deliver', buildingId: b.id, at }, shift, !fix, fix);
   }
-  /** after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
+  /** Antaa käskyn, jolla on paikka. Shiftin kanssa se jää odottamaan Shiftin nostoa.
+   *  after = toinen vaihe samaan käskyyn: ne valitut, joille ensimmäinen ei sovi, aloittavat siitä. */
   private issue(intent: StepIntent, shift: boolean, othersMove = false, after?: StepIntent): void {
     if (this.ended) return;
     const tut = this.tutorialPerms();
@@ -2117,12 +2115,15 @@ export class Match {
     // Kaukaisille käsky lähtee kyyhkyllä aina, kun se on mahdollista: lopullisen valinnan tekee simulaatio (belief.ts).
     const far = new Set(this.view.own.filter((u) => !u.live).map((u) => u.id)), birds = this.pigeonsAllowed();
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
-    const going = given.filter((s) => s.kind !== 'none' && s.kind !== 'stop' && !s.append), near = (a: Vec | undefined, b: Vec | undefined): boolean => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) <= SAME_CLICK;
-    const party = (s: CommandSpec): number[] => [...new Set(going.filter((o) => o !== s && near(o.points[0], s.points[0])).flatMap((o) => o.unitIds))];
-    const specs = given.map((s) => ({ ...(birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : s), ...(s.append ? {} : { ferry: true, ...(going.includes(s) && party(s).length > 0 ? { party: party(s) } : {}) }) }));
+    const specs = given.map((s): CommandSpec => {
+      const spec = birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : { ...s };
+      if (s.append) return spec;
+      const mates = clickMates(s, given, this.view.buildings);
+      return { ...spec, ferry: true, ...(mates.length > 0 ? { party: mates } : {}) };
+    });
     if (specs.length) this.soundCommand(specs);
     this.lineOrders.sent(specs, this.view.tick);
-    for (const spec of specs) {
+    for (const spec of carriersLast(specs, new Set(this.view.own.filter((u) => isCarrier(u.kind)).map((u) => u.id)))) {
       this.game.command(spec);
       if (spec.append || spec.first || spec.unqueue) continue;
       noteRequest(this.requested, this.view.own, spec);

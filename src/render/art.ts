@@ -184,7 +184,7 @@ const box = (x0: number, y0: number, x1: number, y1: number): Patch['poly'] => [
 const patch = (kind: Patch['kind'], faction: Faction, frames: number, poly: Patch['poly']): Patch => ({ kind, faction, frames, poly, at: [Math.min(...poly.map((q) => q[0])), Math.min(...poly.map((q) => q[1]))] });
 export const PATCHES = {
   'saw.noble': patch('lumberMill', 'noble', 9, box(110, 134, 188, 194)),
-  'saw.brute': patch('lumberMill', 'brute', 8, box(152, 131, 203, 186)),
+  'saw.brute': patch('lumberMill', 'brute', 10, [[165, 124.5], [195, 124.5], [207, 139], [207, 162], [192, 178.5], [168, 178.5], [152, 162], [152, 139]]),
   'forge.noble': patch('blacksmith', 'noble', 8, box(158, 154, 197, 188)),
   'forge.brute': patch('blacksmith', 'brute', 8, box(154, 152, 200, 188)),
   'stable.noble': patch('stable', 'noble', 10, box(152, 178, 266, 212)),

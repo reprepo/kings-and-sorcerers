@@ -374,6 +374,26 @@ export function refund(w: World, owner: PlayerId, q: Pick<Product, 'left' | 'tot
   p.wood += Math.round(q.cost.wood * share);
 }
 
+/** Lähtevän pelaajan rakennukset siirtyvät perijälle: maksettu kehitys tai tutkimus, joka perijällä jo on tai on itsellään
+ *  tekeillä tai jota sen rotu ei voi tehdä, perutaan ja jäljellä oleva osuus palautetaan perijälle. Muuten lähtijän halpa
+ *  taso nostaisi perijän seuraavan, kalliimman tason (jopa yli ylärajan). Kutsutaan ennen kuin omistaja vaihtuu.
+ *  Maksamattomat kohdat tarkistetaan, kun ne maksetaan (payQueued). */
+export function dropInherited(w: World, from: PlayerId, heir: PlayerId): void {
+  const old = w.players[from], p = w.players[heir];
+  const inWork = new Set(queueOf(w, heir).filter((q) => !q.unpaid).map((q) => q.kind));
+  const useless = (kind: ProductKind): boolean =>
+    (isUpgrade(kind) ? p.upgrades[kind] > old.upgrades[kind] || inWork.has(kind)
+      : isResearch(kind) && (p.research.includes(kind) || inWork.has(kind) || !researchAllowed(kind, p.faction, w.mapKind)));
+  for (const b of w.buildings) {
+    if (b.owner !== from) continue;
+    b.queue = b.queue.filter((q) => {
+      if (q.unpaid || !useless(q.kind)) return true;
+      refund(w, heir, q);
+      return false;
+    });
+  }
+}
+
 /** Kytkee jonon toiston päälle tai pois joukkoja kouluttavassa rakennuksessa. Palauttaa true, jos muutos onnistui. */
 export function setRepeat(w: World, owner: PlayerId, buildingId: number, on: boolean): boolean {
   const b = w.buildings.find((o) => o.id === buildingId && o.owner === owner && o.hp > 0);

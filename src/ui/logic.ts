@@ -148,15 +148,22 @@ export const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>): boolean
 /** Kaikki tiedetyt omat sotilaat, myös kaukaiset. Komentajat ja hallitut jäävät pois. */
 export const allSoldiers = (own: readonly OwnView[]): number[] => own.filter((u) => isSoldier(u.kind) && !u.thrall).map((u) => u.id);
 
-/** Yhteydessä olevat, joilla ei ole tehtävää. scout = kaikki tiedustelijat, myös lentävä ja purjehtiva. */
-export const idleUnits = (own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] =>
-  own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId).sort((a, b) => a.id - b.id);
+/** Yhteydessä olevat, joilla ei ole tehtävää. scout = kaikki tiedustelijat, myös lentävä ja purjehtiva. Lauttaa odottavalla on
+ *  jonossa vaihe. Kyydissä olevan käsky odottaa purkua, joten hän on vapaa, kun kuljetus seisoo jouten ilman tehtävää. */
+export function idleUnits(own: readonly OwnView[], kind: 'scout' | 'worker'): OwnView[] {
+  const waits = (u: OwnView): boolean => {
+    if (!u.aboard) return u.queue.length === 0;
+    const c = own.find((o) => o.id === u.aboard);
+    return !!c && c.state === 'idle' && c.queue.length === 0 && !c.duty;
+  };
+  return own.filter((u) => (kind === 'scout' ? isScout(u.kind) : u.kind === kind) && !u.thrall && u.live && u.state === 'idle' && u.job === null && !u.followId && waits(u)).sort((a, b) => a.id - b.id);
+}
 
-/** Seuraava joutilas nykyisen valinnan jälkeen. */
+/** Seuraava joutilas nykyisen valinnan jälkeen. Kyydissä olevan tilalle valitaan kuljetus, joten saman kuljetuksen matkustajat ovat yksi kohta. */
 export function nextIdle(own: readonly OwnView[], kind: 'scout' | 'worker', selected: ReadonlySet<number>): OwnView | null {
-  const idle = idleUnits(own, kind);
+  const idle = idleUnits(own, kind).filter((u, i, all) => !u.aboard || all.findIndex((o) => o.aboard === u.aboard) === i);
   if (!idle.length) return null;
-  const at = idle.findIndex((u) => selected.has(u.id));
+  const at = idle.findIndex((u) => selected.has(u.aboard || u.id));
   return idle[(at + 1) % idle.length] ?? null;
 }
 

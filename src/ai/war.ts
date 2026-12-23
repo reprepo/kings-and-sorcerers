@@ -109,6 +109,9 @@ function gatherAtHome(m: Mind, w: War): void {
   order(m, far, 'move', [{ x: m.home.x + m.front.x * 4, y: m.home.y + m.front.y * 4 }]);
 }
 
+/** Onko jossain rakennuksessa tuote valmistumassa. Maksamaton odottaa kultaa: jos sitä ei enää tule, se odottaisi ikuisesti. */
+const producing = (m: Mind): boolean => m.v.buildings.some((b) => b.queue.some((q) => !q.unpaid));
+
 /** Vihollisen voima sellaisena kuin sen voi arvata: nähdyt joukot, tornit, kuningas ja se, mitä sen jälkeen on ehtinyt syntyä. */
 export function guessFoe(m: Mind): number {
   const base = foeBase(m), t = minute(m);
@@ -178,7 +181,7 @@ function consider(m: Mind, w: War): void {
   const { skill } = m;
   const noGold = !m.mine || !m.workers.some((u) => u.job === 'gold' && (u.live || m.tick - u.seenAt < 90 * SECOND));
   const waited = m.tick - w.phaseAt;
-  const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !m.v.buildings.some((b) => b.queue.length > 0) && m.v.resources.gold < Math.max(80, m.reserve.gold);
+  const stalled = noGold && minute(m) > w.opening + 4 && waited > 90 * SECOND && !producing(m) && m.v.resources.gold < Math.max(80, m.reserve.gold);
   const troops = stalled ? m.soldiers.filter((u) => !w.force.has(u.id) && u.live && gap(u, m.home) < 32 && onHome(m, w, u)) : homeTroops(m, w).filter((u) => u.hp > u.maxHp * 0.35);
   const food = sum(troops, (u) => foodOf(u.kind));
   const cap = m.beaten ? skill.army : waveCap(m, w);
@@ -525,7 +528,7 @@ function losing(m: Mind, w: War, near: OwnView[], at: Vec): boolean {
   const king = foeKing(m);
   if (king?.seen && king.health < 0.4 && gap(king, at) < 8) return false; // enää vähän
   const theirs = foePower(m, foes) + sum(towersNear(m, at, 9), (b) => towerValue(b.kind) * 0.8), mine = powerOf(m, near.filter((u) => gap(u, at) < 14)) + powerOf(m, m.minis.filter((u) => u.live && gap(u, at) < 12));
-  if (theirs < 120 && m.v.resources.gold < 60 && !m.v.buildings.some((b) => b.queue.length > 0)) return false;
+  if (theirs < 120 && m.v.resources.gold < 60 && !producing(m)) return false;
   if (mine > theirs * (m.skill.focus ? 0.62 : 0.4)) return false;
   w.restUntil = Math.max(w.restUntil, m.tick + (m.beaten ? 45 : m.skill.attackRest) * SECOND);
   return true;

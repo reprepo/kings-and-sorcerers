@@ -412,7 +412,6 @@ export const NIGHT_TICKS = 150 * 20;          // 2,5 min = 3 000 askelta
 export const DAY_CYCLE_TICKS = DAY_TICKS + NIGHT_TICKS; // 5 min = 6 000 askelta
 export const DAY_TRANSITION_TICKS = 15 * 20;  // ~15 s pehmeä siirtymä hämärän/aamunkoiton kautta
 export const SEASON_TICKS = 450 * 20;         // 7,5 min = 9 000 askelta
-export const YEAR_TICKS = SEASON_TICKS * 4;   // 30 min = 36 000 askelta
 export const THAW_WARNING_TICKS = 20 * 20;    // ~20 s sulamisvaroitus kevään alussa
 export const SNOW_MARK_TICKS = 150 * 20;      // 2,5 min = 3 000 askelta
 export const HIDDEN_TRACK_INTERVAL = 4 * 20;  // näkymättömän yksikön 2 jalanjälkeä 4 s välein (80 askelta)

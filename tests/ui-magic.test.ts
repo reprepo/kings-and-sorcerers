@@ -160,7 +160,7 @@ describe('hallitut', () => {
     expect(thrallHelp(mess, [mess, unit('commander')])).toMatch(/velhon lähelle/);
     expect(thrallHelp(mess, [mess, unit('sorcerer')])).toMatch(/palaamassa/);
     expect(thrallHelp(unit('spy', { thrall: held({ what: 'sketch' }) }), [])).toMatch(/ei maksa lisää manaa\.$/);
-    expect(thrallHelp(unit('scout', { thrall: { ...held({ what: 'sketch' }), limit: { x: 5, y: 5 } } }), [])).toMatch(/50 ruutua.*70 ruutua/);
+    expect(thrallHelp(unit('scout', { thrall: { ...held({ what: 'sketch' }), limit: { x: 5, y: 5 } } }), [])).toMatch(/50 ruudun.*70 ruudun/);
     expect(thrallHelp(unit('messenger', { thrall: held({ what: 'order' }) }), [])).toMatch(/15 manaa/);
     expect(thrallHelp(sword, [])).toMatch(/tottelee/);
   });
