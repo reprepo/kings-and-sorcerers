@@ -1211,3 +1211,19 @@ Käyttäjän päätös, jotta joukot voivat kahlata rantavedessä pääsemättä
 - **Jälkeen:** ei yhtään joissa. Pienissä lammissa voi yhä olla luotoja, mutta lammen voi kiertää, joten ne eivät vaikuta mihinkään.
 - **Muutos kartoissa:** kodit ja siltapaikat pysyivät samoina kaikissa. Muuttuneita ruutuja oli mediaanikartassa 0–7. Muutamalla isolla kartalla polut ja metsät asettuivat uudestaan (enimmillään noin 1 450 ruutua jättimäisellä kartalla).
 - **Kartan luonti** hidastui enintään noin 50 ms (jättimäinen 2 vs. 2 satunnaisilla paikoilla 261 → 306 ms, kun koneella ajettiin muutakin).
+
+Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin ennen otteluita: jokien jälkeen ratkeaa vähintään yhtä monta kuin ennen, miinus yksi. Ennen-luvut ovat kultajumin korjauksen taulukosta; niistä h4-f51 ja h4-f55 pelattiin uudestaan, ja ne pysyivät samoina.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 22,3 | 22,3 |
+| h4-f51 | 54,5 | 54,5 |
+| h4-f52 | 25,5 | 49,7 |
+| h4-f53 | 43,9 | 34,4 |
+| h4-f54 | 30,7 | 25,3 |
+| h4-f55 | 46,8 | 36,2 |
+| h4-f56 | 34,7 | 38,0 |
+| h4-f57 | 44,7 | 39,1 |
+| **Keskiarvo** | **37,9** | **37,5** |
+
+Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).
