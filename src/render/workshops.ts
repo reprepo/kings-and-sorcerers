@@ -2,7 +2,7 @@
 import { BONE, boulderPile, boulders, bruteScaffold, bruteSite, bruteStone, HIDE, HIDE_DARK, IRON, IRON_LIGHT, ironBand, LOG, LOG_DARK, LOG_END, logEnd, logPile, logWall, raggedBanner, spikedMerlons } from './brute-structures';
 import { INK, PAPER, shade, type Look } from './drawings';
 import { Pen, type Ctx, type Pt } from './pen';
-import { banner, bar, earth, pennon, PLANK, plankPile, scaffold, SIDE, site, skull, stake, STONE, stonePile, teamTone, TIMBER, tone, tusk, WALL, type Stage, type Style } from './structures';
+import { partPen, banner, bar, earth, pennon, PLANK, plankPile, scaffold, SIDE, site, skull, stake, STONE, stonePile, teamTone, TIMBER, tone, tusk, WALL, type Stage, type Style } from './structures';
 
 export interface Shed {
   x0: number; xm: number; x1: number; // päädyn vasen reuna, kulma ja pitkän sivun loppu
@@ -95,8 +95,13 @@ function bruteLumberMill(c: Ctx, st: Style, stage: Stage): void {
   bar(p, look, [130, 158], [164, 126], 4.6, LOG_END);
   p.shape([[114, 164], [128, 144], [146, 152], [134, 168]], tone(look, IRON_LIGHT), 3, INK, 0.15);
   // Suuri rautahampainen tukkisaha oikealla
-  p.shape([[158, 142], [200, 138], [202, 154], [194, 150], [188, 156], [182, 150], [176, 157], [170, 151], [164, 157], [156, 151]], tone(look, IRON_LIGHT), 2.6, INK, 0.04);
-  bar(p, look, [154, 146], [154, 136], 3.4, LOG_DARK); bar(p, look, [202, 142], [202, 132], 3.4, LOG_DARK);
+  { // tukki, jota saha viiltää edestakaisin
+    const q = partPen(c, 706), dx = st.pose === undefined ? 0 : 7 * Math.sin(st.pose * Math.PI * 2), dy = st.pose === undefined ? 0 : 2 * Math.cos(st.pose * Math.PI * 4);
+    const at = (pts: Pt[]): Pt[] => pts.map(([x, y]): Pt => [x + dx, y + dy]);
+    q.shape([[160, 158], [200, 154], [200, 176], [160, 181]], tone(look, LOG), 2.8, INK, 0.06); q.oval(161, 170, 7, 11, tone(look, LOG_END), 2.6); q.oval(161, 170, 3, 5, null, 1.3);
+    q.shape(at([[158, 142], [200, 138], [202, 154], [194, 150], [188, 156], [182, 150], [176, 157], [170, 151], [164, 157], [156, 151]]), tone(look, IRON_LIGHT), 2.6, INK, 0.04);
+    bar(q, look, at([[154, 146]])[0]!, at([[154, 134]])[0]!, 3.4, LOG_DARK); bar(q, look, at([[202, 142]])[0]!, at([[202, 130]])[0]!, 3.4, LOG_DARK);
+  }
   // Tukipylväät
   for (const x of [88, 206]) bar(p, look, [x, 196], [x, 112], 6.5, LOG);
   // Kalteva kaarna- ja nahkakatto joukkueen sotaraidalla
@@ -130,9 +135,11 @@ export function drawLumberMill(c: Ctx, st: Style, stage: Stage): void {
     x0: 34, xm: 84, x1: 206, y: 196, wall: 76, peak: 42, wallColor: '#c99b62', sideColor: '#b58852',
     open: () => {
       // Suuri sahanterä ja tukki pöydällä
-      const teeth: Pt[] = [];
-      for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2, r = i % 2 ? 29 : 37; teeth.push([148 + Math.cos(a) * r, 158 + Math.sin(a) * r]); }
-      p.shape(teeth, tone(look, '#dfe5e8'), 3, INK, 0); p.oval(148, 158, 20, 20, null, 1.6); p.oval(148, 158, 6, 6, tone(look, '#8d9396'), 2.6);
+      const teeth: Pt[] = [], turn = ((st.pose ?? 0) * Math.PI) / 2, q = partPen(c, 701);
+      for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2 + turn, r = i % 2 ? 29 : 37; teeth.push([148 + Math.cos(a) * r, 158 + Math.sin(a) * r]); }
+      q.shape(teeth, tone(look, '#dfe5e8'), 3, INK, 0); q.oval(148, 158, 20, 20, null, 1.6);
+      for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + turn; q.line([[148 + Math.cos(a) * 10, 158 + Math.sin(a) * 10], [148 + Math.cos(a + 0.5) * 25, 158 + Math.sin(a + 0.5) * 25]], 3, ink ? INK : '#7f8a90'); }
+      q.oval(148, 158, 6, 6, tone(look, '#8d9396'), 2.6);
       p.shape([[92, 172], [204, 162], [204, 174], [92, 185]], tone(look, PLANK), 3, INK, 0.02);
       for (const x of [104, 190]) bar(p, look, [x, 180 - (x - 92) * 0.08], [x - 3, 202 - (x - 92) * 0.08], 4, TIMBER);
       p.shape([[90, 150], [134, 146], [134, 168], [90, 173]], tone(look, '#9a683a'), 3, INK, 0.1); p.oval(91, 161, 9, 12, tone(look, '#ecc88c'), 3); p.oval(91, 161, 4, 5.5, null, 1.4);
@@ -153,6 +160,17 @@ export function drawLumberMill(c: Ctx, st: Style, stage: Stage): void {
 }
 
 // ---- Seppä ---- (laatikko 256 x 256)
+/** Ahjon aukko x0..x1, jossa liekit lepattavat asennon mukaan. colors: tausta ja liekin sävyt ulkoa sisälle. */
+function hearth(c: Ctx, st: Style, x0: number, x1: number, y: number, top: number, colors: readonly string[]): void {
+  const q = partPen(c, 716), ink = st.look === 'ink', w = x1 - x0, cx = (x0 + x1) / 2, t = (st.pose ?? 0.1) * Math.PI * 2;
+  q.within([[x0, y], [x0, top + 10], [cx, top], [x1, top + 10], [x1, y - 4]], ink ? PAPER : colors[0]!, 2.4, () => {
+    if (ink) return;
+    for (let k = 1; k < 4; k++) {
+      const s = 1 - (k - 1) * 0.27, h = (y - top) * s, tongue = (u: number, up: number, f: number): Pt => [cx + u * w * 0.5 * s + 2.2 * Math.sin(t + f), y - h * (up + 0.13 * Math.sin(t * (f > 3 ? 2 : 1) + f * 1.9))];
+      q.shape([[cx - w * 0.5 * s, y + 4], tongue(-0.78, 0.5, 1), tongue(-0.52, 0.34, 2), tongue(-0.2, 0.86, 3), tongue(0.12, 0.48, 4), tongue(0.42, 0.76, 5), tongue(0.66, 0.36, 6), tongue(0.86, 0.5, 7), [cx + w * 0.5 * s, y + 4]], colors[k]!, 0, INK, 0.55);
+    }
+  }, 0.3);
+}
 /** Brute Seppä: tumma lohkaresulattamo, rautapantainen savupiippu, kallouuni, sarvialasin ja hehkuva sotakirves. */
 function bruteBlacksmith(c: Ctx, st: Style, stage: Stage): void {
   const p = start(c, st, stage, 715, false), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
@@ -186,9 +204,8 @@ function bruteBlacksmith(c: Ctx, st: Style, stage: Stage): void {
   p.within([[96, 200], [96, 126], [216, 118], [216, 188]], ink ? '#cdb88a' : '#352218', 3.4, () => {
     // Roihuava sulattamouuni
     p.within([[146, 194], [148, 156], [164, 142], [192, 142], [208, 156], [208, 188]], tone(look, IRON), 3.2, () => {
-      p.shape([[156, 194], [158, 164], [178, 152], [198, 164], [198, 190]], ink ? PAPER : '#ff8c24', 2.4, INK, 0.35);
-      if (!ink) p.shape([[165, 192], [170, 170], [178, 160], [186, 172], [190, 190]], '#ffef96', 0, INK, 0.5);
-      else p.line([[166, 188], [174, 168], [182, 184], [188, 168], [192, 188]], 2.4);
+      hearth(c, st, 156, 198, 194, 152, ['#7a1f10', '#ff6a1c', '#ffb02e', '#ffef96']);
+      if (ink) p.line([[166, 188], [174, 168], [182, 184], [188, 168], [192, 188]], 2.4);
     }, 0.2);
     if (!ink) { const g = c.createRadialGradient(178, 176, 6, 178, 176, 76); g.addColorStop(0, 'rgba(255,150,40,.65)'); g.addColorStop(1, 'rgba(255,120,20,0)'); c.fillStyle = g; c.fillRect(98, 120, 120, 82); }
     // Kirveet ja pihdit seinällä
@@ -244,8 +261,8 @@ export function drawBlacksmith(c: Ctx, st: Style, stage: Stage): void {
     open: () => {
       // Ahjo hehkuu
       p.within([[150, 192], [150, 158], [166, 146], [190, 146], [204, 156], [204, 186]], tone(look, '#7d746a'), 3, () => {
-        p.shape([[160, 194], [160, 166], [177, 156], [194, 166], [194, 190]], ink ? PAPER : '#ffb938', 2.4, INK, 0.3);
-        if (!ink) { p.shape([[166, 192], [170, 172], [178, 162], [185, 174], [188, 190]], '#fff0a8', 0, INK, 0.5); } else p.line([[168, 188], [174, 172], [180, 184], [186, 170], [189, 186]], 2.4);
+        hearth(c, st, 160, 194, 194, 156, ['#8a2c14', '#ff8a24', '#ffc23c', '#fff0a8']);
+        if (ink) p.line([[168, 188], [174, 172], [180, 184], [186, 170], [189, 186]], 2.4);
       }, 0.2);
       if (!ink) { const g = c.createRadialGradient(177, 176, 5, 177, 176, 72); g.addColorStop(0, 'rgba(255,180,70,.6)'); g.addColorStop(1, 'rgba(255,150,40,0)'); c.fillStyle = g; c.fillRect(98, 124, 118, 78); }
       // Työkaluja seinällä
@@ -268,12 +285,18 @@ export function drawBlacksmith(c: Ctx, st: Style, stage: Stage): void {
 }
 
 // ---- Konepaja ---- (laatikko 320 x 320, keskikohta 160, 200)
-export function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string): void {
+export function gear(p: Pen, look: Look, x: number, y: number, r: number, color: string, turn = 0): void {
   const pts: Pt[] = [], n = 9;
-  for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
+  for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * Math.PI * 2 + turn, k = i % 4 < 2 ? r : r * 0.78; pts.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); }
   p.shape(pts, tone(look, color), 3.2, INK, 0); p.oval(x, y, r * 0.36, r * 0.36, look === 'ink' ? INK : '#5a4632', 2.6);
 }
 /** Brute Konepaja: järeä hirsi- ja rautapaja, piikkirataskoneisto, kallo-nosturi ja jykevät puupyörät. */
+/** Päädyn kaksi ratasta pyörivät vastakkaisiin suuntiin. Yksi kierros asentoja vie rattaan hampaan verran eteenpäin. */
+function gearPair(c: Ctx, st: Style, a: [number, number, number, string], b: [number, number, number, string]): void {
+  const q = partPen(c, 721), step = ((st.pose ?? 0) * Math.PI * 2) / 9;
+  gear(q, st.look, ...a, step); gear(q, st.look, ...b, 0.2 - step);
+}
+
 function bruteWorkshop(c: Ctx, st: Style, stage: Stage): void {
   const p = start(c, st, stage, 725, true), { look } = st, ink = look === 'ink', t = teamTone(st), done = stage === 'done';
   if (!p) return;
@@ -344,7 +367,7 @@ function bruteWorkshop(c: Ctx, st: Style, stage: Stage): void {
   }
 
   // Tummat rautahammasrattaat päädyssä + suuri kallo harjalla
-  gear(p, look, 92, 134, 24, IRON); gear(p, look, 124, 154, 13, IRON_LIGHT);
+  gearPair(c, st, [92, 134, 24, IRON], [124, 154, 13, IRON_LIGHT]);
   skull(p, look, 92, 86, 1.4);
 
   // Karkea hirsipuominosturi oikealla, ketjussa roikkuu piikkipallo / pommi
@@ -389,7 +412,7 @@ export function drawWorkshop(c: Ctx, st: Style, stage: Stage): void {
   for (const [a, b] of [[54, 30], [130, 152]]) p.within([[a, 186], [b, 192], [b, 262], [a, 252]], tone(look, '#a3713f'), 3, () => { p.line([[Math.min(a, b), 204], [Math.max(a, b), 204]], 3.4, ink ? INK : '#5f666b'); p.line([[Math.min(a, b), 240], [Math.max(a, b), 242]], 3.4, ink ? INK : '#5f666b'); }, 0.03);
   p.shape([[176, 216], [176, 188], [204, 186], [204, 214]], ink ? INK : '#33414f', 3, INK, 0.05); p.shape([[222, 213], [222, 185], [250, 183], [250, 211]], ink ? INK : '#33414f', 3, INK, 0.05);
   // Rattaat päädyn yläosassa
-  gear(p, look, 92, 132, 24, '#e0a93c'); gear(p, look, 122, 152, 12, '#b9bec2');
+  gearPair(c, st, [92, 132, 24, '#e0a93c'], [122, 152, 12, '#b9bec2']);
   // Nosturi oikealla, siinä koukku ja tynnyri
   bar(p, look, [284, 280], [284, 132], 6.5, TIMBER); bar(p, look, [284, 140], [232, 108], 5.4, TIMBER); bar(p, look, [284, 168], [256, 124], 3.8, TIMBER);
   // Osia pihalla: pyörä, hammasratas, laudat

@@ -1,4 +1,5 @@
 // Monen samanlaisen rakennuksen valinta ja se, mille niistä kukin käsky menee. Puhdasta logiikkaa, ei DOMia.
+import { tr } from '../i18n';
 import { BUILDINGS, TRAINING, isMain, isMainUpgrade, isResearch, isUpgrade } from '../sim/data';
 import type { BuildingKind, BuildingView, ProductKind, RallyPoint, UnitKind } from '../sim/types';
 import { isQuotaMode, queuedOf, type Shortage } from './economy';
@@ -48,6 +49,11 @@ export function trainTargets(makers: readonly BuildingView[], kind: ProductKind,
   if (!oneAtATime(kind)) return able;
   return able.sort((a, b) => a.queue.length - b.queue.length).slice(0, 1);
 }
+
+/** Monen valinnan otsikko. Sepät, sahat ja viisaiden tornit tekevät vain kehityksiä, jotka menevät yhteen rakennukseen (trainTargets). */
+export const queuesTitle = (total: number, kinds: readonly ProductKind[]): string => (kinds.length > 0 && kinds.every((k) => isUpgrade(k) || isResearch(k))
+  ? tr(`In queues: ${total}. One building gets the order.`, `Jonoissa ${total}. Käsky menee yhdelle.`)
+  : tr(`In queues: ${total}. Each building gets the order.`, `Jonoissa ${total}. Käsky menee jokaiselle.`));
 
 /** Mistä rakennuksista peruminen ottaa pois: kaikista, joissa lajia on jonossa, tai yhdestä, jos se tehdään yksi kerrallaan. */
 export function cancelTargets(makers: readonly BuildingView[], kind: ProductKind): BuildingView[] {

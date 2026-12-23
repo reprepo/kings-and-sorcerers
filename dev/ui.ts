@@ -1,5 +1,6 @@
 // Käyttöliittymän testisivu: oikea Match keksityllä pelillä, jossa on sorcerereita, hallittuja, piirroksia ja käskyjä.
 // Osoitteen valinnat: ?faction=brute|noble  &seconds=n (hallinnan kesto alussa)  &lies=n (väärennösten määrä lopussa)  &many (paljon hallittuja)  &lang=fi|en
+//   &allies=1|2 (liittolaiset yläpalkkiin)  &climate (vuodenaika ja vuorokausi)
 //   &all (myös loput isot rakennukset ja Saariston säännöt: telakka, air complex, linnake, torni, talli)
 // window.uiTest: match, game, calls (käyttöliittymän kutsut), find(kind, osa) yksikön id, finish()
 import '@fontsource/im-fell-english/latin-400.css';
@@ -34,6 +35,16 @@ function fakeGame(): Game & { finish(): void; view(): GameView } {
     chart: { terrain: truth.slice(), seenAt: new Int32Array(N * N).fill(0), marks: new Map(), buildings: new Map(), mines: [], seaMines: new Map() }, chartVersion: 1, mines: [], ally: null, allyUnits: [], allyBuildings: [], spectating: false,
     lights: [], liveTerrain: truth.slice(), liveTerrainVersion: 1, own: [], enemies: [], enemyBuildings: [], trails: [], pending: [], routes: [], log: [], hits: [],
   };
+  // Pelaajat ja kuninkaat yläpalkkiin: sinä, liittolaiset ja vähintään yksi vihollinen
+  const mates = Math.min(2, Number(q.get('allies') ?? 0)), names = ['Maximilian Pitkänimi', 'Veikko', 'Aino', 'Ulla Uusi', 'Kaarlo', 'Botti 1'];
+  view.players = Array.from({ length: 2 * (mates + 1) }, (_, id) => ({ id, faction: id % 2 ? 'noble' as const : 'brute' as const, color: id, alive: true, name: names[id]! }));
+  view.kings = view.players.map(({ id }) => ({ player: id, foe: id > mates, down: id > mates + 1, seenAt: id > mates + 1 ? 900 : null }));
+  if (mates) {
+    view.playerColor = 0;
+    view.allies = view.players.slice(1, mates + 1).map(({ id, faction, color, name }) => ({ id, faction, color, name, kingAlive: true, linked: true }));
+    view.ally = view.allies[0]!;
+  }
+  if (q.has('climate')) view.climate = { seasons: true, dayNight: true, season: 'autumn', seasonTick: 0, seasonLeft: 125 * TPS, weather: 'clear', isNight: false, dayTick: 900, dayPhase: 0.2, nightFactor: 0, thawWarning: false, thawLeft: 0, sightMul: 1, lightMul: 1, commandMul: 1 };
   const log = (text: string, at?: Vec): void => { view.log = [...view.log, { id: next++, tick: view.tick, text, tone: 'info', ...(at ? { at } : {}) }]; };
   const own = (kind: UnitKind, x: number, y: number, o: Partial<OwnView> = {}): OwnView => {
     const u: OwnView = {

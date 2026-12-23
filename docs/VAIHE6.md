@@ -904,3 +904,26 @@ Mittaus samalla ajurilla ja asetuksilla kuin yllä, pohja b2215d9. Siemenet h4-f
 Yksikään ottelu ei muuttunut ratkaisevasti: korjatut tilanteet ovat harvinaisia, ja ne näkyvät testeissä. Tapahtumalokissa muuttui vain se, mitä pidetään kotina ja raunioina. h4-f4:ssä p1 korjaa p0:n kodin oikeaksi 57. minuutilla, kun se näkee sen ensi kertaa; hidastuminen (52,0 → 58,7) johtuu siis siitä, ettei p1 ole nähnyt oikeaa kotia aiemmin, eikä korjaudu tällä. h4-f5:ssä, h4-f7:ssä ja h4-f8:ssa vanhempi tuho ei enää siirrä raunioita. h4-f6 jää ratkaisematta pohjassakin.
 
 Edellisen kierroksen havainto varhaisista raunioista selvisi: Classic h4-f3:ssa p0 kirjaa p1:n kodin tuhotuksi 4,6 minuutin kohdalla, koska sen tiedustelijan piirroksessa kodin ruudut on nähty tyhjinä. Simulaatio piirtää rakennuksen ruudut tyhjiksi vain hallitun tiedustelijan piirrokseen tai sokealla alueella (`src/sim/scouts.ts`, `drawHeld` ja `hideFootprints`), eli vihollisen huijaus toimii tekoälyyn kuten ihmiseen. Se on tarkoituksellista, eikä sitä muutettu.
+
+## Ilmainen väärennys ja kartalta pyyhityn unohtaminen (23.12.2026)
+
+Käyttäjän pyynnöstä kartan väärennys ei maksa enää manaa, oppilas näkee 50 ja muuttaa 70 ruutua kaappauspaikan ympärillä, ja kartalta pyyhitty joukko tai rakennus unohtuu vastaanottajalta kokonaan (ihmiseltä ja tekoälyltä). Kolmen vaikean tekoälyn FFA (Noble, Brute, Noble), kartta 166, raja 50 min, pohja 5f61974. h4-f20…f23 eivät olleet mukana kehityksessä.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f0 | ratkaisematta | ratkaisematta |
+| h4-f1 | p0, 25,3 | p0, 45,0 |
+| h4-f2 | p1, 27,3 | p1, 41,7 |
+| h4-f3 | p2, 40,2 | p2, 36,5 |
+| h4-f4 | ratkaisematta | p1, 46,7 |
+| h4-f20 | p0, 11,3 | p0, 33,3 |
+| h4-f21 | p0, 26,3 | p0, 29,4 |
+| h4-f22 | ratkaisematta | p2, 48,8 |
+| h4-f23 | p0, 24,9 | p0, 32,5 |
+
+- **Tulos:** ratkesi 6/9 → 8/9, mutta keskikesto nousi 33,9 → 40,4 min (ratkeamaton = 50 min). Yhdeksän siementä on vähän, joten ero voi osin olla vaihtelua.
+- **Syy on auki.** h4-f1 palasi 25,3 minuuttiin, kun väärennys maksoi taas 20 manaa, mutta h4-f2 kesti silloinkin 46,1 min. Unohtaminen ei muuttanut kummankaan kestoa. Väärennöksiä tehtiin h4-f1:ssä maksullisena 7 ja ilmaisena 8.
+- **Tekoälyn tahti** (`deceit.ts`, `SKETCH`): sääntö on kaikille ilmainen, mutta tekoäly väärentää kuin ennen, eli velholla on oltava 20 manaa ja väliä on vähintään 40 s. Tahti ei palauttanut kestoa: h4-f1 45,0 min ja h4-f2 ratkaisematta. Se jätettiin varovaisena oletuksena.
+- **Päätös:** säännöt menivät mainiin, koska käyttäjä pyysi ne.
+- **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi).
+- **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.

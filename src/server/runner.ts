@@ -322,8 +322,9 @@ export class Runner {
   }
   private welcome(s: Seat): void {
     s.encoder = new ViewEncoder();
-    const players = this.ffa ? this.seats.map((x) => ({ seat: x.id, name: x.name ?? '', faction: x.faction ?? 'brute', color: x.color ?? x.id })) : undefined;
-    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed, ...(players ? { players, spectator: this.spectatorAllowed } : {}) });
+    // Ottelun paikat eroavat huoneen paikoista, kun huoneessa on suljettu tai tyhjä paikka välissä, joten nimet lähetetään aina.
+    const players = this.seats.map((x) => ({ seat: x.id, name: x.name ?? '', faction: x.faction ?? 'brute', color: x.color ?? x.id }));
+    this.say(s, { t: 'start', match: this.number, seat: s.id, speed: this.speed, players, ...(this.ffa ? { spectator: this.spectatorAllowed } : {}) });
     if (s.eliminated && !this.match.over) {
       this.say(s, { t: 'eliminated', reason: s.eliminatedReason, by: s.eliminatedBy, allowed: this.spectatorAllowed });
     }
@@ -504,6 +505,8 @@ export class Runner {
     }
     this.markEliminated(s, reason, s.id);
     this.checkEliminations();
+    // Tauon saa päättää vain pelaava ihminen. Kun heitä ei enää ole, peli jatkuu boteilla eikä seiso ikuisesti.
+    if (!this.seats.some((o) => o.human && !o.gone)) this.pausedBy = null;
     for (const o of this.seats) if (o !== s) this.sendView(o);
     if (this.restoring === null) this.stepped?.(); // luovutus talteen heti, myös tauolla
     this.restart();

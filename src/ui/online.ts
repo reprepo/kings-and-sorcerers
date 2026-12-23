@@ -16,6 +16,9 @@ export const codeProblem = (code: string): string | null =>
     ? null
     : tr(`The code has ${CODE_LENGTH} letters. Ask the host for it.`, `Koodissa on ${CODE_LENGTH} kirjainta. Kysy se huoneen luojalta.`));
 
+/** Oma paikka viestien lähettäjiin verrattuna. Viestissä on huoneen paikka, joka eroaa ottelun paikasta, kun huoneessa on aukkoja. */
+export const chatSeat = (s: Pick<LobbyState, 'room'>, matchSeat: number): number => s.room?.you ?? matchSeat;
+
 // ---- Kutsuosoite ----
 const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
 /** Osoite, joka avaa pelin huoneen koodi valmiina. null, jos tämä osoite toimii vain omalla koneella. */
@@ -128,7 +131,7 @@ export function seatGroups(r: RoomView): SeatGroup[] {
   const playing = r.seats.flatMap((s, seat) => (s.kind === 'closed' ? [] : [seat])), sides = sideColors(playing.map((i) => r.seats[i]!.team));
   const colorOf = (seat: number): number | null => (paired && playing.length > 2 ? sides[playing.indexOf(seat)] ?? null : null);
   return teams.map((team) => ({
-    title: paired ? (mine === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
+    title: paired ? (mine === team ? tr('Your side', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
     team, canAdd: paired && host && lobby && canAddSeat(r, team),
     rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, colorOf(seat))] : [])),
   }));

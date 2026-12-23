@@ -130,6 +130,14 @@ export const RESEARCH: Record<ResearchKind, { cost: Cost; seconds: number; facti
   heavyShips: { cost: { gold: 250, wood: 150 }, seconds: 55, maps: ['archipelago'] },
   diving: { cost: { gold: 150, wood: 80 }, seconds: 35, faction: 'noble', maps: ['archipelago'] }, // avaa vain noblen sukellusveneen
 };
+/** Rakennuksen ulkona näkyvät kehitykset. Sepän ja sahan tasot 0–3 ovat kahden bitin lukuina tässä järjestyksessä, viisaiden tornin
+ *  kehitykset yksittäisinä bitteinä. Näkymä vie tämän vain rakennuksesta, jonka katsoja juuri nyt näkee. */
+export const GEAR_UPGRADES: Partial<Record<BuildingKind, readonly UpgradeKind[]>> = { blacksmith: ['weapons', 'armor', 'siege'], lumberMill: ['bows', 'arrows'] };
+export const GEAR_RESEARCH: readonly ResearchKind[] = ['explosives', 'beasts', 'forbiddenMagic', 'heavyShips', 'diving'];
+export function gearOf(kind: BuildingKind, upgrades: Readonly<Record<UpgradeKind, number>>, research: readonly ResearchKind[] = []): number {
+  if (kind === 'knowledgeTower') return GEAR_RESEARCH.reduce((n, r, i) => n | (research.includes(r) ? 1 << i : 0), 0);
+  return (GEAR_UPGRADES[kind] ?? []).reduce((n, u, i) => n | Math.min(3, upgrades[u]) << (i * 2), 0);
+}
 export const isResearch = (k: ProductKind): k is ResearchKind => k in RESEARCH;
 /** Voiko tällä puolella ja karttatyypillä tehdä kehityksen. map puuttuu = karttaa ei rajata. */
 export const researchAllowed = (k: ResearchKind, faction: Faction, map?: MapKind): boolean =>

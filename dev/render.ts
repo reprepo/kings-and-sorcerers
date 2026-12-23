@@ -370,8 +370,8 @@ async function main(): Promise<void> {
   renderer.zoomAt(host.clientWidth / 2, host.clientHeight / 2, num('zoom', 32) / 32);
   renderer.centerOn({ x: num('x', 76), y: num('y', 76) });
 
-  const overlay: Overlay = { selected, dragBox: null, queued: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [], selectedBuilding: null, placing: null };
-  if (q.has('building')) overlay.selectedBuilding = view.buildings[num('building', 0)].id;
+  const overlay: Overlay = { selected, dragBox: null, queued: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [], selectedBuildings: [], placing: null };
+  if (q.has('building')) overlay.selectedBuildings = [view.buildings[num('building', 0)].id];
   const place = q.get('place') as BuildingKind | null;
   if (place) {
     const [x, y] = (q.get('at') ?? '74,74').split(',').map(Number);

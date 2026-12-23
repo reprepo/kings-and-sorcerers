@@ -95,7 +95,7 @@ function nobleAirComplex(c: Ctx, st: Style, stage: Stage): void {
   bunting(p, st, front[7], [286, 100], 7);
   banner(p, st, 90, 122, 30, 0.6);
   bar(p, look, [14, 292], [14, 172], 3.6, TIMBER);
-  for (let i = 0; i < 3; i++) {
+  if (ink) for (let i = 0; i < 3; i++) { // väreissä tuulisukka liehuu rakennuksen päällä (building-life.ts)
     const x = 16 + i * 14, h0 = 10 - i * 2.2, h1 = 10 - (i + 1) * 2.2;
     p.shape([[x, 178 - h0 + i * 3], [x + 14, 178 - h1 + (i + 1) * 3], [x + 14, 178 + h1 + (i + 1) * 3], [x, 178 + h0 + i * 3]], i % 2 ? tone(look, '#f4ead0') : tone(look, '#e2682e'), 2.2, INK, 0.1);
   }

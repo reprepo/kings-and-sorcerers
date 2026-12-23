@@ -133,8 +133,11 @@ export class SfxSynth {
     this.applyMaster();
   }
 
+  /** Tehosteet on mykistetty tai säädetty nollaan. */
+  get silent(): boolean { return this.muted || this.volume <= 0.001; }
+
   play(name: SfxName, opts: PlayOptions = {}): void {
-    if (this.muted || this.volume <= 0.001) return;
+    if (this.silent) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.master || !this.world) return;
     if (ctx.state === 'suspended') {
