@@ -158,6 +158,15 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     }
   });
 
+  it.each([false, true])('muut aloituspaikat nähtiin vasta tukikohdan jälkeen (maasto pyyhitään: %s): pyyhitty paikka on silti arvauksista viimeinen', (terrain) => {
+    const f = field('classic');
+    byScout(f); f.look(30); seeOthers(f);
+    wipe(f, terrain);
+    expect(f.m.foeHomes.length).toBe(3);
+    expect(f.m.foeHomes.findIndex(isFoe)).toBe(2);
+    expect(isFoe(foeBase(f.m))).toBe(false);
+  });
+
   it('FFA: kahden viimeisen pelaajan ottelussa pyyhittyä tukikohtaa ei luulla raunioiksi', () => {
     const f = field('classic', [], true);
     seeOthers(f); byScout(f);

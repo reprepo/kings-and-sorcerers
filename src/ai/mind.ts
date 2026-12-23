@@ -405,7 +405,7 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
     keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
-    if (m.foeHomes.length === 0) searchAgain(m);
+    if (m.foeHomes.length === 0) searchAgain(m, forgot);
   }
   m.foeHomesChecked = [];
   for (let i = m.foeHomes.length - 1; i >= 0; i--) {
@@ -419,9 +419,12 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
 }
 /** Jäljelle jäävät arvaukset. Jos niitä ei ole, tilalle tulevat varalla olevat (spare): foeBase tarvitsee aina ainakin yhden paikan. */
 const keepHomes = (m: Mind, homes: readonly Vec[], spare: readonly Vec[] = []): void => { m.foeHomes.splice(0, m.foeHomes.length, ...(homes.length > 0 ? homes : spare)); };
-/** Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. */
-function searchAgain(m: Mind): void {
-  const seen = (p: Vec): number => Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
+/**
+ * Kaikki arvaukset palaavat. Ensin se, jossa on käyty kauimmin sitten: juuri tyhjänä nähty on epätodennäköisin. Paikat, joista tukikohta
+ * juuri katosi (forgot), ovat viimeisinä. Kun myös maasto on pyyhitty, kartta kertoo niistä vain vanhan ajan, ja ne olisivat muuten ensimmäisinä.
+ */
+function searchAgain(m: Mind, forgot: readonly Vec[] = []): void {
+  const seen = (p: Vec): number => forgot.some((c) => gap(c, p) <= 16) ? m.tick + 1 : Math.max(m.v.chart.seenAt[tileAt(p, m.mapSize)], m.landAt[tileAt(p, m.mapSize)]);
   const all = [...m.guesses, ...(m.guesses.length < 2 ? isleGuesses(m) : [])].filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18));
   m.homesFrom = m.tick;
   keepHomes(m, all.map((p, i) => ({ p, i, at: seen(p) })).sort((a, b) => a.at - b.at || a.i - b.i).map((o) => o.p), m.guesses);
