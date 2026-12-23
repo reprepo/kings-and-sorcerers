@@ -94,8 +94,10 @@ export function seenShips(f: Fleet): Record<string, number> {
 }
 /** Vihollisen lentäviä on nähty viime aikoina (ilmatorjuntalaivat). */
 const airSeen = (m: Mind): boolean => { const a = foeAir(m); return a.lastAt >= 0 && m.tick - a.lastAt < 6 * MINUTE && a.strikers + a.carriers + a.fighters > 0; };
+/** Aseettomat laivat eivät uhkaa ketään: maihinnousu ei odota niiden upottamista, eikä valtausmatka tarvitse niiden takia saattajia. */
+const HARMLESS: ReadonlySet<UnitKind> = new Set<UnitKind>(['transportShip', 'minelayer', 'scoutShip']);
 /** Vihollisen aseistettuja laivoja on nähty viime aikoina. */
-const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => s.kind !== 'transportShip' && s.kind !== 'submarine' && s.kind !== 'minelayer');
+const foeNavy = (f: Fleet): boolean => [...f.seen.values()].some((s) => !HARMLESS.has(s.kind) && s.kind !== 'submarine');
 
 // ---- Laivaston koostumus (telakka kysyy) ----
 
@@ -306,7 +308,7 @@ function stepConvoys(m: Mind, nav: Naval, f: Fleet, all: readonly OwnView[], por
 // ---- Meri vapaaksi maihinnousulle ----
 
 /** Vihollisen aseistetut laivat, jotka on nähty viimeisen 3 minuutin aikana. */
-const armedFoes = (m: Mind): Foe[] => [...m.foes.values()].filter((o) => isShip(o.kind) && o.kind !== 'transportShip' && o.kind !== 'minelayer' && m.tick - o.tick < 3 * MINUTE);
+const armedFoes = (m: Mind): Foe[] => [...m.foes.values()].filter((o) => isShip(o.kind) && !HARMLESS.has(o.kind) && m.tick - o.tick < 3 * MINUTE);
 const foeSeaPower = (m: Mind, foes: readonly Foe[]): number => sum(foes as Foe[], (o) => seaValueOf(o.kind, m.v.enemyFaction) * (0.35 + 0.65 * o.health));
 const seaPower = (m: Mind, us: readonly OwnView[]): number => sum(us as OwnView[], (u) => seaValueOf(u.kind, m.v.faction) * (0.35 + 0.65 * u.hp / u.maxHp));
 /** Pisteen etäisyys janasta a–b. */
