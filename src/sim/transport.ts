@@ -154,12 +154,13 @@ const REFETCH_REACH = 20; // ruutua: näin läheltä laivaa juuri maihin noussee
 /**
  * Kaukaisen lautan uusi käsky (purku tunnettuun rantaan tai siirto tuntemattomaan paikkaan) tuli perille. Jos matkustajat ehtivät jo nousta maihin, lautta ei lähde tyhjänä: he saavat
  * käskynsä laivalta ja nousevat takaisin kyytiin, ja lautta odottaa heitä kuten noutorannassa (ferryHold). Uudemman käskyn saaneet,
- * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää rantaan heidän lähelleen.
+ * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää rantaan,
+ * jossa se on, tai mereltä jatkaa klikattuun paikkaan.
  */
 export function refetch(w: World, c: Unit): void {
   const { mates, ...s } = c.current!, mine = mates!.find((m) => m.ship === c.id);
   c.current = s;
-  if (!mine || c.cargo.length > 0) return;
+  if (!mine) return;
   const { ids, order } = mine;
   const got = ids.flatMap((id) => w.byId.get(id) ?? []).filter((p) => !p.dead && p.owner === c.owner && p.thrall === null && p.aboard === 0
     && p.orderSeq <= order.seq && dist(p, c) <= REFETCH_REACH && sameIsland(w.regions, p, c) && !sameIsland(w.regions, p, s.dest));
@@ -169,8 +170,9 @@ export function refetch(w: World, c: Unit): void {
     p.received.delete(order.seq); // oma kirje on voinut jo tulla perille: sama käsky alkaa nyt noususta
     receiveOrder(w, p, { ...order, steps: [board, ...order.steps] });
   }
-  if (got.length > 0) { c.current = { ...s, riders: { seq: order.seq, ids: got.map((p) => p.id) } }; return; }
-  if (s.kind !== 'unload') return; // pelkkä siirtokäsky pätee ilman matkustajiakin
+  if (got.length > 0) { c.current = { ...s, riders: { seq: order.seq, ids: [...ids.filter((id) => c.cargo.includes(id)), ...got.map((p) => p.id)] } }; return; } // osa voi olla jo kyydissä edellisen käskyn jäljiltä
+  if (c.cargo.length > 0 || s.kind !== 'unload') return; // pelkkä siirtokäsky pätee ilman matkustajiakin
+  if (policyOf(c)!.dropSpots(w, c, 1).length === 0) return; // sukkula merellä: se menee klikattuun paikkaan eikä pysähdy keskelle merta
   halt(c);
   c.active = null; c.post = vec(c); c.stepDone = true;
 }

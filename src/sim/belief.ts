@@ -606,14 +606,19 @@ function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, par
     const ids = legsOf(w, b, g).some((s) => justCalled(w, b, s, target)) ? group : wide;
     const serves = (steps: readonly Step[]): boolean => steps.some((s) => s.riders?.ids.every((id) => ids.has(id)));
     // Lastissa oleva lautta, jonka koko lasti on ryhmässä: se saa uuden purkupaikan samoin kuin yhteydessä oleva.
-    if (g.cargo.length > 0) return lifting(b, g) && g.cargo.every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null;
+    // Myös silloin, kun sen edellinen uusi kohde on vasta viejällä: muuten vain matkustajat saisivat tämän käskyn ja jäisivät noudosta.
+    if (g.cargo.length > 0) return (lifting(b, g) || orders.at(-1)?.order.steps.some(lifts)) && g.cargo.every((id) => wide.has(id)) ? { load: g.cargo.length, left: true } : null;
     // Lähetin palattua käsky ei ole enää matkalla, mutta omistaja tietää lautan yhä noudattavan sitä (queue = viimeksi kuullut vaiheet).
     return (orders.length > 0 ? orders.every((p) => serves(p.order.steps)) : serves(g.queue)) ? { load: 0, left: false } : null;
   }
   const u = w.byId.get(g.id), leg = legsOf(w, b, g).find((s) => s.riders), ids = leg && justCalled(w, b, leg, target) ? group : wide;
   if (!u || u.cargo.some((id) => !ids.has(id))) return null;
   const load = u.cargo.reduce((s, id) => s + cargoSize(w.byId.get(id)!.kind), 0);
-  if (!leg) return load > 0 && !u.active && !u.current && u.queue.length === 0 && u.followId === 0 ? { load, left: false } : null;
+  if (!leg) {
+    if (load === 0) return null;
+    if ([u.current, ...u.queue].some(lifts)) return { load, left: true }; // jo kerran uuteen kohteeseen käännetty (ferried)
+    return !u.active && !u.current && u.queue.length === 0 && u.followId === 0 ? { load, left: false } : null;
+  }
   // joku muukin odottaa sitä, tai hänen käskynsä nousta siihen on vielä viejällä
   if (!(picked.has(g.id) && ids === wide) && leg.riders!.ids.some((id) => { const p = w.byId.get(id); return !!p && !p.dead && !ids.has(id) && (p.aboard === u.id || p.current?.ferry === leg.seq || boards(b, id, leg.seq)); })) return null;
   return { load, left: u.ferry?.seq === leg.seq && u.ferry.left };
