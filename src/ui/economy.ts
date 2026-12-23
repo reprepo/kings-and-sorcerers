@@ -71,6 +71,9 @@ export function productInfo(v: Pick<Town, 'buildings' | 'upgrades' | 'faction'>,
   return info ? { ...info, food: 0, level } : null;
 }
 
+/** Jonon kärjessä varoja odottavan kohdan tiedot. Kehityksestä se taso, jota odotetaan, ei sitä seuraava. */
+export const waitingInfo = (v: Pick<Town, 'upgrades' | 'faction'>, kind: ProductKind): ProductInfo | null => productInfo({ ...v, buildings: [] }, kind);
+
 const TRAIN_FAIL: Record<Exclude<TrainResult, 'ok'>, string> = localizedRecord(
   {
     gold: 'Not enough gold', wood: 'Not enough wood', food: 'Not enough food',

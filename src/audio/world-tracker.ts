@@ -31,6 +31,7 @@ const SKELETONS: ReadonlySet<UnitKind> = new Set(['skeleton', 'skeletonArcher', 
 const CLIMATE_LOG_KINDS: ReadonlySet<string> = new Set(['dawnBroke', 'nightFell', 'iceThawWarning']);
 /** Lokin merkinnät hyökkäyksistä: niistä soi varoitus (alarms.ts), ei tavallinen ilmoitus. */
 const ATTACK_LOG: Partial<Record<string, Alarm>> = { kingAttacked: 'kingAttacked', buildingAttacked: 'baseAttacked', allyAttacks: 'baseAttacked' };
+const KING_LOST: ReadonlySet<string> = new Set(['kingFellPlayOn', 'kingFellEliminated', 'allyKingFell']);
 const NEARBY_LOG_KINDS: ReadonlySet<string> = new Set(['enemiesNearBase', 'enemiesNearKing', 'enemiesNearUnits']);
 
 const center = (b: { x: number; y: number; size: number }): Vec => ({ x: b.x + b.size / 2, y: b.y + b.size / 2 });
@@ -460,14 +461,14 @@ export class WorldAudioTracker {
     if (!freshLog.length) return;
     // Ottelun päättyessä soitetaan erillinen voitto-/tappiofanfaari, ei lokiääntä päälle.
     if (view.result !== null) return;
-    // Ilmastoviesteillä ja hyökkäyksillä on omat äänet. Vihollisen näkyminen on vanha uutinen, jos hyökkäysvaroitus juuri soi.
-    const alarmed = this.alarms.recent(view.tick);
+    // Ilmastoviesteillä ja hyökkäyksillä on omat äänet. Vihollisen näkyminen on vanha uutinen, jos samasta paikasta juuri soi hyökkäysvaroitus.
     const playable = freshLog.filter((e) => {
       const k = e.msg?.k;
-      return !k || !(CLIMATE_LOG_KINDS.has(k) || ATTACK_LOG[k] || (alarmed && NEARBY_LOG_KINDS.has(k)));
+      return !k || !(CLIMATE_LOG_KINDS.has(k) || ATTACK_LOG[k] || (NEARBY_LOG_KINDS.has(k) && this.alarms.recent(view.tick, e.at)));
     });
     if (!playable.length) return;
-    // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein.
+    // Jos samalla askeleella tulee useampi merkintä, valitaan tärkein: oman puolen kuninkaan kaatuminen ennen muita.
+    if (playable.some((e) => e.msg && KING_LOST.has(e.msg.k))) { this.sink.play('noticeBad'); return; }
     const lost = playable.find((e) => e.msg?.k === 'buildingDestroyed'), near = playable.find((e) => e.msg && NEARBY_LOG_KINDS.has(e.msg.k));
     const warned = lost ?? near;
     if (warned) { this.sink.play(lost ? 'buildingLost' : 'enemySpotted', warned.at ? { pan: panTo(warned.at, cam) } : undefined); return; }
