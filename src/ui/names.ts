@@ -82,6 +82,25 @@ const BUILDING_HELP_FI: Record<BuildingKind, string> = {
 
 export const BUILDING_HELP: Record<BuildingKind, string> = mapAware(localizedRecord(BUILDING_HELP_EN, BUILDING_HELP_FI), (text, k) => text + seaExtra(k));
 
+/** Rakennusvalikon selitykselle on aina varattu kaksi riviä (tests/ui-shop.test.ts), joten pitkistä ohjeista on siellä lyhyempi muoto. */
+const BUILD_HELP_EN: Partial<Record<BuildingKind, string>> = {
+  main: 'Trains workers, provides 10 food, and takes in gold and wood. Can be upgraded to a fortress.',
+  lumberMill: 'Takes in wood, so build it next to a forest. Improves bows and arrows.',
+  manaFountain: "Trains sorcerers and your faction's own mage. Mana regenerates fast nearby.",
+  futuristicTech: 'See your units in real time, and orders arrive instantly.',
+  archerTower: 'Shoots ground and flying units. Upgrades to a cannon or rocket tower.',
+  knowledgeTower: 'Research unlocks stronger troops and is kept even if the tower falls.',
+  gate: 'Only your own units can pass. Goes in a 1-tile gap or an unbuilt spot in a wall.',
+};
+const BUILD_HELP_FI: Partial<Record<BuildingKind, string>> = {
+  main: 'Tuo 10 ruokaa ja kouluttaa työläisiä. Kulta ja puu tuodaan tänne. Päivittyy linnoitukseksi.',
+  lumberMill: 'Tänne voi tuoda puuta, joten rakenna se metsän viereen. Parantaa jousia ja nuolia.',
+  futuristicTech: 'Näet joukkosi reaaliajassa, ja käskyt menevät perille heti.',
+  knowledgeTower: 'Kehitykset avaavat uusia joukkoja ja säilyvät, vaikka torni tuhoutuisi.',
+  gate: 'Vain omat pääsevät läpi. Tulee muurin 1 ruudun aukkoon tai aloittamattomaan kohtaan.',
+};
+export const buildHelp = (k: BuildingKind): string => tr(BUILD_HELP_EN[k] ?? BUILDING_HELP_EN[k], BUILD_HELP_FI[k] ?? BUILDING_HELP_FI[k]);
+
 /** Joukkojen lyhyet kuvaukset koulutusvalikkoon, kun osoitat joukkoa. */
 const UNIT_HELP_EN: Record<TrainableKind, string> = {
   worker: 'Gathers gold and wood, builds, and attacks with an axe on order.',

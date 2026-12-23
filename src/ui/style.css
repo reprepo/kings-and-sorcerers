@@ -338,23 +338,101 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) > .taistelu { grid-area: 2 / 2; }
 .kulma.leveys-3 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 3 / 2 / 5 / 3; }
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) .lajit.tiivis { grid-template-columns: repeat(3, 1fr); }
-/* Rakennusvalikko leveään palstaan: tiedot ja käskyt | rakentaminen ja käytöstila. Pelin alussa jokaisessa napissa lukee, mitä se vaatii. */
-.kulma.rakentaja > .paneeli:has(> .vieritys > .tiedot) { grid-template-columns: 330px minmax(0, 1fr); }
-.kulma.rakentaja > .paneeli > .kaskyt { gap: 4px; }
-.kulma.rakentaja > .paneeli > .kaskyt button { min-height: 34px; padding-block: 3px 7px; }
-.kulma.rakentaja .tiedot { grid-area: 2 / 1; }
-.kulma.rakentaja .toimet { grid-area: 2 / 2 / 4 / 3; }
-.kulma.rakentaja .taistelu { grid-area: 4 / 2; }
-.kulma.rakentaja > .paneeli > .kaskyt { grid-area: 3 / 1 / 5 / 2; }
-.kulma.rakentaja .rakenna .ostot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.kulma.rakentaja .rakenna .ostot:has(> [hidden]) > .osto:nth-child(8) { grid-column: span 2; } /* seitsemän rakennusta: viimeinen täyttää rivin */
+/* Rakentajan paneeli on aina yksi palsta: rakennusvalikko pysyy käskyjen yläpuolella. Paneelin korkeus on aina sama, oli valittuna kuka
+   tahansa rakentaja, mikä välilehti tai rakennus tahansa: jokaiselle osalle on varattu tila isoimman sisällön mukaan (--tiedot, --riveja,
+   --rivi, --selitys, --napit). Nappi on samankorkuinen koko pelin ajan: puuttuva vaatimus näkyy hinnan paikalla, ja vajaa hinta punaisena. */
+.kulma.rakentaja { width: 440px; --tiedot: 102px; --riveja: 4; --rivi: 64px; --rako: 5px; --selitys: 35px; --napit: 196px; --vali: 6px; --otsikko: 41px;
+  --ostot: calc(var(--riveja) * (var(--rivi) + var(--rako)) - var(--rako)); }
+.kulma.rakentaja > .paneeli > header { align-items: center; height: 28px; }
+.kulma.rakentaja > .paneeli > header h2 { white-space: nowrap; }
+.kulma.rakentaja .tiedot { height: var(--tiedot); overflow: hidden; }
+.kulma.rakentaja .tilarivi > .tila { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kulma.rakentaja .jonorivi { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kulma.rakentaja .jonorivi > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kulma.rakentaja .jonorivi > .kaukana { flex: 1 0 auto; max-width: 100%; }
+.kulma.rakentaja .kaukana button { min-height: 0; padding-block: 0 2px; }
+/* Kuninkaan yksi rakennus ja käytöstila jäävät samaan tilaan, jonka työläisten välilehti vie. --otsikko = otsikkorivi viivoineen ja väleineen */
+.kulma.rakentaja .vieritys { flex: none; height: calc(4px + var(--tiedot) + var(--vali) + var(--otsikko) + var(--ostot) + 5px + var(--selitys)); }
+.kulma.rakentaja .otsikkorivi { height: 28px; }
+.kulma.rakentaja > .paneeli > .kaskyt { min-height: var(--napit); align-content: flex-start; }
+.kulma.rakentaja > .paneeli > .kaskyt { flex-flow: row wrap; gap: 5px; }
+.kulma.rakentaja > .paneeli > .kaskyt button { padding-inline: 4px; font-size: 13px; }
+.kulma.rakentaja > .pikavalinnat button { padding: 2px; font-size: 12px; }
+.kulma.rakentaja > .pikavalinnat .maara { position: absolute; top: -8px; right: -3px; }
+.kulma.rakentaja > .paneeli > .kaskyt > div:not([hidden]) { display: contents; }
+.kulma.rakentaja > .paneeli > .kaskyt .koti:not(.toisto) { flex-direction: row; gap: 6px; }
+.kulma.rakentaja .jonolista li:not(:last-child)::after { white-space: nowrap; }
+/* Kuningas ja työläiset yhdessä: vierekkäin samalla rivillä */
+.kulma.rakentaja .lajit:has(.lajirivi:not([hidden]) ~ .lajirivi:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.kulma.rakentaja .lajit:has(.lajirivi:not([hidden]) ~ .lajirivi:not([hidden])) :is(.statsit, .solut) { display: none; }
+.kulma.rakentaja .lajirivi { grid-template-columns: max-content 1fr auto; }
+.kulma.rakentaja .solut { flex-wrap: nowrap; overflow: hidden; }
+.kulma.rakentaja .statsit.nimetty { display: flex; gap: 1px 12px; font-size: 13px; }
+.rakenna .osto { line-height: 1.05; }
+.rakenna .osto > small:not(.kuva) { grid-column: 2; font-size: 12.5px; line-height: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rakenna .osto:has(> small:not(:empty, .varat)) > .ostohinta { display: none; }
+.rakenna .osto > .varat { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#ui .rakenna .osto .vajaa { color: var(--punainen); font-weight: 700; }
+.rakenna .osto[aria-disabled='true']:has(.vajaa) > .ostohinta { opacity: 1; }
+.valilehdet button { white-space: nowrap; }
+.kulma.rakentaja > .paneeli > .kaskyt .toisto { flex-basis: 112px; }
+.rakenna .ostot { grid-auto-rows: var(--rivi); gap: var(--rako); }
+.rakenna .osto { min-height: 0; }
+.rakenna:not(.yksi) .ostot { height: var(--ostot); }
+/* Osoitetun rakennuksen selitys on aina enintään kaksi riviä (buildHelp, names.ts), ja sen tila on aina varattu */
+.rakenna .valittu { height: var(--selitys); min-height: 0; line-height: calc(var(--selitys) / 2); overflow: hidden; }
+.rakenna .valittu .hinta { display: inline-flex; vertical-align: top; height: calc(var(--selitys) / 2); font-size: inherit; }
+.rakenna .valittu .kuvake svg { width: 14px; height: 14px; }
+/* Matalampi ikkuna: kolme saraketta ja matalammat käskyt */
+.kulma.tiivein-1 { --tiedot: 100px; --riveja: 3; --rivi: 59px; --rako: 4px; --selitys: 30px; --napit: 162px; }
+.kulma.tiivein-1 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kulma.tiivein-1 .rakenna:not(.yksi) .osto { padding: 2px 3px 4px; gap: 0 3px; line-height: 1.05; }
+.kulma.tiivein-1 .rakenna:not(.yksi) .osto > .kuva { width: 28px; height: 29px; }
+.kulma.tiivein-1 .rakenna:not(.yksi) .osto > .nimi { font-size: 11.5px; letter-spacing: -.25px; }
+.kulma.tiivein-1 .rakenna:not(.yksi) .osto > small:not(.kuva) { font-size: 12px; line-height: 1.05; }
+.kulma.tiivein-1 > .paneeli > .kaskyt { gap: 4px; }
+.kulma.tiivein-1 > .paneeli > .kaskyt button { min-height: 34px; padding: 3px 4px 7px; font-size: 13px; }
+/* Matalin ikkuna: neljä saraketta, nimi koko napin levyisenä, ja arvot otsikon rivillä */
+.kulma.tiivein-2 { --tiedot: 43px; --riveja: 2; --rivi: 51px; --selitys: 26px; --napit: 140px; --vali: 3px; --otsikko: 33px; }
+.kulma.tiivein-2 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto { grid-template: 24px 19px / minmax(0, 16px) minmax(max-content, 1fr); padding: 1px 3px 3px; gap: 0 2px; }
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto > .nimi { grid-area: 1 / 1 / 2 / 3; width: 0; min-width: 100%; align-self: center; font-size: 11.5px; line-height: 12px; }
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto > .kuva { grid-area: 2 / 1; width: 100%; height: 17px; } /* pitkä hinta kaventaa kuvaa */
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto > .ostohinta { grid-area: 2 / 2; align-self: center; }
+.kulma.tiivein-2 .rakenna .osto .hinta { gap: 0 2px; font-size: 11.5px; letter-spacing: -.35px; }
+#ui .kulma.tiivein-2 .rakenna .osto .vajaa { font-weight: 600; }
+.kulma.tiivein-2 .rakenna .osto .kuvake svg { width: 11px; height: 11px; }
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto > small:not(.kuva, .varat) { grid-area: 2 / 1 / 3 / 3; align-self: start; width: 0; min-width: 100%; max-height: 21px; font-size: 11px; line-height: 10.5px; }
+.kulma.tiivein-2 .rakenna:not(.yksi) .osto:has(> small:not(:empty, .varat)) > .kuva { display: none; }
+.kulma.tiivein-2 > .paneeli { gap: var(--vali); padding-block: 5px 4px; }
+.kulma.tiivein-2 .rakenna { gap: 3px; padding-top: 5px; }
+.kulma.tiivein-2 .otsikkorivi { height: 25px; }
+.kulma.tiivein-2 .rakenna .valittu { font-size: 12px; }
+.kulma.tiivein-2 > .paneeli > header { height: 25px; }
+/* Tila ja käskyjono samalla rivillä, kun joukkojen luettelo vie oman rivinsä */
+.kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) { flex-flow: row wrap; gap: 3px 10px; }
+.kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) > .lajit { flex: 0 0 100%; }
+.kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) > .tilarivi { flex: 0 1 auto; max-width: 45%; }
+.kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) > .jonorivi { flex: 1 1 0; }
+.kulma.tiivein-2 .tiedot :is(.tila, .jonolista, .matkalla) { font-size: 13px; line-height: 18px; }
+.kulma.tiivein-2 .kaukana button { max-height: 19px; padding-block: 0; font-size: 12px; line-height: 1; }
+.kulma.tiivein-2 .valilehdet button { min-height: 25px; padding-block: 1px; }
+.kulma.tiivein-2 .tiedot :is(.lajirivi, .laji) { min-height: 20px; line-height: 17px; }
+.kulma.tiivein-2 .tiedot .laji { padding: 0 0 3px; border-width: 0; }
+.kulma.tiivein-2 .tiedot > .statsit { position: absolute; top: 12px; left: 148px; gap: 5px; font-size: 12.5px; }
+.kulma.tiivein-2 .tiedot > .statsit .stat-nimi, .kulma.tiivein-2 .lajirivi .statsit { display: none; }
+.kulma.tiivein-2 > .paneeli > .kaskyt { padding-top: 5px; }
+.kulma.tiivein-2 > .paneeli > .kaskyt button { min-height: 29px; padding: 1px 4px 5px; font-size: 13px; line-height: 1; }
+.kulma.tiivein-1 > .paneeli > .kaskyt button.toisto { font-size: 12px; line-height: 1; } /* kaksi riviä myös englanniksi */
+.kulma.tiivein-2 > .pikavalinnat { padding-block: 5px; }
+.kulma.tiivein-2 > .pikavalinnat button { min-height: 30px; padding: 2px; font-size: 12px; }
 /* Todella monta lajia: käskyt peräkkäin samoille riveille */
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt { flex-flow: row wrap; }
 .kulma.leveys-3 .vieritys:has(> .tiedot > .lajit.monta) ~ .kaskyt > div:not([hidden]) { display: contents; }
 .kulma.leveys-3 .paletti:not(.nimet) { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
 .kulma.leveys-3 .kaskyt .koti:not(.toisto) { flex-wrap: wrap; gap: 1px 6px; white-space: normal; }
 /* Lähes koko armeija matalassa ikkunassa: yhden lajin omat osat näkyvät, kun lajin valitsee luettelosta */
-.kulma.karsittu :is(.toimet :is(.ylennys, .valittu, .valeasu), .tiedot > .tila, .tiedot > .tilarivi, .kaskyt > .lajin-oma) { display: none !important; }
+.kulma.karsittu :is(.toimet :is(.ylennys, .valittu, .valeasu), .tiedot .tila, .tiedot > .tilarivi, .kaskyt > .lajin-oma) { display: none !important; }
 .kulma.karsittu > .paneeli { --palsta: 392px; column-gap: 12px; }
 .kulma.karsittu .tiivis :is(.lajirivi, .laji) { min-height: 20px; line-height: 17px; }
 .kulma.karsittu .tiivis .laji { padding: 0 0 3px; border-width: 0; }
@@ -371,22 +449,18 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .valittu { min-height: 1.35em; }
 .kulma:is(.leveys-2, .leveys-3) > .rakennus .ylennys { display: flex; align-items: center; gap: 12px; }
 .kulma.leveys-2 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(4, 1fr); }
-/* Iso rakennusryhmä kolmeen sarakkeeseen: työläisen paneeli mahtuu matalaan ikkunaan ilman kolmatta palstaa. */
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto { min-height: 0; padding: 2px; column-gap: 2px; line-height: 1.1; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto:last-child { grid-column: span 2; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .kuva { grid-row: 1; width: 24px; height: 25px; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .nimi { align-self: center; font-size: 12.5px; }
-.kulma.leveys-2:not(.kapeat) .rakenna .ostot:has(> :nth-child(5)) .osto > .ostohinta { grid-column: 1 / -1; }
 /* Viisi saraketta: hinta, ruoka ja aika mahtuvat nappiin, ja telakan tuotteet kahdelle riville. Tasan kuusi tuotetta pysyy yhdellä rivillä. */
 .kulma.leveys-3 > .rakennus .ostot:not(.yksin) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kulma.leveys-3 > .rakennus .ostot:not(.yksin):has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .kulma.leveys-3 > .rakennus .osto > .kuva { width: 30px; height: 31px; }
 .kulma.leveys-3 > .rakennus .ostot:has(> :nth-child(7)) .osto { min-height: 0; }
 .kulma.leveys-3 > .rakennus:has(.osto:nth-child(7)) :is(.vieritys > .selitys, .koulutus > h3:first-child) { display: none; }
-/* Ryhmät, siepatut kirjeet ja ilmoitus: kahden palstan paneelin ja lokin välissä, kolmen palstan paneelin yläpuolella */
-.hud:has(> .kulma.leveys-2) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * var(--palsta) + 78px); right: calc(var(--loki, 340px) + 26px); width: fit-content; max-width: 480px; margin-inline: auto; transform: none; flex-wrap: wrap; justify-content: center; }
-.hud:has(> .kulma.leveys-2) > .siepatut { max-width: 380px; }
+/* Ryhmät, siepatut kirjeet ja ilmoitus: kahden palstan tai rakentajan paneelin ja lokin välissä, kolmen palstan paneelin yläpuolella */
+.hud:has(> .kulma:is(.leveys-2, .rakentaja)) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * var(--palsta) + 78px); right: calc(var(--loki, 340px) + 26px); width: fit-content; max-width: 480px; margin-inline: auto; transform: none; flex-wrap: wrap; justify-content: center; }
+.hud:has(> .kulma.leveys-2.kapeat) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: calc(2 * min(344px, 25vw - 55px) + 78px); }
+.hud:has(> .kulma.rakentaja) > :is(.ryhmapalkki, .siepatut, .ilmoitus) { left: 466px; }
+.hud:has(> .kulma.rakentaja) > .ryhmapalkki { max-width: none; }
+.hud:has(> .kulma:is(.leveys-2, .rakentaja)) > .siepatut { max-width: 380px; }
 .hud:has(> .kulma.leveys-3) { --pohja: calc(var(--kulma-korkeus, 0px) + 10px); }
 .hud:has(> .kulma.leveys-3) > .ryhmapalkki { left: calc(var(--pk) + 40px); transform: none; }
 .hud:has(> .kulma.leveys-3) > .ilmoitus { left: auto; right: calc(var(--loki, 340px) + 26px); bottom: calc(12px + var(--pohja)); max-width: 320px; transform: none; }
@@ -466,6 +540,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .jonolista li { display: inline; white-space: nowrap; }
 .jonolista li:not(:last-child)::after { content: ', '; white-space: normal; }
 .jonolista ol { display: inline; margin: 0; padding: 0; list-style: none; }
+.jonorivi { display: contents; }
 .tilarivi { display: flex; align-items: center; gap: 10px; }
 .tilarivi > .kunnot { flex: 1 1 0; max-width: 190px; } /* palkki saa tilan tekstiltä jäävän leveyden, joten lyhyt teksti pysyy yhdellä rivillä */
 .tila { font-size: 14px; }
@@ -504,9 +579,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .vakaa { display: grid; }
 .vakaa > * { grid-area: 1 / 1; }
 .vakaa > .varaus { visibility: hidden; }
-.yksi .valittu { display: none; }
 /* Välilehdet pysyvät paikallaan, vaikka ryhmässä olisi vain yksi rivi */
-.rakenna:not(.yksi) .ostot { min-height: 129px; align-content: start; }
+.rakenna:not(.yksi) .ostot { align-content: start; }
 .ryhmapino { display: grid; }
 .ryhmapino > * { grid-area: 1 / 1; min-width: 0; }
 .ryhmapino > .piilossa { visibility: hidden; }

@@ -2,6 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { IMAGES } from '../src/render/art';
+import { BUILD_GROUPS } from '../src/ui/economy';
+import { buildHelp, BUILDING_NAMES } from '../src/ui/names';
 import { Shop, breakable, type Offer, type Ware } from '../src/ui/shop';
 
 /** Pieni DOM-korvike: vain se, mitä Shop ja kuvakkeet tarvitsevat. */
@@ -98,10 +100,37 @@ describe('rakennusvalikon napit', () => {
     expect((shop.detail as unknown as FakeEl).textContent).toContain('Ampuu kaukaa.');
     expect(button.find('kesto')).toBeNull();
   });
+  it('vajaat varat korostetaan hinnassa eikä niistä tule uutta riviä, puuttuva vaatimus saa rivin', () => {
+    const { button, shop } = make(false), note = button.children.find((c) => typeof c !== 'string' && c.tagName === 'small') as FakeEl;
+    expect(button.find('vajaa')).toBeNull();
+    shop.update(offer({ problem: { lacks: ['wood'], missing: { wood: 5 }, text: 'Puuttuu 5 puuta' } }));
+    expect(button.find('vajaa')!.attrs.get('data-laji')).toBe('wood');
+    expect(note.classes).toContain('varat'); // näkyy vain ruudunlukijalle
+    const detail = (): string => (shop.detail as unknown as FakeEl).firstElementChild.textContent.trim();
+    expect(detail()).toBe('Jousimies. Ampuu kaukaa.');
+    shop.update(offer({ problem: { lacks: [], missing: {}, text: 'Vaatii linnoituksen' } }));
+    expect([button.find('vajaa'), note.classes.includes('varat'), note.textContent]).toEqual([null, false, 'Vaatii linnoituksen']);
+    expect(detail()).toBe('Jousimies. Ampuu kaukaa. Hinta 5030'); // hinta on kuvina: 50 kultaa ja 30 puuta
+    expect(button.attrs.get('title')).toBe('Vaatii linnoituksen. Pikanäppäin A.');
+  });
 });
 
 it('pitkä rakennuksen nimi tavuttuu yhdyssanan rajalta eikä katkea keskeltä sanaa', () => {
   expect(breakable('Ilmakeskus')).toBe('Ilma\u00adkeskus');
   expect(breakable('Tiedustelukone')).toBe('Tiedustelu\u00adkone');
   expect(breakable('Keskus')).toBe('Keskus');
+});
+
+it('jokainen rakennusvalikon selitys mahtuu kahdelle riville kummallakin kielellä', () => {
+  // Matalan ikkunan rivillä on tilaa noin 62 merkille ja lukitun rakennuksen hinta vie noin 16. Mitattu selaimessa: tätä pidempi voi viedä kolmannen rivin.
+  const long: string[] = [];
+  for (const lang of ['fi', 'en'] as const) {
+    setLang(lang);
+    for (const k of BUILD_GROUPS.flatMap((g) => g.kinds)) {
+      const text = `${BUILDING_NAMES[k]}. ${buildHelp(k)}`;
+      if (text.length > (k === 'main' ? 112 : 98)) long.push(`${lang} ${text.length}: ${text}`); // päärakennus ei ole koskaan lukittu
+    }
+  }
+  setLang('fi');
+  expect(long).toEqual([]);
 });
