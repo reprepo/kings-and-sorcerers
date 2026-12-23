@@ -214,6 +214,17 @@ describe('oppilaan väärentämä kartta', () => {
     expect(openSketch(a.w, 0, s.id)!.terrain[idx(73, 45)]).toBe(T.UNKNOWN);
   });
 
+  it.each<[string, MapEdit[], number]>([
+    ['maa', [tile(72, 41, T.GRASS)], 0], ['rakennus', [{ type: 'addBuilding', kind: 'farm', x: 72, y: 41 }], 0], ['vesi', [tile(72, 41, T.WATER)], 1], ['maa viereen', [tile(71, 41, T.GRASS)], 1],
+  ])('näkymätön miina poistuu maan ja rakennuksen alta, vesi säilyttää sen: %s', (_, edits, left) => {
+    const { a, s } = caught();
+    s.sketch!.seaMines.clear();
+    s.sketch!.seaMines.set(9022, { id: 9022, x: 72.5, y: 41.5 });
+    expect(openSketch(a.w, 0, s.id)!.seaMines.size).toBe(0); // oppilas ei näe sitä
+    expect(forgeSketch(a.w, 0, s.id, edits)).toBe('ok');
+    expect(s.sketch!.seaMines.size).toBe(left);
+  });
+
   it('raja koskee myös hallinnan päätyttyä ehtivää luonnosta', () => {
     const { a, s } = caught(), x = Math.floor(s.thrall!.limit!.x);
     s.thrall!.until = a.w.tick + 1;
