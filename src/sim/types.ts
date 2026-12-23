@@ -316,6 +316,7 @@ export interface EnemyBuildingView {
   owner?: PlayerId; faction?: Faction; color?: number;
   dock?: SeaSide;         // telakan merta vasten oleva sivu
   wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
+  gear?: number;          // valmiit kehitykset, jotka näkyvät rakennuksen ulkoasussa (data.ts, gearOf)
 }
 /** Kuningas pelaajan oman tiedon mukaan. foe = toisen puolen kuningas, down = pelaaja tietää sen kaatuneen,
  *  seenAt = milloin siitä on viimeksi saatu tieto (sekunnin tarkkuudella), null = sitä ei ole vielä nähty tai se on omalta puolelta. */
@@ -344,6 +345,7 @@ export interface AllyBuildingView {
   hp: number; maxHp: number; progress: number; faction: Faction; color?: number;
   dock?: SeaSide;         // telakan merta vasten oleva sivu
   wet?: number;           // telakan vedessä olevat ruudut bitteinä (dy * size + dx)
+  gear?: number;          // valmiit kehitykset, jotka näkyvät rakennuksen ulkoasussa (data.ts, gearOf)
 }
 /** Liittolaisen perustiedot: kuninkaan elossaolosta tiedetään aina. */
 export interface AllyInfo { id: PlayerId; faction: Faction; kingAlive: boolean; linked: boolean; color?: number; name?: string } // linked = pelaa yhä (myös ilman kuningasta): jaettu näkyvyys ja lahjoitukset
@@ -401,6 +403,7 @@ export interface BuildingView {
   rally?: RallyPoint | null;
   dock?: SeaSide;                     // telakan merta vasten oleva sivu: laivat lähtevät siltä
   wet?: number;                       // telakan vedessä olevat ruudut bitteinä (dy * size + dx), puuttuu = kokonaan maalla
+  gear?: number;                      // valmiit kehitykset, jotka näkyvät rakennuksen ulkoasussa (data.ts, gearOf)
   aim?: Vec;                          // tykkitornin käsketty maapiste (G), puuttuu = ampuu itse lähintä vihollista
   pigeons?: PigeonView[];             // fortressissa tai castlessa asuvat viestikyyhkyt, myös matkalla olevat
 }
