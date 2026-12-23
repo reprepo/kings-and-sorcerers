@@ -15,8 +15,8 @@ const isles = (t: Uint8Array): void => {
 };
 const ON_B: Vec = { x: 56.5, y: 20.5 }, ON_C: Vec = { x: 70.5, y: 70.5 }, TREE: Vec = { x: 71.5, y: 35.5 };
 
-function setup(): Arena {
-  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false });
+function setup(lie?: (chart: Uint8Array) => void): Arena {
+  const a = arena('true', isles, lie, { mapKind: 'archipelago', seasons: false, dayNight: false });
   const k = a.me.king; k.x = 26.5; k.y = 16.5; k.post = { x: k.x, y: k.y };
   a.run(2);
   return a;
@@ -212,5 +212,36 @@ describe('itse valittu laiva', () => {
     a.command({ unitIds: ids(us), points: [ON_B], ferry: true });
     expect(said(a, 'noFreeCarrier')).toBe(true);
     a.until(() => gap(s, { x: 38.5, y: 60.5 }) < 2, 90 * TPS);
+  }, 120_000);
+
+  it('klikkaus sumuun: laiva menee sinne lasteineen, eivätkä matkustajat jää vanhalle saarelle', () => {
+    const fog = (chart: Uint8Array): void => { for (let y = 55; y < 96; y++) for (let x = 0; x < 58; x++) chart[idx(x, y)] = T.UNKNOWN; };
+    const a = setup(fog), s = ship(a), us = squad(a, 3), at: Vec = { x: 40.5, y: 70.5 };
+    a.command({ unitIds: ids(us), points: [ON_B], ferry: true });
+    a.until(() => s.cargo.length === 3, 90 * TPS);
+    a.command({ unitIds: [s.id], points: [at], ferry: true });
+    a.until(() => gap(s, at) < 3, 120 * TPS);
+    expect(s.cargo.length).toBe(3);
+  }, 120_000);
+
+  it.each([[true, 2], [false, 2], [true, 1]])('kaukainen lautta: uusi klikkaus vie kyydissä olevat uudelle saarelle (laiva valittuna: %s, viestinviejiä %i)', (own, couriers) => {
+    const a = setup(), s = ship(a), us = squad(a, 3);
+    a.command({ unitIds: ids(us), points: [ON_C], ferry: true });
+    a.until(() => s.cargo.length === 3 && !a.b.ghosts.get(s.id)!.live, 90 * TPS);
+    for (let i = 0; i < couriers; i++) a.put(0, 'messenger', 27.5, 17.5 + i);
+    a.command({ unitIds: own ? [s.id] : ids(us), points: [ON_B], ferry: true });
+    a.until(() => onB(us), 240 * TPS);
+    if (couriers > 1) a.until(() => near(us, ON_B), 60 * TPS);
+  }, 120_000);
+
+  it('kaukainen käsin purkamaan lähetetty laiva: uusi klikkaus on pelkkä laivan liikekäsky', () => {
+    const a = setup(), s = ship(a), us = squad(a, 2);
+    a.command({ unitIds: ids(us), kind: 'board', targetId: s.id });
+    a.until(() => s.cargo.length === 2, 90 * TPS);
+    a.command({ unitIds: [s.id], kind: 'unload', points: [ON_C] });
+    a.until(() => !a.b.ghosts.get(s.id)!.live, 90 * TPS);
+    a.put(0, 'messenger', 27.5, 17.5); a.put(0, 'messenger', 27.5, 18.5);
+    a.command({ unitIds: [s.id], points: [ON_B], ferry: true });
+    expect(a.b.pending.map((p) => [p.unitIds, p.order.steps.map((o) => o.kind)])).toEqual([[[s.id], ['move']]]);
   }, 120_000);
 });
