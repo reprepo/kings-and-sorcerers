@@ -35,13 +35,15 @@ export function createTraining(m: Mind): Training {
 const SHOOTERS_FOR = { first: 8, step: 5 }, SIEGE_FOR = { first: 6, step: 6 };
 
 /** Vain osaa armeijasta koskevat kehitykset sen mukaan, mitä omassa armeijassa on: sahalta nuolet ja jouset jousimiehille ja
- *  kentaureille, sepältä katapulttien vahinko. Sepän yleiset kehitykset menevät edelle (ne on yritetty jo ennen tätä). */
+ *  kentaureille, sepältä katapulttien vahinko. Sepän yleiset kehitykset menevät edelle (ne on yritetty jo ennen tätä).
+ *  Saaristossa kuljetuslaivat menevät edelle: maihinnousut ratkaisevat ottelun, ja sahan kehitykset veisivät niiden puun. */
 function trainSpecial(m: Mind, can: (b: BuildingView, kind: ProductKind, gold: number, wood: number) => boolean): void {
-  const { v, game, skill } = m, { upgrades: have } = v;
+  if (m.isles && shipsWanted(m) > 0) return;
+  const { v, game, skill } = m, { upgrades: have } = v, spare = m.isles ? FLEET_CUSHION : { gold: 0, wood: 0 };
   const food = (...kinds: UnitKind[]): number => sum(m.soldiers.filter((u) => kinds.includes(u.kind)), (u) => foodOf(u.kind));
   const buy = (b: BuildingView | undefined, kind: UpgradeKind): void => {
     const next = UPGRADES[kind][have[kind]];
-    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold, next.cost.wood) || game.train(b.id, kind) !== 'ok') return;
+    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold + spare.gold, next.cost.wood + spare.wood) || game.train(b.id, kind) !== 'ok') return;
     v.resources.gold -= next.cost.gold; v.resources.wood -= next.cost.wood;
   };
   const idle = (kind: BuildingKind): BuildingView | undefined => ready(m, kind).find((b) => b.queue.length === 0);
