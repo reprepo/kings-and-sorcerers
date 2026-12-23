@@ -4,13 +4,13 @@ import { createEconomy, runEconomy } from '../src/ai/economy';
 import type { Level } from '../src/ai/index';
 import { isleAt } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, type Mind } from '../src/ai/mind';
+import { createMind, type FoeBuilding, type Mind } from '../src/ai/mind';
 import { createNaval, runNaval, type Naval } from '../src/ai/naval';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
 import { createWar } from '../src/ai/war';
 import type { CommandSpec, GameView } from '../src/sim/types';
-import { building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
+import { MIN, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
 
 const FAR = { x: 90.5, y: 5.5 }; // vihollisen koti: rikas saari C on siitä 74 ja kotoa 80 ruudun päässä
 const mind = (s: Stage, level: Level): Mind => { const m = createMind(s.game, SKILLS[level], new Dice(`valtaus/${level}`)); m.foeHomes.splice(0, m.foeHomes.length, FAR); return m; };
@@ -30,17 +30,17 @@ describe('minne', () => {
     expect(isleAtSite(m, to[0])).toBe(isleAt(m.isles!, C));
   });
 
-  it('saari, jolla valtaus epäonnistui kerran, vaihtuu toiseen', () => {
-    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
-      const s = stage((v) => harbour(v, 9)), m = mind(s, level), nav = navy(m), b = isleAt(m.isles!, B);
-      // Kiistelty C maksaa vähemmän kuin epäonnistunut B vasta, kun epäonnistumisen hinta on kiistelyn hintaa suurempi.
-      m.foeHomes.splice(0, m.foeHomes.length, { x: 95, y: 95 });
-      nav.failed.set(b, 1);
+  it('jos perillä on jo vihollisen päärakennus, saari hylätään heti eikä rannalla odoteta', () => {
+    const lands = (taken: boolean): { failed: number | undefined; waiting: boolean } => {
+      const s = stage((v) => { harbour(v, 11); Object.assign(v.own.find((u) => u.id === 100)!, { x: 30.5, y: 72.5 }); }), m = mind(s, 'hard'), nav = navy(m), b = isleAt(m.isles!, B);
+      const at = { x: 21, y: 75 };
+      if (taken) m.foeBuildings.set(700, { id: 700, kind: 'main', x: 24, y: 73, size: 3, ready: true, tick: m.tick } as unknown as FoeBuilding);
+      nav.voyages.push({ kind: 'settle', phase: 'ashore', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: b, goal: at, site: { x: 24, y: 73 }, back: { x: 54.5, y: 78.5 }, at: m.tick, due: m.tick + MIN, idle: new Map(), touch: new Map(), tries: 0 });
       runNaval(m, nav, null);
-      const to = sites(s);
-      expect(to.length, level).toBeGreaterThan(0);
-      expect(isleAtSite(m, to[0]), level).toBe(isleAt(m.isles!, C));
-    }
+      return { failed: nav.failed.get(b), waiting: nav.voyages.some((v) => v.kind === 'settle' && v.phase === 'ashore') };
+    };
+    expect(lands(false)).toEqual({ failed: undefined, waiting: true });
+    expect(lands(true)).toEqual({ failed: 2, waiting: false });
   });
 });
 
