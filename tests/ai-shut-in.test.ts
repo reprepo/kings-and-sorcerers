@@ -6,14 +6,14 @@ import { T, idx } from '../src/sim/types';
 
 const N = 64;
 /** '#' = metsä, 'S' = talli (3 x 3), '.' = ruoho. Kuvan vasen ylänurkka on kohdassa (20, 20), muu kartta on ruohoa. */
-function scene(rows: string[], own: { kind: string; x: number; y: number; aboard?: number }[] = []): Pick<Mind, 'mapSize' | 'land' | 'v'> {
+function scene(rows: string[]): Pick<Mind, 'mapSize' | 'land' | 'v'> {
   const land = new Uint8Array(N * N).fill(T.GRASS), at: { x: number; y: number }[] = [];
   rows.forEach((r, y) => [...r].forEach((c, x) => {
     if (c === '#') land[idx(20 + x, 20 + y, N)] = T.FOREST;
     if (c === 'S') { land[idx(20 + x, 20 + y, N)] = T.BUILDING; at.push({ x: 20 + x, y: 20 + y }); }
   }));
   const buildings = at.length ? [{ kind: 'stable', x: at[0]!.x, y: at[0]!.y, size: 3 }] : [];
-  return { mapSize: N, land, v: { buildings, own } } as unknown as Pick<Mind, 'mapSize' | 'land' | 'v'>;
+  return { mapSize: N, land, v: { buildings } } as unknown as Pick<Mind, 'mapSize' | 'land' | 'v'>;
 }
 const YARD = ['#######', '##SSS##', '##SSS##', '##SSS##', '#.....#', '#.....#', '###..##', '###..##'];
 
@@ -39,12 +39,4 @@ it('iso irti jäävä alue huomataan, ja saaren muu osa on koti', () => {
 it('ilmatukikohta ei saa sulkea edes pientä taskua viereensä', () => {
   const nook = ['#####', '#...#', '#...#', '#...#', '#...#'];
   expect(shutsIn(scene(nook), 'airComplex', 21, 23, 3)).toBe(true);
-});
-it('omaa työläistä ei suljeta pieneenkään taskuun (ha24-massa-1: viisaiden torni jätti työläisen rantakaistaleelle)', () => {
-  const nook = ['#####', '#...#', '#...#', '#...#', '#...#'], at = { x: 22.5, y: 21.5 };
-  expect(shutsIn(scene(nook, [{ kind: 'worker', ...at }]), 'farm', 21, 23, 3)).toBe(true);
-  // Taskun ulkopuolella, kyydissä tai ilmassa oleva ei haittaa.
-  expect(shutsIn(scene(nook, [{ kind: 'worker', x: 40.5, y: 40.5 }]), 'farm', 21, 23, 3)).toBe(false);
-  expect(shutsIn(scene(nook, [{ kind: 'worker', ...at, aboard: 9 }]), 'farm', 21, 23, 3)).toBe(false);
-  expect(shutsIn(scene(nook, [{ kind: 'griffinRider', ...at }]), 'farm', 21, 23, 3)).toBe(false);
 });

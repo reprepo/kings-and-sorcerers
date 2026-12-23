@@ -1,5 +1,5 @@
 // Talous: työläiset, rakennusjärjestys, rakennuspaikat ja korjaaminen.
-import { AIRCRAFT, BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
+import { BUILDINGS, FOOD_MAX, isMain, type Cost } from '../sim/data';
 import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type Vec } from '../sim/types';
 import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
@@ -469,17 +469,15 @@ function bestSpot(m: Mind, kind: BuildingKind, near: Vec, r: number, cost: (c: V
     if (Number.isFinite(k)) found.push({ x, y, c: k });
   }
   found.sort((a, b) => a.c - b.c);
-  // Ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva. Oma joukko suljetaan sisään vain, jos muuta ei löydy.
-  let spare: Vec | null = null, last: Vec | null = null;
+  let spare: Vec | null = null; // ahtaassa kodissa kelpaa sekin, joka sulkee taskun: ilman farmeja armeija ei kasva
   let tries = 0;
   for (const s of found) {
     if (m.game.canPlace(kind, { x: s.x, y: s.y }) !== 'ok') continue;
-    const shut = pocketBy(m, kind, s.x, s.y, size);
-    if (!shut) return { x: s.x, y: s.y };
-    if (shut === 'units') last ??= { x: s.x, y: s.y }; else spare ??= { x: s.x, y: s.y };
+    if (!shutsIn(m, kind, s.x, s.y, size)) return { x: s.x, y: s.y };
+    spare ??= { x: s.x, y: s.y };
     if (++tries >= 40) break; // jokainen tarkistus käy koko saaren läpi
   }
-  return spare ?? last;
+  return spare;
 }
 
 const MUSTERS: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['main', 'fortress', 'castle', 'barracks', 'stable', 'workshop', 'manaFountain', 'airComplex']);
@@ -487,15 +485,13 @@ const POCKET_MAX = 12;
 /**
  * Katkaisisiko rakennus kulun niin, että joukkoja jäisi umpeen: metsä, vesi ja muut rakennukset sulkevat muut sivut.
  * Rakennuksen viereiset ruudut ovat nyt yhteydessä sen oman paikan kautta. Jos ne rakennuksen jälkeen jakautuvat erillisiin alueisiin,
- * suurin on koti ja muut taskuja. Pieni tasku haittaa vain, jos kouluttava rakennus on sen vieressä tai siellä on oma joukko.
+ * suurin on koti ja muut taskuja. Pieni tasku haittaa vain, jos kouluttava rakennus on sen vieressä.
  */
-export const shutsIn = (m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x: number, y: number, size: number): boolean => pocketBy(m, kind, x, y, size) !== null;
-/** Syntyvä haitallinen tasku: 'units' = sinne jäisi oma joukko, 'space' = vain tilaa, null = ei taskua. */
-function pocketBy(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x: number, y: number, size: number): 'units' | 'space' | null {
+export function shutsIn(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x: number, y: number, size: number): boolean {
   const N = m.mapSize, sides: number[] = [];
   const open = (t: number): boolean => { const k = m.land[t]!; return k === T.GRASS || k === T.BRIDGE || k === T.GATE || k === T.UNKNOWN; };
   for (let k = 0; k < size; k++) for (const [sx, sy] of [[x + k, y - 1], [x + k, y + size], [x - 1, y + k], [x + size, y + k]] as const) if (inMap(sx, sy, N) && open(idx(sx, sy, N))) sides.push(idx(sx, sy, N));
-  if (sides.length < 2 && !MUSTERS.has(kind)) return null;
+  if (sides.length < 2 && !MUSTERS.has(kind)) return false;
   const area = new Int16Array(N * N), stack: number[] = [], found: { count: number; exit: boolean }[] = [];
   for (let ty = y; ty < y + size; ty++) for (let tx = x; tx < x + size; tx++) if (inMap(tx, ty, N)) area[idx(tx, ty, N)] = -1;
   const doors = new Set<number>(); // kouluttavien rakennusten viereiset ruudut
@@ -515,7 +511,7 @@ function pocketBy(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x
     for (let head = 0; head < stack.length; head++) {
       const t = stack[head]!, tx = t % N;
       count++;
-      if (isSide.has(t) && --left === 0 && found.length === 0) return null;
+      if (isSide.has(t) && --left === 0 && found.length === 0) return false;
       if (!exit && doors.has(t)) exit = true;
       if (tx > 0 && area[t - 1] === 0 && open(t - 1)) { area[t - 1] = id; stack.push(t - 1); }
       if (tx < N - 1 && area[t + 1] === 0 && open(t + 1)) { area[t + 1] = id; stack.push(t + 1); }
@@ -524,15 +520,9 @@ function pocketBy(m: Pick<Mind, 'mapSize' | 'land' | 'v'>, kind: BuildingKind, x
     }
     found.push({ count, exit });
   }
-  if (found.length < 2) return null;
+  if (found.length < 2) return false;
   const home = found.reduce((a, b) => (b.count > a.count ? b : a));
-  const homeId = found.indexOf(home) + 1;
-  for (const u of m.v.own) {
-    if (u.aboard || AIRCRAFT.has(u.kind)) continue; // laivat ovat vedessä, joka ei kuulu alueisiin
-    const t = idx(Math.floor(u.x), Math.floor(u.y), N);
-    if (area[t]! > 0 && area[t] !== homeId) return 'units';
-  }
-  return found.some((p) => p !== home && (p.exit || p.count > POCKET_MAX)) ? 'space' : null;
+  return found.some((p) => p !== home && (p.exit || p.count > POCKET_MAX));
 }
 
 /** Kaivos ja pisteet sen ja jokaisen päärakennuksen välillä. Lasketaan kerran paikkahakua kohti, ei jokaiselle ruudulle. */
