@@ -1,6 +1,7 @@
 // Valokenttä: kuinka monta ruutua piste on lähimmän valon reunan sisäpuolella.
 import { BufferImageSource } from 'pixi.js';
 import { MAP_SIZE, type GameView } from '../sim/types';
+import { coveringLights, type Disc } from './light-cover';
 
 const S = 2;                   // näytteitä ruutua kohti
 const LIM = 2;                 // kenttä rajataan välille -LIM..LIM
@@ -42,25 +43,27 @@ export class LightField {
       : { x0: Math.max(0, Math.floor(area.x0 * S)), y0: Math.max(0, Math.floor(area.y0 * S)), x1: Math.min(N - 1, Math.ceil(area.x1 * S)), y1: Math.min(N - 1, Math.ceil(area.y1 * S)) };
     const was = this.box, state = all ? 'all' : 'lights';
     let same = this.state === state && box.x0 === was.x0 && box.y0 === was.y0 && box.x1 === was.x1 && box.y1 === was.y1;
+    const discs = all ? [] : coveringLights(lights, alpha);
     if (!all) {
-      if (this.last.length !== lights.length * 3) { this.last = new Int32Array(lights.length * 3); same = false; }
+      if (this.last.length !== discs.length * 3) { this.last = new Int32Array(discs.length * 3); same = false; }
       const last = this.last;
-      for (let i = 0, k = 0; i < lights.length; i++) {
-        const l = lights[i], x = Math.round((l.px + (l.x - l.px) * alpha) * 100), y = Math.round((l.py + (l.y - l.py) * alpha) * 100), r = Math.round(l.r * 100);
+      for (let i = 0, k = 0; i < discs.length; i++) {
+        const l = discs[i], x = Math.round(l.x * 100), y = Math.round(l.y * 100), r = Math.round(l.r * 100);
         if (last[k] !== x || last[k + 1] !== y || last[k + 2] !== r) { last[k] = x; last[k + 1] = y; last[k + 2] = r; same = false; }
         k += 3;
       }
     }
     if (same) return false;
-    this.state = state; this.box = box; this.lights = all ? [] : lights; this.alpha = alpha;
+    const full = this.state !== 'lights'; // muuten edellisen alueen ulkopuoli on jo tyhjä
+    this.state = state; this.box = box; this.discs = discs;
     this.version++;
     const b = this.bytes;
     if (all) { v.fill(LIM); b.fill(255); this.texture.update(); return true; }
-    v.fill(-LIM); b.fill(0);
+    if (full) { v.fill(-LIM); b.fill(0); } else for (let j = was.y0; j <= was.y1; j++) { v.fill(-LIM, j * N + was.x0, j * N + was.x1 + 1); b.fill(0, j * N + was.x0, j * N + was.x1 + 1); }
     const { from, to } = this;
     from.fill(0); to.fill(-1);
-    for (const l of lights) {
-      const x = (l.px + (l.x - l.px) * alpha) * S - 0.5, y = (l.py + (l.y - l.py) * alpha) * S - 0.5;
+    for (const l of discs) {
+      const x = l.x * S - 0.5, y = l.y * S - 0.5;
       const r = l.r * S, reach = r + LIM * S, core = r - LIM * S;
       const y1 = Math.min(box.y1, Math.floor(y + reach)), x0 = Math.max(box.x0, Math.ceil(x - reach)), x1 = Math.min(box.x1, Math.floor(x + reach));
       for (let j = Math.max(box.y0, Math.ceil(y - reach)); j <= y1; j++) {
@@ -86,8 +89,7 @@ export class LightField {
     this.texture.update();
     return true;
   }
-  private lights: GameView['lights'] = [];
-  private alpha = 1;
+  private discs: readonly Disc[] = [];
 
   index(x: number, y: number): number {
     const N = this.n;
@@ -99,9 +101,9 @@ export class LightField {
     const i = this.index(x, y), b = this.box, sx = i % this.n, sy = (i / this.n) | 0;
     if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return this.v[i];
     let best = -LIM;
-    for (const l of this.lights) { // sama lasku kuin kentässä
+    for (const l of this.discs) { // sama lasku kuin kentässä
       if (best >= LIM) break;
-      const dx = sx - ((l.px + (l.x - l.px) * this.alpha) * S - 0.5), dy = sy - ((l.py + (l.y - l.py) * this.alpha) * S - 0.5), r = l.r * S, need = r - best * S;
+      const dx = sx - (l.x * S - 0.5), dy = sy - (l.y * S - 0.5), r = l.r * S, need = r - best * S;
       if (need > 0 && dx * dx + dy * dy < need * need) best = (r - Math.sqrt(dx * dx + dy * dy)) / S;
     }
     return best;

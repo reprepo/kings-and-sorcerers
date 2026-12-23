@@ -16,6 +16,7 @@ import {
   type UnitKind,
   type Vec,
 } from '../sim/types';
+import { coveringLights } from '../render/light-cover';
 import { leadMask, seaBand, seaDepth, winterIce, type SeaBand } from '../render/sea';
 import { h, setAttr } from './dom';
 
@@ -324,6 +325,9 @@ function ensureTerrainCache(cache: TerrainCache | null, mapSize: number): Terrai
   return { canvas, ctx, img, size: mapSize };
 }
 
+/** Askeleet päivittävät kuvan enintään näin usein (ms): normaalinopeudella joka askel, 50 ms. */
+const REDRAW_MS = 40;
+
 /** Pelin pikkukartta: kameraa voi siirtää vasemmalla klikkauksella/vedolla ja käskyjä antaa oikealla. */
 export class Minimap {
   readonly el: HTMLElement;
@@ -356,6 +360,9 @@ export class Minimap {
   private liveDepth = new Float32Array(0);
   private liveWet = new Uint8Array(0); // märät ruudut, joista liveDepth on laskettu
   private liveWetValid = false;
+  private liveTerrain = new Uint8Array(0); // kopio, josta kuva on piirretty
+  private drawnAt = -Infinity;
+  private lastLookKey = '';
 
   /** Oman puolen merkit, joita tämä vain lukee. */
   marks: MinimapMarks | null = null;
@@ -501,9 +508,10 @@ export class Minimap {
       selH2 ^= Math.imul(id ^ 0x85ebca6b, 3266489917);
     }
 
-    const renderKey = `${view.tick}|${mapSize}|${view.chartVersion}|${view.liveTerrainVersion}|${season}|${mudVersion}|${specKey}`
+    const lookKey = `${mapSize}|${season}|${mudVersion}|${specKey}`
       + `|${Math.round(cam.x * 20)},${Math.round(cam.y * 20)},${Math.round(cam.halfW * 20)},${Math.round(cam.halfH * 20)}`
       + `|${selected.size}:${selH1}:${selH2}|${pxW}x${pxH}|${this.marks?.version ?? 0}`;
+    const renderKey = `${view.tick}|${view.chartVersion}|${view.liveTerrainVersion}|${lookKey}`;
 
     if (
       !hasPings
@@ -515,7 +523,14 @@ export class Minimap {
     ) {
       return;
     }
+    // Nopeutettunakin riittää normaalin pelin tahti: pelkkä uusi askel odottaa hetken, muut muutokset näkyvät heti.
+    if (
+      !hasPings && !this.hadPings && this.lastRenderKey !== '' && lookKey === this.lastLookKey
+      && rev === this.lastReveal && ed === this.lastEditorChart && now - this.drawnAt < REDRAW_MS
+    ) return;
 
+    this.drawnAt = now;
+    this.lastLookKey = lookKey;
     this.lastRenderKey = renderKey;
     this.lastView = view;
     this.lastReveal = rev;
@@ -552,7 +567,7 @@ export class Minimap {
       } else if (!ed && view.lights.length > 0) {
         ctx.save();
         ctx.beginPath();
-        for (const l of view.lights) {
+        for (const l of coveringLights(view.lights)) {
           if (l.r <= 0) continue;
           const lx = l.x * sx;
           const ly = l.y * sy;
@@ -932,7 +947,11 @@ export class Minimap {
     ) {
       return;
     }
-    const cache = ensureTerrainCache(this.liveCache, mapSize);
+    const old = this.liveCache;
+    // Vain maasto muuttui: kuvaan korjataan muuttuneet ruudut. Railot ja syvyys ulottuvat kauemmas, joten niiden muutos piirtää kaiken.
+    const patch = old !== null && !icy && this.liveIcy === icy && this.liveSea === sea && this.liveMapSize === mapSize
+      && this.liveSeason === season && this.liveMudVersion === mudVersion && this.liveSpecKey === specKey && this.liveReveal === rev;
+    const cache = ensureTerrainCache(old, mapSize);
     this.liveCache = cache;
     if (!cache) return;
 
@@ -951,16 +970,17 @@ export class Minimap {
     const total = mapSize * mapSize;
     // Syvyys riippuu vain siitä, mitkä ruudut ovat märkiä. Maasto muuttuu usein (paljastuminen, puut), märät ruudut harvoin,
     // joten edellinen syvyys kelpaa, kun märkien joukko on sama.
-    let depth: Float32Array | null = null;
+    let depth: Float32Array | null = null, sameDepth = true;
     if (sea && terrain.length === total) {
       if (this.liveDepth.length !== total) { this.liveDepth = new Float32Array(total); this.liveWet = new Uint8Array(total); this.liveWetValid = false; }
-      if (!markWet(terrain, this.liveWet) || !this.liveWetValid) seaDepth(terrain, mapSize, mapSize, this.liveDepth);
+      sameDepth = markWet(terrain, this.liveWet) && this.liveWetValid;
+      if (!sameDepth) seaDepth(terrain, mapSize, mapSize, this.liveDepth);
       this.liveWetValid = true;
       depth = this.liveDepth;
     }
     const leads = depth && icy ? widenLeads(leadMask(terrain, mapSize, depth), terrain, mapSize) : null;
     const seaColor = seaColors('live', season);
-    for (let i = 0; i < total; i++) {
+    const paint = (i: number): void => {
       const ground = i < terrain.length ? terrain[i]! : T.UNKNOWN;
       const tile = ground === T.GRASS && fakeTrees.has(i) ? T.FOREST : ground;
       const o = i * 4;
@@ -968,21 +988,40 @@ export class Minimap {
         const mud = mudMask !== null && mudMask[i] !== 0;
         const c = seaColor(tile, depth[i]!, tile === T.GRASS && nextToWater(terrain, mapSize, i), mud, leads?.[i] === 1);
         data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
-        continue;
+        return;
       }
       if (tile === T.UNKNOWN) {
         data[o] = 0;
         data[o + 1] = 0;
         data[o + 2] = 0;
         data[o + 3] = 0;
-        continue;
+        return;
       }
       const c = terrainColorRef(tile, 'live', season, mudMask !== null && mudMask[i] !== 0);
       data[o] = c[0];
       data[o + 1] = c[1];
       data[o + 2] = c[2];
       data[o + 3] = 255;
+    };
+    const drawn = this.liveTerrain;
+    if (patch && sameDepth && terrain.length === total && drawn.length === total) {
+      let y0 = mapSize, y1 = -1;
+      for (let i = 0; i < total; i++) {
+        if (terrain[i] === drawn[i]) continue;
+        drawn[i] = terrain[i]!;
+        const x = i % mapSize, y = (i - x) / mapSize;
+        paint(i); // naapurin hiekkaranta riippuu tästä ruudusta
+        if (x > 0) paint(i - 1);
+        if (x + 1 < mapSize) paint(i + 1);
+        if (y > 0) paint(i - mapSize);
+        if (y + 1 < mapSize) paint(i + mapSize);
+        y0 = Math.min(y0, Math.max(0, y - 1)); y1 = Math.max(y1, Math.min(mapSize - 1, y + 1));
+      }
+      if (y1 >= y0) cache.ctx.putImageData(cache.img, 0, 0, 0, y0, mapSize, y1 - y0 + 1);
+      return;
     }
+    this.liveTerrain = terrain.slice();
+    for (let i = 0; i < total; i++) paint(i);
     cache.ctx.putImageData(cache.img, 0, 0);
   }
 

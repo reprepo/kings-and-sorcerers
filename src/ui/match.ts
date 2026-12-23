@@ -31,7 +31,7 @@ import { LetterMode } from './letter-mode';
 import { ReadLetters } from './read-letter';
 import { isCorpseSpell, judgeCorpse } from './corpse-cast';
 import {
-  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, nearestLeader, nearestLoadDrop, returnsLoad, takesLoad, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
+  advance, allSoldiers, applySelection, attacksOnClick, autoCasters, canAttack, canHold, boardingRoom, boardsOnClick, buildCommand, canAttackGround, clampToMap, fellsTrees, groundAimSplash, groundSplashOf, idleUnits, isArmed, isCommandable, isLeader, loadOf, loadsOf, nearestLeader, nearestLoadDrop, returnsLoad, takesLoad, nextAutocast, nextBurrow, nextHold, nextLand, nextStance, isStatusQuery, nextCarrier, nextTrap,
   nextIdle, nextLeader, nextRepeat, nextReturnHome, nextShieldWall, noteRequest, pickNearest, pressed, pruneRequests, razeableBuilding, razeableUnit, recipients, routeMisses, sameSet, selectableIds, shoreReach, towerReaches,
   type Box, type Intent, type Requested, type ScreenUnit, type StepIntent,
 } from './logic';
@@ -2951,7 +2951,7 @@ export class Match {
         for (const l of mineLines(plan)) lines.push({ text: l.text, cls: l.bad ? 'attack' : 'rakennus' });
       } else if (aim === 'unload') {
         lines.push({ text: tr('Unload here', 'Pura tähän'), cls: '' });
-        const carried = units.filter((u) => isCarrier(u.kind) && !u.thrall).reduce((n, u) => n + loadOf(u, this.view.own).used, 0);
+        const carried = loadsOf(units.filter((u) => isCarrier(u.kind) && !u.thrall), this.view.own).reduce((n, l) => n + l.used, 0);
         if (!carried) lines.push({ text: tr('Nobody aboard yet', 'Kyydissä ei ole vielä ketään'), cls: 'attack' });
         else if (units.some((u) => isShip(u.kind) && !u.thrall)) {
           const warn = unloadWarning(unloadSpot(this.knownAt, this.renderer.screenToTile(this.input.x, this.input.y)));
