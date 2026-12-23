@@ -9,6 +9,7 @@ import { createWar, runWar, type War } from '../src/ai/war';
 import { drawDisc } from '../src/sim/chart';
 import { forgeSketch, openSketch } from '../src/sim/deceit';
 import { release } from '../src/sim/magic';
+import { openImage, takeImage } from '../src/sim/image';
 import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { T, TPS, idx, type CommandSpec, type Game, type MapEdit, type MapKind, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
@@ -46,15 +47,20 @@ const seeOthers = (f: Field): void => {
   for (const p of CORNERS) drawDisc(chart, f.a.w.ground[0]!, p.x, p.y, 14, f.a.w.tick);
   f.a.b.chartVersion++; f.look();
 };
-/** Tiedustelija otetaan hallintaan tukikohdassa, tukikohta pyyhitään sen piirroksesta, ja se palaa kotiin. */
-function wipe(f: Field, terrain: boolean, at: Vec = FOE): void {
-  const { a } = f, s = visit(f);
-  s.x = 58.5; s.y = 58.5; // kaapataan kotimatkalla: hallittu ei näe hallitsijan tukikohtaa, joten sen vieressä merkinnät katoaisivat jo itsestään
-  const m = a.put(1, 'sorcerer', 62.5, 58.5);
+/** Vihollisen velho ottaa tiedustelijan hallintaan. */
+function capture(a: Arena, s: Unit): Unit {
+  const m = a.put(1, 'sorcerer', s.x + 4, s.y);
   m.mana = 100;
   receiveOrder(a.w, m, makeOrder(a.w, 1, { unitIds: [m.id], kind: 'cast', spell: 'mindControl', targetId: s.id, points: [{ x: s.x, y: s.y }] }, [m], a.w.ground[1]!.slice()));
   a.run(2);
   expect(s.thrall).not.toBeNull();
+  return m;
+}
+/** Tiedustelija otetaan hallintaan tukikohdassa, tukikohta pyyhitään sen piirroksesta, ja se palaa kotiin. */
+function wipe(f: Field, terrain: boolean, at: Vec = FOE): void {
+  const { a } = f, s = visit(f);
+  s.x = 58.5; s.y = 58.5; // kaapataan kotimatkalla: hallittu ei näe hallitsijan tukikohtaa, joten sen vieressä merkinnät katoaisivat jo itsestään
+  const m = capture(a, s);
   const sketch = openSketch(a.w, 1, s.id)!, near = (p: Vec): boolean => gap(p, at) < 25;
   const edits: MapEdit[] = [...sketch.marks.values()].filter(near).map((k) => ({ type: 'removeMark', id: k.id }));
   for (const b of sketch.buildings.values()) if (near(b)) edits.push({ type: 'removeBuilding', id: b.id });
@@ -88,6 +94,23 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(isFoe(foeBase(f.m))).toBe(false); // siellä käytiin viimeksi, joten se ei ole ensimmäinen arvaus
     expect(newsAge(f.m)).toBe(Infinity);
     expect(foeLost(f.m)).toBe(false);        // mitään ei ole nähty tuhottuna
+  });
+
+  it.each(['scoutilla', 'omin silmin', 'molemmilla'] as const)('löydetty %s: tukikohdan vieressä kaapattu tiedustelija palaa ilman merkintöjä, vaikka mitään ei pyyhitä käsin', (how) => {
+    const f = field('classic'), { a } = f;
+    seeOthers(f);
+    for (const learn of LEARN[how]) { learn(f); f.look(2); }
+    expect(f.m.foeBuildings.size).toBe(4);
+    const s = visit(f), m = capture(a, s);
+    for (const [dx, dy] of [[7, 0], [2, 8], [0, 0]]) { s.x = 76.5 + dx!; s.y = 76.5 + dy!; a.run(TPS); } // hallittu ei näe isäntänsä rakennuksia
+    expect(openSketch(a.w, 1, s.id)!.buildings.size).toBe(0);
+    m.x = 88.5; m.y = 88.5; s.x = a.me.king.x + 2; s.y = a.me.king.y + 2;
+    release(a.w, s);
+    f.look(3);
+    expect(f.m.foeBuildings.size).toBe(0);
+    expect(f.m.foeHomes.length).toBeGreaterThan(1);
+    expect(isFoe(foeBase(f.m))).toBe(false);
+    expect(foeLost(f.m)).toBe(false);
   });
 
   it('FFA: kahden viimeisen pelaajan ottelussa pyyhittyä tukikohtaa ei luulla raunioiksi', () => {
@@ -155,6 +178,23 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(f.m.foeBuildings.size).toBeGreaterThan(0);
     expect(went.filter(isFoe).length).toBe(1);
     expect(isFoe(went.at(-1)!)).toBe(true);
+  });
+
+  it('kuvasta jatkettu tekoäly etsii samassa järjestyksessä kuin alkuperäinen', () => {
+    const f = field('classic');
+    seeOthers(f); byScout(f); wipe(f, false);
+    const KEYS = ['foes', 'foeBuildings', 'guesses', 'homeSpots', 'foeHomes', 'foeHomesChecked', 'forgotAt', 'homesFrom', 'foeGone', 'clearedBuildings', 'landAt', 'foeSeenAt'] as const;
+    const stateOf = (m: Mind): Record<string, unknown> => Object.fromEntries(KEYS.map((k) => [k, m[k]]));
+    const copy: Record<string, unknown> = {};
+    openImage(takeImage([stateOf(f.m)]), [copy]);
+    const twin = createMind(f.m.game, SKILLS.hard, new Dice('toinen'));
+    Object.assign(twin, copy);
+    for (const p of [...f.m.foeHomes]) {
+      drawDisc(f.a.b.chart, f.a.w.ground[0]!, p.x, p.y, 9, f.a.w.tick); // osa ympäristöstä: arvaus on tutkittu mutta ei karsittu
+      f.a.b.chartVersion++; f.look(1); look(twin);
+      expect(stateOf(twin)).toEqual(stateOf(f.m));
+      expect(foeBase(twin)).toEqual(foeBase(f.m));
+    }
   });
 
   it('jos tukikohtaa ei löydy mistään arvauksesta, vihollisen uskotaan siirtyneen, ja sitä etsitään koko kartalta', () => {

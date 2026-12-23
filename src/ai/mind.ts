@@ -384,7 +384,8 @@ function foeBy(m: Mind, p: Vec): boolean {
 /**
  * Aloituspaikka-arvaukset: tutkitut ja tyhjiksi todetut karsitaan, mutta vähintään yksi jätetään aina. Kun tieto tukikohdasta katoaa
  * kartalta (forgot), viimeinen arvaus osoittaisi yhä oikeaan paikkaan, vaikka mitään tietoa ei ole. Silloin jäljelle jäävät vain
- * paikat, joita ei ole nähty tyhjinä ja joista tukikohta ei juuri kadonnut. Jos kaikki on jo nähty, mikä tahansa niistä on yhtä mahdollinen, ja ne tutkitaan uudestaan.
+ * paikat, joita ei ole nähty tyhjinä ja joista tukikohta ei juuri kadonnut. Jos kaikki on jo nähty, mikä tahansa niistä on yhtä
+ * mahdollinen, ja ne tutkitaan uudestaan.
  */
 function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   if (m.forgotAt >= 0) {
