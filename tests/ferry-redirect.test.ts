@@ -147,6 +147,28 @@ describe('lautan uusi kohde matkan aikana', () => {
     expect(taken).toBe(false);
     expect(rest.every((u) => (unknown ? u.aboard === s.id : isleOf(u) === 'B'))).toBe(true); // tuntemattomaan rantaan ei pureta
   });
+  // Laivan klikkauksesta lähtee viejä myös matkustajille. Se ei löydä heitä maista, mutta vasta laiva kertoo, ovatko he sen mukana.
+  const notices = (a: Arena): number[] => a.b.log.flatMap((l) => (l.msg?.k === 'courierLostUnits' ? [l.msg.count] : []));
+  const died = (a: Arena): number => a.b.log.filter((l) => l.msg?.k === 'unitPresumedDead').length;
+  for (const fate of ['elossa', 'kaatuneet', 'laiva upposi'] as const) it(`matkustajien viejä ei löydä heitä, ja he ovat ${fate}: ilmoitus vastaa totuutta`, () => {
+    const { a, s, us } = gone(false);
+    if (fate !== 'elossa') for (const u of us) { u.hp = 0; u.dead = true; }
+    if (fate === 'laiva upposi') { s.hp = 0; s.dead = true; }
+    couriers(a, 4); click(a, [s], ON.B);
+    let early = 0;
+    a.run(100 * TPS, () => { if (us.some((u) => a.b.ghosts.get(u.id)?.missing)) early++; });
+    a.run(140 * TPS);
+    if (fate === 'kaatuneet') { expect(notices(a)).toEqual([]); couriers(a, 4); click(a, [s], ON.A); } // laiva on yhä hakumatkalla: tyhjänä palaava kertoo totuuden
+    a.run(300 * TPS);
+    if (fate === 'elossa') {
+      expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
+      expect([early, notices(a), died(a)]).toEqual([0, [], 0]);
+    } else {
+      expect(notices(a).reduce((n, k) => n + k, 0)).toBeGreaterThanOrEqual(3);
+      expect(died(a)).toBe(fate === 'kaatuneet' ? 3 : 4);
+      expect(us.some((u) => a.b.ghosts.has(u.id))).toBe(false);
+    }
+  });
   it('maissa tiedetyt joukot haetaan, kun pelaaja käskee niitä itseään toiselle saarelle', () => {
     const { a, us } = gone(false), k = a.me.king;
     k.x = 78.5; k.y = 70.5; k.post = { x: k.x, y: k.y }; a.run(5);
