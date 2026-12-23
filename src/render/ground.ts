@@ -761,7 +761,7 @@ export class Ground {
     this.torchTex = new BufferImageSource({
       resource: this.torchBytes, width: mapSize, height: mapSize, format: 'r8unorm', scaleMode: 'linear', alphaMode: 'no-premultiply-alpha',
     });
-    const a = -160 * U, b = (mapSize + 160) * U; // pöytä riittää leveimmillekin näytöille
+    const table = Math.max(160, mapSize * 1.1), a = -table * U, b = (mapSize + table) * U; // pöytä riittää leveimmillekin näytöille, myös lopun kortin viereen siirretyllä koko kartalla
     const geometry = new Geometry({
       attributes: { aPosition: { buffer: new Float32Array([a, a, b, a, b, b, a, b]), format: 'float32x2' } },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),

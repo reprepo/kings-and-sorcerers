@@ -399,7 +399,7 @@ describe('kartta ja talvi', () => {
     for (let y = 80; y <= 82; y++) for (let x = 57; x < 88; x++) forged.push(idx(x, y));
     const a = arena('true', east, (c) => { for (const t of forged) c[t] = T.WATER; }, { mapKind: 'archipelago', seasons: false, dayNight: false });
     // Piirros on väärennetty (deceit.ts kirjaa väärennöksen); kartta saa johtaa harhaan.
-    a.w.forgeries.push({ tick: 0, by: 1, owner: 0, kind: 'scout', thing: a.b.chart, delivered: true, tiles: new Map(forged.map((t) => [t, { was: T.GRASS, now: T.WATER }])), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], mines: new Set(), goneMines: 0 } as Forgery);
+    a.w.forgeries.push({ tick: 0, by: 1, owner: 0, kind: 'scout', thing: a.b.chart, delivered: true, tiles: new Map(forged.map((t) => [t, { was: T.GRASS, now: T.WATER }])), marks: new Map(), goneMarks: [], houses: new Map(), goneHouses: [], mines: new Map(), goneMines: [] } as Forgery);
     kingAt(a, 42.5, 31.5);
     const ship = a.put(0, 'transportShip', 48.5, 31.5);
     a.command({ unitIds: [ship.id], points: [{ x: 91.5, y: 20.5 }] });
@@ -465,7 +465,7 @@ describe('verkko ja determinismi', () => {
     a.run(5);
     const v2 = a.view();
     expect(d.decode(e.encode(v2))).toEqual(v2);
-    expect(PROTOCOL_VERSION).toBe(25);
+    expect(PROTOCOL_VERSION).toBe(26);
   });
 
   it('merimatkat ovat deterministisiä', () => {

@@ -304,7 +304,7 @@ export function inkRuleSvg(): string {
 /** Valinnat (valitsinryhmät ja puolikortit): valittu ympyröidään musteella, ja ryhmän vaihtoehdot saavat yhteisen laatikon. */
 const CHOICE_BUTTON = '.ryhma > button, button.valinta, button.puoli';
 /** Napit, joilla on jo oma pergamentti- tai mustepiirroksensa. */
-const OWN_LOOK = '.mustenappi, .valintamuste, .valikko-nappi, .tausta-nappi';
+const OWN_LOOK = '.mustenappi, .valintamuste, .valikko-nappi, .tausta-nappi, .valherivi';
 
 let inkSeed = 101;
 

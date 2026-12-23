@@ -15,7 +15,7 @@ import { loadArt } from '../src/render/atlas';
 import { Renderer, type Overlay } from '../src/render/renderer';
 import {
   ATTACK_AREA_RADIUS, COMMAND_RADIUS, MAP_SIZE, MARK_FADE_TICKS, T, TPS,
-  type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type Mark, type OwnView, type PlaceResult, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
+  type BuildingKind, type BuildingView, type EnemyView, type Faction, type GameView, type HitView, type LieHouse, type LieUnit, type Mark, type OwnView, type PlaceResult, type RevealLie, type RevealView, type RouteView, type ShotView, type UnitKind, type Vec,
 } from '../src/sim/types';
 import { NO_UPGRADES, BUILDINGS, FIREBALL, MINI_RADIUS } from '../src/sim/data';
 import { checkYard } from '../src/sim/yard';
@@ -75,7 +75,7 @@ const mark = (kind: UnitKind, x: number, y: number, age: number): Mark => {
   view.chart.marks.set(m.id, m);
   return m;
 };
-const fakeMarks: Vec[] = [];
+const fakeMarks: Mark[] = [];
 for (let i = 0; i < 12; i++) fakeMarks.push(mark(i % 4 === 3 ? 'archer' : 'swordsman', 47 + (i % 4) * 1.15 + (i >> 2) * 0.4, 47.5 + (i >> 2) * 1.2, 0.1));
 for (let i = 0; i < 9; i++) mark((['swordsman', 'archer', 'scout', 'messenger', 'commander'] as const)[i % 5], 60 + i * 1.6, 25.5 + (i % 2) * 5.5, i / 8);
 for (let i = 0; i < 6; i++) mark(i % 2 ? 'archer' : 'swordsman', 31 + (i % 3) * 1.1, 62 + (i >> 1) * 1.1, 0.5 + i * 0.1);
@@ -321,8 +321,32 @@ function enemyHome(): RevealView['buildings'] {
   const at: [BuildingKind, number, number][] = [['main', 17, 20], ['barracks', 23, 20], ['farm', 13, 22], ['archerTower', 22, 25], ['wall', 21, 25], ['wall', 20, 25], ['gate', 19, 25], ['wall', 18, 25], ['wall', 17, 25]];
   return at.map(([kind, x, y], i) => ({ id: 9000 + i, kind, x, y, size: BUILDINGS[kind].size, hp: 1, maxHp: 1, progress: 1, builders: 0, queue: [], team: 1 }));
 }
+/** Kohtaus reveal: jokaista lajia yksi väärennös. &lies=n lisää n satunnaista ympäri karttaa. */
+function testLies(): RevealLie[] {
+  const area = (x: number, y: number, w: number, h: number, now: number): number[] => Array.from({ length: w * h }, (_, i) => [(y + Math.floor(i / w)) * N + x + (i % w), now]).flat();
+  const man = (kind: UnitKind, x: number, y: number): LieUnit => ({ kind, x, y, faction: 'brute' });
+  const house = (kind: BuildingKind, x: number, y: number): LieHouse => ({ kind, x, y, size: BUILDINGS[kind].size, faction: 'brute' });
+  const out: RevealLie[] = [
+    { delivered: true, tiles: fakeBridge.flatMap((t) => [t, T.BRIDGE]) },
+    { delivered: true, units: fakeMarks.map((m) => man(m.kind, m.x, m.y)) },
+    { by: 0, delivered: true, tiles: [...area(52, 8, 7, 5, T.FOREST), ...area(59, 8, 4, 5, T.MOUNTAIN)], units: [man('catapult', 56, 17), man('giant', 59, 17)] },
+    { by: 1, delivered: true, tiles: [...area(28, 76, 3, 14, T.WATER), ...area(34, 80, 6, 5, T.GRASS), ...area(42, 80, 5, 5, T.UNKNOWN)] },
+    { by: 1, delivered: true, houses: [house('main', 82, 40), house('archerTower', 87, 41), house('wall', 80, 45), house('wall', 81, 45), house('gate', 82, 45)], goneHouses: [house('barracks', 23, 20)], goneUnits: [man('commander', 18.5, 21.5), man('archer', 15, 26)] },
+    { by: 0, delivered: false, units: [man('battleship', 10, 60), man('bomber', 13, 61)], tiles: area(8, 63, 6, 3, T.FOREST) },
+    { by: 1, delivered: true, order: { kind: 'attack', from: { x: 66, y: 80 }, to: { x: 88, y: 60 }, was: { x: 58, y: 62 } } },
+    { by: 0, delivered: false, order: { kind: 'stop', from: { x: 14, y: 36 }, to: null, was: { x: 26, y: 44 } } },
+  ];
+  const kinds: UnitKind[] = ['swordsman', 'archer', 'catapult', 'griffinRider', 'worker', 'fighterShip'];
+  for (let i = 0; i < Number(q.get('lies') ?? 0); i++) {
+    const x = 4 + (i * 37) % (N - 14), y = 4 + (i * 53) % (N - 14), by = (i % 2) as 0 | 1, delivered = i % 5 !== 0;
+    out.push(i % 4 === 0 ? { by, delivered, tiles: area(x, y, 6, 4, [T.FOREST, T.WATER, T.MOUNTAIN, T.GRASS][(i >> 2) % 4]!) }
+      : i % 4 === 1 ? { by, delivered, order: { kind: 'move', from: { x, y }, to: { x: x + 9, y: y + 5 }, was: { x: x + 2, y: y + 9 } } }
+        : { by, delivered, [i % 4 === 2 ? 'units' : 'goneUnits']: Array.from({ length: 4 }, (_, k) => man(kinds[(i + k) % 6]!, x + k * 1.3, y + (k % 2))) });
+  }
+  return out;
+}
 const reveal: RevealView = {
-  terrain: truth, buildings: [...view.buildings.map((b) => ({ ...b, team: 0 as const })), ...enemyHome()], fakeBridgeTiles: fakeBridge, fakeMarks, lies: ['Testivalhe'],
+  terrain: truth, buildings: [...view.buildings.map((b) => ({ ...b, team: 0 as const })), ...enemyHome()], mines: [[82, 71], [63, 70], [27, 25], [45, 60]].map(([x, y]) => ({ x: x!, y: y!, gold: 900 })), lies: ['Testivalhe'], fakes: testLies(),
   units: [
     ...view.own.map((u) => ({ team: 0 as const, kind: u.kind, x: u.x, y: u.y })),
     ...view.enemies.map((u) => ({ team: 1 as const, kind: u.kind, x: u.x, y: u.y })),
@@ -369,6 +393,10 @@ async function main(): Promise<void> {
   if (scene === 'reveal') renderer.showReveal(reveal);
   renderer.zoomAt(host.clientWidth / 2, host.clientHeight / 2, num('zoom', 32) / 32);
   renderer.centerOn({ x: num('x', 76), y: num('y', 76) });
+  if (scene === 'reveal') { // &ground=ink|ghost, &lie=n (vain yksi) tai &all (koko kartta), &cover=pikseleitä
+    if (q.get('ground') === 'ink') renderer.setLieGround('ink');
+    if (q.has('lie') || q.has('all')) renderer.showLie(q.has('lie') ? num('lie', 0) : null, num('cover', 0));
+  }
 
   const overlay: Overlay = { selected, dragBox: null, queued: [], hover: null, aim: (q.get('aim') as Overlay['aim']) ?? null, preview: null, flashes: [], selectedBuildings: [], placing: null };
   if (q.has('building')) overlay.selectedBuildings = [view.buildings[num('building', 0)].id];

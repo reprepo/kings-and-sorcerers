@@ -428,11 +428,10 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
     // Kun määränpää näkyy suoraan, pathI on jo polun lopussa: jäljellä on yksi suora.
     if (turns.length === 0 && tiles.length > 0) turns.push({ p: end, i: tiles.length - 1 });
     let tail: Vec[] = [];
-    if (u.cut && onWay) tail = [];
-    else {
-      if (foe) tail = []; // seuraava vaihe alkaa siitä, missä joukko seisoo: laivan tai joen takaisen kohteen luota ei pääsisi kävellen
-      else if (points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost, mined);
-      else if (turns.length > 0) {
+    if (!u.cut || !onWay) {
+      // Kohdetta lyövän seuraava vaihe alkaa siitä, missä joukko seisoo: laivan tai joen takaisen kohteen luota ei pääsisi kävellen.
+      if (!foe && points.length > 1) tail = legs(map, way, end, points.slice(1), dest, mudMask, c.iceCost, mined);
+      else if (!foe && turns.length > 0) {
         const out = turns.map((t) => t.p);
         finish(map, way, u, out, points[0], dest);
         turns[turns.length - 1].p = out[turns.length - 1];

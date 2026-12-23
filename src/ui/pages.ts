@@ -80,6 +80,13 @@ export class PagedList {
     this.nav = h('div', { class: 'selaus', role: 'group', 'aria-label': tr('Pages', 'Sivut'), hidden: true }, this.back, this.at, this.next);
     this.el = h('div', { class: 'sivutettu' }, this.list, this.nav);
   }
+  /** Antaa luettelolle kaiken tilan, joka kortilta jää yli, kun kortin korkeus saa olla enintään max pikseliä. */
+  fill(card: HTMLElement, max: number): void {
+    this.list.style.maxHeight = '0px';
+    this.nav.hidden = false;
+    this.list.style.maxHeight = `${Math.max(90, Math.floor(max - card.offsetHeight))}px`;
+    this.fit();
+  }
   fit(): void {
     const first = this.starts[this.now] ?? 0;
     for (const li of this.items) li.hidden = false;

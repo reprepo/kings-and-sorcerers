@@ -3,6 +3,7 @@
 import { tr } from '../i18n';
 import { canRow, isShip, WADING } from '../sim/data';
 import { shallow, strikeSpot } from '../sim/path';
+import { isSea } from '../sim/regions';
 import { SHIP_REACH, SHORE_INSET } from '../sim/transport';
 import { mapSizeOf, T, type OwnView, type UnitKind, type Vec } from '../sim/types';
 import { canWade, SPOT_SLACK, STATS, strikeRange, strikesFromShore } from '../sim/units';
@@ -12,7 +13,6 @@ import { helpOnArchipelago } from './names';
 /** Ruudun maasto pelaajan tietojen mukaan (T.UNKNOWN = ei tiedetä). */
 export type KnownAt = (x: number, y: number) => number;
 
-const isSeaCode = (t: number): boolean => t === T.WATER || t === T.ICE;
 /** Maaruutu, jolle maajoukko voi astua laivasta (ruoho, silta, metsän laita ei käy). */
 const isShore = (t: number): boolean => t === T.GRASS || t === T.BRIDGE;
 
@@ -41,9 +41,9 @@ export function shipAtShore(known: KnownAt, ship: Vec): boolean {
 export type UnloadSpot = 'ok' | 'noShore' | 'inland';
 export function unloadSpot(known: KnownAt, p: Vec): UnloadSpot {
   const here = known(Math.floor(p.x), Math.floor(p.y));
-  if (isSeaCode(here)) return near(known, p, SHIP_REACH, isShore) ? 'ok' : 'noShore';
+  if (isSea(here)) return near(known, p, SHIP_REACH, isShore) ? 'ok' : 'noShore';
   if (here === T.UNKNOWN) return 'ok'; // ei tiedetä: annetaan yrittää
-  return near(known, p, SHIP_REACH, isSeaCode) ? 'ok' : 'inland';
+  return near(known, p, SHIP_REACH, isSea) ? 'ok' : 'inland';
 }
 
 /** Kursorin varoitus laivan purkukohdalle. null = kohta käy. */
@@ -65,10 +65,10 @@ export const allShips = (units: readonly { kind: Parameters<typeof isShip>[0] }[
 /** Lähin tunnettu meriruutu pisteen ympäriltä (enintään reach ruutua), käskyn merkkiä varten. null = ei löydy. */
 export function nearestSea(known: KnownAt, p: Vec, reach = 6): Vec | null {
   const cx = Math.floor(p.x), cy = Math.floor(p.y);
-  if (isSeaCode(known(cx, cy))) return p;
+  if (isSea(known(cx, cy))) return p;
   let best: Vec | null = null, d = Infinity;
   for (let y = cy - reach; y <= cy + reach; y++) for (let x = cx - reach; x <= cx + reach; x++) {
-    if (!isSeaCode(known(x, y))) continue;
+    if (!isSea(known(x, y))) continue;
     const q = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
     if (q < d && q <= reach) { d = q; best = { x: x + 0.5, y: y + 0.5 }; }
   }
@@ -85,6 +85,12 @@ export const wadingCost = (): string => tr(
 /** Kuinka moni valituista kahlaa juuri nyt. Vain yhteydessä olevista tiedetään. */
 export const wadingCount = (known: KnownAt, units: readonly OwnView[]): number => units.filter((u) => u.live && !u.aboard && !u.rowing && !u.burrowed
   && canWade(u.kind) && known(Math.floor(u.x), Math.floor(u.y)) === T.WATER).length;
+
+/** Seisovatko kaikki valitut pinnalla olevat M.O.L.E:t vedessä tai jäällä, jossa ei voi kaivautua (sim/special.ts, moleStep). Kaukaisista ei tiedetä. */
+export function cannotDig(known: KnownAt, units: readonly OwnView[]): boolean {
+  const up = units.filter((u) => u.kind === 'mole' && !u.burrowed);
+  return up.length > 0 && up.every((u) => u.live && !u.aboard && isSea(known(Math.floor(u.x), Math.floor(u.y))));
+}
 
 /** Viekö käsky kohtaan p jonkun valituista rantaveteen (sama sääntö kuin sim/orders.ts). Saariston soutajat menevät veneellä. */
 export function ordersIntoWater(terrain: Uint8Array, units: readonly { kind: UnitKind; burrowed?: boolean }[], p: Vec, attack: boolean, boats: boolean): boolean {

@@ -1064,17 +1064,34 @@ export class PauseMenu {
   open(on: boolean): void { this.el.hidden = !on; if (on) { this.pages?.show(0); this.first.focus(); } }
 }
 
-/** first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
+/** Lopun väärennöslistan rivi. color = tekijän väri, onMap = väärennös näkyy kartalla, joten rivin voi valita. */
+export interface LieRow { text: string; color: string | null; onMap: boolean }
+
+/** pick = listasta valittu väärennös (null = kaikki), kutsutaan myös, kun lista avautuu. cover = kortin peittämä leveys pikseleinä.
+ *  first = tärkein nappi ylimpänä (esim. lopputaistelun uusinta). */
 export class EndScreen {
   readonly el: HTMLElement;
   private truth: HTMLButtonElement;
   private primary: HTMLButtonElement;
   private lies = h('div', { class: 'valheet', hidden: true });
-  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => string[]) | null; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null; note?: string | undefined }) {
+  constructor(o: { title: string; tone: 'voitto' | 'tappio' | 'kesken'; reason: string; tick: number; seed: string; faction: Faction; reveal: (() => LieRow[]) | null; pick?: (i: number | null, cover: number) => void; actions: readonly HTMLElement[]; first?: HTMLButtonElement | null; note?: string | undefined }) {
     const fi = getLang() === 'fi';
     this.truth = button(tr('Show true map', 'Näytä oikea kartta'), () => {
       const lies = o.reveal!();
-      const list = lies.length ? new PagedList(tr('Forgeries', 'Väärennökset'), lies.map((t) => h('li', {}, t))) : null;
+      let picked: number | null = null;
+      const pick = (i: number | null): void => {
+        picked = i;
+        rows.forEach((r, k) => { if (lies[k]!.onMap) setAttr(r, 'aria-pressed', String(k === i)); });
+        o.pick?.(i, Math.max(0, this.el.getBoundingClientRect().right));
+      };
+      const rows = lies.map((l, i) => {
+        const parts = [h('i', { class: 'tekija', 'aria-hidden': 'true', style: `background:${l.color ?? 'transparent'}` }), h('span', {}, l.text)];
+        if (!l.onMap) return h('div', { class: 'valherivi' }, ...parts);
+        const row = h('button', { type: 'button', class: 'valherivi', 'aria-pressed': 'false' }, ...parts);
+        row.addEventListener('click', () => pick(picked === i ? null : i));
+        return row;
+      });
+      const list = lies.length ? new PagedList(tr('Forgeries', 'Väärennökset'), rows.map((r) => h('li', {}, r))) : null;
       this.lies.replaceChildren(
         h('h2', {}, lies.length
           ? (fi ? `Ottelun väärennökset (${lies.length})` : `Match forgeries (${lies.length})`)
@@ -1082,16 +1099,20 @@ export class EndScreen {
         lies.length
           ? list!.el
           : h('p', {}, tr('No one forged anything.', 'Kukaan ei väärentänyt mitään.')),
-        h('p', { class: 'selitys' }, tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
+        h('p', { class: 'selitys' }, lies.some((l) => l.onMap)
+          ? tr('Click a row to see only that forgery. Click it again to see them all.', 'Rivin klikkaus näyttää vain sen väärennöksen, uusi klikkaus taas kaikki.')
+          : tr('You are now viewing the true map. You can zoom and pan it.', 'Näet nyt oikean kartan. Voit suurentaa ja siirtää sitä.')),
       );
       this.lies.hidden = false;
       this.truth.hidden = true;
       this.el.classList.add('sivussa');
       if (list) {
-        list.fit();
-        const watch = new ResizeObserver(() => { if (list.el.isConnected) list.fit(); else watch.disconnect(); });
+        const fill = (): void => list.fill(this.el.firstElementChild as HTMLElement, innerHeight - 24); // kortin ylä- ja alapuolelle jää 12 pikseliä
+        fill();
+        const watch = new ResizeObserver(() => { if (list.el.isConnected) fill(); else watch.disconnect(); });
         watch.observe(document.documentElement);
       }
+      pick(null);
     }, { cls: o.first ? '' : 'paanappi' });
     this.primary = o.first ?? this.truth;
     this.el = h('section', { class: `loppu ${o.tone}`, 'aria-label': tr('Match ended', 'Ottelu päättyi') },
