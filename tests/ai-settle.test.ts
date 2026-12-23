@@ -30,17 +30,28 @@ describe('minne', () => {
     expect(isleAtSite(m, to[0])).toBe(isleAt(m.isles!, C));
   });
 
-  it('jos perillä on jo vihollisen päärakennus, saari hylätään heti eikä rannalla odoteta', () => {
-    const lands = (taken: boolean): { failed: number | undefined; waiting: boolean } => {
+  it('jos perillä on jo vihollisen päärakennus, saari hylätään heti, ja sinne palataan vasta, kun se on tuhottu', () => {
+    const lands = (taken: boolean): { again: boolean; waiting: boolean; freed: boolean } => {
       const s = stage((v) => { harbour(v, 11); Object.assign(v.own.find((u) => u.id === 100)!, { x: 30.5, y: 72.5 }); }), m = mind(s, 'hard'), nav = navy(m), b = isleAt(m.isles!, B);
       const at = { x: 21, y: 75 };
       if (taken) m.foeBuildings.set(700, { id: 700, kind: 'main', x: 24, y: 73, size: 3, ready: true, tick: m.tick } as unknown as FoeBuilding);
       nav.voyages.push({ kind: 'settle', phase: 'ashore', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: b, goal: at, site: { x: 24, y: 73 }, back: { x: 54.5, y: 78.5 }, at: m.tick, due: m.tick + MIN, idle: new Map(), touch: new Map(), tries: 0 });
       runNaval(m, nav, null);
-      return { failed: nav.failed.get(b), waiting: nav.voyages.some((v) => v.kind === 'settle' && v.phase === 'ashore') };
+      const waiting = nav.voyages.some((v) => v.kind === 'settle' && v.phase === 'ashore');
+      // Viisi minuuttia myöhemmin muita saaria ei ole tarjolla: ensin päärakennus on yhä pystyssä, sitten se on tuhottu.
+      const leaves = (): boolean => {
+        m.tick = s.view.tick += 5 * MIN; s.orders.length = 0; nav.voyages.length = 0; nav.nextSettle = 0;
+        for (const c of m.isles!.id) if (c !== b) nav.failed.set(c, 2);
+        runNaval(m, nav, null);
+        return sites(s).some((p) => isleAtSite(m, p) === b);
+      };
+      Object.assign(s.view.own.find((u) => u.id === 100)!, { x: 70, y: 75 });
+      const again = leaves();
+      m.foeBuildings.clear(); nav.claimed.clear();
+      return { again, waiting, freed: leaves() };
     };
-    expect(lands(false)).toEqual({ failed: undefined, waiting: true });
-    expect(lands(true)).toEqual({ failed: 2, waiting: false });
+    expect(lands(true)).toEqual({ again: false, waiting: false, freed: true });
+    expect(lands(false).waiting).toBe(true);
   });
 });
 
@@ -113,5 +124,19 @@ describe('laivat', () => {
     };
     expect(trips('hard')).toBe(1);
     expect(trips('normal')).toBe(0);
+  });
+
+  it('toinen matka lähtee vasta, kun kultaa on kummankin päärakennukseen', () => {
+    const second = (gold: number): number => {
+      const s = stage((v) => { harbour(v, 20, { workers: 24 }); settled(v); v.resources = { ...v.resources, gold, wood: 2000 }; v.own.push(unit(v, 301, 'transportShip', { x: 54.5, y: 74.5, hp: 400, maxHp: 400, cargo: [] })); }), m = mind(s, 'hard'), nav = navy(m);
+      nav.voyages.push({ kind: 'settle', phase: 'sail', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: 99, goal: { x: 60, y: 5 }, site: { x: 62, y: 5 }, back: { x: 54.5, y: 78.5 }, at: m.tick, due: m.tick + 9999, idle: new Map(), touch: new Map(), tries: 0 });
+      nav.nextSettle = m.tick + 1; // ensimmäinen ajatus vain sitoo matkalla olevan retken varat
+      runNaval(m, nav, null);
+      m.reserve = { ...m.pledge }; m.tick = s.view.tick += 100;
+      const before = nav.stats.settles;
+      runNaval(m, nav, null);
+      return nav.stats.settles - before;
+    };
+    expect([400, 799, 800].map(second)).toEqual([0, 0, 1]);
   });
 });

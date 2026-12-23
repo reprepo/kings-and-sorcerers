@@ -336,9 +336,12 @@ function shipGoal(m: Mind, nav: Naval): number {
   return Math.min(m.skill.ships, goal);
 }
 
+/** Valtausmatkat, joiden päärakennusta ei ole vielä aloitettu eikä siis maksettu. */
+const unpaid = (nav: Naval, m: Mind): number =>
+  nav.voyages.filter((v) => v.kind === 'settle' && v.site && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9)).length;
 /** Uuden saaren päärakennukseen sidotut varat (talous säästää ne). */
 function pledgeOf(nav: Naval, m: Mind): Cost {
-  const n = nav.voyages.filter((v) => v.kind === 'settle' && v.site && !m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9)).length + (nav.saving ? 1 : 0);
+  const n = unpaid(nav, m) + (nav.saving ? 1 : 0);
   return { gold: n * BUILDINGS.main.cost.gold, wood: n * BUILDINGS.main.cost.wood };
 }
 
@@ -632,8 +635,9 @@ function stepAshore(m: Mind, nav: Naval, v: Voyage, own: Map<number, OwnView>): 
     const built = m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 9);
     if (built) { nav.stats.settled++; finishVoyage(m, nav, v); return; }
     // Saarella on jo vihollisen päärakennus: paikkaa ei saada, joten sinne ei jäädä yrittämään.
-    if ([...m.foeBuildings.values()].some((b) => isMain(b.kind) && gap(centreOf(b), v.goal) < 14)) {
-      nav.failed.set(v.isle, 2); finishVoyage(m, nav, v); ferryHome(m, nav, riders, v.isle, 'rescue'); return;
+    // settleTarget ohittaa kaivoksen samalla ehdolla, kunnes päärakennuksen tiedetään tuhoutuneen.
+    if (foeMainBy(m, v.goal)) {
+      finishVoyage(m, nav, v); ferryHome(m, nav, riders, v.isle, 'rescue'); return;
     }
     if (m.tick - v.at < 60 * SECOND) return; // kävely rannasta ja kulta rakentamisen alkuun
     // Paikka ei kelvannut (esimerkiksi kartta oli väärässä): uusi paikka saman kaivoksen luota.
@@ -679,6 +683,9 @@ export function settledIsles(m: Mind): number {
   return own.size;
 }
 
+/** Tunnettu vihollisen päärakennus niin lähellä kaivosta, ettei sinne saa omaa. */
+const foeMainBy = (m: Mind, mine: Vec): boolean => [...m.foeBuildings.values()].some((b) => isMain(b.kind) && gap(centreOf(b), mine) < 14);
+
 /** Kannattava vapaa saari: kultaa, ei tunnettuja vihollisia, ei liittolaista. Vaikea valtaa rikkaat ensin. */
 function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site: Vec } | null {
   const home = homeIsle(m), list = survey(m), base = foeBase(m), settled = settledIsles(m);
@@ -688,7 +695,7 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
     const failed = nav.failed.get(info.id) ?? 0;
     if (m.tick - (nav.claimed.get(info.id) ?? -1e9) < 4 * MINUTE || failed >= 2) continue;
     for (const mine of info.mines) {
-      if (foePower(m, foesNear(m, mine.at, 14, 2 * MINUTE)) > 40) continue;
+      if (foePower(m, foesNear(m, mine.at, 14, 2 * MINUTE)) > 40 || foeMainBy(m, mine.at)) continue;
       // Saari, joka on yhtä lähellä vihollista kuin kotia, on kiistanalainen: vaikea uskaltaa sinne, muut vasta myöhemmin.
       // Ensimmäinen saari on aina turvallinen: sen menetys pysäyttäisi talouden kotikullan loppuessa.
       const bold = m.skill.richFirst && settled > 0;
@@ -747,7 +754,9 @@ function planSettle(m: Mind, nav: Naval): void {
   // Päärakennukseen säästetään: koulutus ei käytä näitä varoja.
   const { gold, wood } = m.v.resources, main = BUILDINGS.main.cost;
   nav.settler = gold > main.gold * 0.5;
-  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold || wood - (m.reserve.wood - m.pledge.wood) < main.wood) { nav.saving = true; hold('money'); return; }
+  // Jo matkalla oleva retki tarvitsee oman päärakennuksensa hinnan: sitä ei lasketa toisen retken varoiksi.
+  const mainsDue = unpaid(nav, m) + 1;
+  if (gold - (m.reserve.gold - m.pledge.gold) < main.gold * mainsDue || wood - (m.reserve.wood - m.pledge.wood) < main.wood * mainsDue) { nav.saving = true; hold('money'); return; }
   const fleet = freeShips(m, nav, m.home);
   if (fleet.length === 0) { nav.saving = true; hold('ship'); return; }
   const workers = homeWorkers.sort((a, b) => Number(!!a.carrying) - Number(!!b.carrying) || gap(a, fleet[0]) - gap(b, fleet[0]) || a.id - b.id).slice(0, want);
