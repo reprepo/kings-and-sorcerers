@@ -49,7 +49,7 @@ export interface Step {
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
   escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
-  mates?: { ids: number[]; order: Order }; // unload (ferried): kaukaisen lautan matkustajat ja heidän käskynsä. Jos he ehtivät jo maihin, lautta hakee heidät (transport.ts, refetch)
+  mates?: { ship: number; ids: number[]; order: Order }[]; // kaukaisten lauttojen matkustajat ja heidän käskynsä. Jos he ehtivät jo maihin, lautta hakee heidät (transport.ts, refetch)
   chart: Uint8Array;       // kuninkaan kartta käskyn hetkellä, ei saa muuttaa
   from: Vec;               // missä kuningas oli, kun käsky lähti
 }

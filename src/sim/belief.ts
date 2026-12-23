@@ -446,6 +446,12 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan. Kaukaisen lautan käsky lähtee ensin: jos viejiä on
   // vain yksi, joukot pääsevät silti klikattuun paikkaan.
   const main = group.length > 0 ? makeOrder(w, b.me, spec, group, planningMap(b)) : null;
+  // Kohteen rantaa ei tunneta: lautta menee sinne päin lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee
+  // matkustajat takaisin ruumaan. Heillä itsellään ei ole käskyä.
+  if (main?.steps[0]?.kind === 'move' && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
+    const full = group.filter((g) => !g.live && ferrying(w, b, g));
+    if (full.length > 0) main.steps[0].mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, g)], order: { ...main, steps: [] } }));
+  }
   const redirect = (live: boolean): void => {
     for (const { carrier, drop } of plan?.redirects ?? []) {
       if (carrier.live !== live) continue;
@@ -453,7 +459,7 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
       const mates = main && !live ? cargoOf(w, carrier).filter((id) => group.some((g) => g.id === id)) : [];
       for (const s of order.steps) if (s.kind === 'unload') { // lautan purku: keräämään menevien lautta jää sukkulaksi
         s.ferried = true; escorts(s, steps[0], plan!.target);
-        if (main && mates.length > 0) s.mates = { ids: mates, order: main };
+        if (main && mates.length > 0) s.mates = [{ ship: carrier.id, ids: mates, order: main }];
       }
       deliver(w, b, order, [carrier], !!given.pigeon);
     }
