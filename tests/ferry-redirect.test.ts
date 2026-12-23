@@ -158,7 +158,12 @@ describe('lautan uusi kohde matkan aikana', () => {
     let early = 0;
     a.run(100 * TPS, () => { if (us.some((u) => a.b.ghosts.get(u.id)?.missing)) early++; });
     a.run(140 * TPS);
-    if (fate === 'kaatuneet') { expect(notices(a)).toEqual([]); couriers(a, 4); click(a, [s], ON.A); } // laiva on yhä hakumatkalla: tyhjänä palaava kertoo totuuden
+    if (fate === 'kaatuneet') {
+      // Laiva jäi purkurantaan etsimään heitä. Kun sen olisi pitänyt jo ehtiä perille, etsinnän tulos kerrotaan, mutta kuolemasta ei vielä tiedetä.
+      expect([notices(a), died(a)]).toEqual([[3], 0]);
+      expect(us.every((u) => { const g = a.b.ghosts.get(u.id)!; return g.lost && !g.missing; })).toBe(true);
+      couriers(a, 4); click(a, [s], ON.A); // tyhjän laivan seuraava kertomus ratkaisee
+    }
     a.run(300 * TPS);
     if (fate === 'elossa') {
       expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);

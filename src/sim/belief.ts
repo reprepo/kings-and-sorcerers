@@ -67,6 +67,7 @@ export interface Ghost {
   aboard: number;     // kuljetus, jonka kyydissä joukko viimeksi tiedettiin olevan, 0 = ei kyydissä
   cargo: number[];    // kuljetuksen kyydissä viimeksi tiedetyt joukot
   sought?: number;    // joukon oma viejä ei löytänyt sitä, mutta sen kuljetus on yhä matkalla (withCarrier): milloin viejä lähti. Ratkeaa, kun kuljetuksesta kuullaan (checkMissing)
+  fetchBy?: { heard: number; by: number }; // kuljetus, jonka matkustajia etsitään: mihin mennessä sen pitäisi olla perillä, kun siitä kuultiin viimeksi hetkellä heard (overdue)
   detour?: true;      // autolautta, jonka omistaja lähetti lasteineen tuntematonta rantaa kohti: seuraava käsky maalle purkaa lastin (commandUnits)
   raised?: { until: number; by: number; hp: number }; // luuranko: milloin se hajoaa, kuka sen nosti ja sen täysi kesto
   oars: boolean;      // Saariston lähetti tai scout: soutaa vedessä (kulkutapa 'row')
@@ -2118,15 +2119,26 @@ function loseGhost(w: World, g: Ghost): void {
   delete g.sought;
 }
 
+/**
+ * Pitäisikö matkustajiaan hakevan kuljetuksen olla jo perillä. Jos hakijasta ei ole siihen mennessä kuultu, pelaajalle kerrotaan, ettei
+ * matkustajia löytynyt. Heitä ei julisteta kuolleiksi: laiva on voinut viedä heidät perille yhteyden ulkopuolelle.
+ */
+function overdue(w: World, b: Belief, c: Ghost): boolean {
+  if (c.live || comingTo(b, c).some((p) => p.late === undefined)) return false;
+  if (c.fetchBy?.heard !== c.seenAt) c.fetchBy = { heard: c.seenAt, by: c.seenAt + Math.max(LATE_EXTRA, estimateReturnTicks(w, b, c)) };
+  return w.tick >= c.fetchBy.by;
+}
+
 /** Merkitsee myöhässä olevat kotiin palaavat joukot kadonneiksi ja poistaa liian kauan kadoksissa olleet. */
 function checkMissing(w: World, b: Belief): void {
-  const expired: Ghost[] = [], unfound: Ghost[] = [];
+  const expired: Ghost[] = [], unfound: Ghost[] = [], unsure: Ghost[] = [];
   for (const g of b.ghosts.values()) {
     if (g.live) { delete g.sought; continue; }
     if (g.sought !== undefined) {
       if (g.missing || g.seenAt > g.sought) delete g.sought;
       else if (carrierOf(b, g)?.lost) g.lost = true; // kuljetuksen viejä ei palannut: matkustajien kohtalo on yhtä auki kuin kuljetuksen
       else if (!withCarrier(w, b, g, g.sought)) unfound.push(g); // kuljetuksesta on kuultu, eikä joukko ole sen mukana
+      else if (!g.lost && overdue(w, b, carrierOf(b, g)!)) { g.lost = true; unsure.push(g); }
     }
     if (g.raised && w.tick >= g.raised.until) { b.ghosts.delete(g.id); continue; } // aika loppui: se on varmasti hajonnut
     if (!g.missing && g.returnDueAt > 0 && w.tick >= g.returnDueAt) {
@@ -2139,7 +2151,7 @@ function checkMissing(w: World, b: Belief): void {
     }
   }
   for (const g of unfound) loseGhost(w, g);
-  if (unfound.length > 0) say(w, b, { k: 'courierLostUnits', count: unfound.length }, 'bad', unfound[0]);
+  for (const those of [unfound, unsure]) if (those.length > 0) say(w, b, { k: 'courierLostUnits', count: those.length }, 'bad', those[0]);
   for (const g of expired) {
     b.ghosts.delete(g.id);
     dropPending(b, g.id, () => true);
