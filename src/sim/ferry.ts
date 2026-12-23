@@ -24,7 +24,7 @@
 // - saaret lasketaan pelaajan kartasta: kaukana tunnetusta maasta oleva tuntematon on vettä (kuten ai/isles.ts).
 import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize, isMain } from './data';
 import { follow, halt, holdPost, plan } from './movement';
-import { centreOf, nearestBuilding, nearestDrop, rectDist } from './places';
+import { centreOf, nearestBuilding, nearestDrop, rectDist, takesLoad } from './places';
 import { findPath } from './path';
 import { computeRegions, sameIsland, shoreAt, seaAt, isSea, type Regions } from './regions';
 import { T, TPS, idx, inMap, mapSizeOf, type FerryDuty, type PlayerId, type UnitKind, type Vec } from './types';
@@ -407,7 +407,7 @@ const UNLOAD_NEAR = 4;    // näin läheltä varastosaaren maata kuljetus purkaa
 const CHECK_EVERY = 10;   // näin usein sukkulan työläisten tilanne tarkistetaan
 const DOCK_SLIP = 2;      // näin kauas laiturista joutunut sukkula palaa sinne ennen kuin ottaa kuormia vastaan
 
-const takes = (b: Building, what: Gather['kind']): boolean => b.done && b.hp > 0 && (isMain(b.kind) || (what === 'wood' && b.kind === 'lumberMill'));
+const takes = (b: Building, what: Gather['kind']): boolean => takesLoad(b, what) && b.hp > 0;
 
 /** Pelaajan lähin kuorman vastaanottava rakennus samalla saarella kuin at. Muualla kuin Saaristossa sama kuin nearestDrop. */
 export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kind']): Building | null {
