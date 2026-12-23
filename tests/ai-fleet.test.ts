@@ -6,7 +6,7 @@ import { anchorage, escortVoyage, fleetGoal, shoreGate, sweepGate, warshipProduc
 import { createAi, type Level } from '../src/ai/index';
 import { isleAt } from '../src/ai/isles';
 import { SKILLS } from '../src/ai/levels';
-import { createMind, look, type Mind } from '../src/ai/mind';
+import { createMind, look, order, type Mind } from '../src/ai/mind';
 import { beaches, createNaval, embark, runNaval, type Naval } from '../src/ai/naval';
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
@@ -359,6 +359,15 @@ describe('lyövät joukot rannassa', () => {
       expect(go, level).toBeDefined();
       expect(gap(go!.points[0]!, foe), level).toBeGreaterThanOrEqual(5);
     }
+  });
+  it('maajoukkoja ei käsketä rantaveteen: maali siirtyy viereiseen maaruutuun, laivan maali ei', () => {
+    const { s, m } = port('hard'), N = m.mapSize;
+    const wet = [...m.land.keys()].find((t) => m.land[t] === T.WATER && m.land[t - 1] === T.GRASS)!, at = { x: (wet % N) + 0.5, y: Math.floor(wet / N) + 0.5 };
+    s.orders.length = 0;
+    order(m, [{ id: 200 }, { id: 201 }], 'move', [at]);
+    order(m, [{ id: 300 }], 'move', [at]);
+    expect(s.orders[0]!.points).toEqual([{ x: at.x - 1, y: at.y }]);
+    expect(s.orders[1]!.points).toEqual([at]);
   });
   it('kaukana oleva lyövä joukko ei liikuta laivaa', () => {
     expect(away('hard', 'swordsman', { x: 62.5, y: 78.5 })).toEqual([]);
