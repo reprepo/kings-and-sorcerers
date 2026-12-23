@@ -17,6 +17,17 @@ type InView = (x: number, y: number) => boolean;
 
 const VIOLET = 0x7a3fc4, PALE = 0xf0e0ff, GREEN = 0x2f9e44; // vihreä = oppilaan muokattavan alueen raja
 
+/** Ympyrän kaaret (alku- ja loppukulma), jotka ovat kartan sisällä: raja ei jatku kartan ulkopuolelle. */
+export function arcsInside(c: Vec, r: number, size: number): [number, number][] {
+  const TAU = Math.PI * 2, cuts: number[] = [];
+  for (const d of [-c.x, size - c.x]) if (Math.abs(d) < r) { const a = Math.acos(d / r); cuts.push(a, TAU - a); }       // pystyreunat
+  for (const d of [-c.y, size - c.y]) if (Math.abs(d) < r) { const a = Math.asin(d / r); cuts.push((a + TAU) % TAU, Math.PI - a); } // vaakareunat
+  cuts.sort((a, b) => a - b);
+  const inside = (a: number): boolean => { const x = c.x + r * Math.cos(a), y = c.y + r * Math.sin(a); return x >= 0 && y >= 0 && x <= size && y <= size; };
+  if (cuts.length === 0) return inside(0) ? [[0, TAU]] : [];
+  return cuts.map((a, i): [number, number] => [a, i + 1 < cuts.length ? cuts[i + 1]! : cuts[0]! + TAU]).filter(([a, b]) => b - a > 1e-9 && inside((a + b) / 2));
+}
+
 export class SketchLayer {
   readonly view = new Container();
   readonly field: TerrainField;
@@ -116,7 +127,12 @@ export class SketchLayer {
     };
     if (this.limit) {
       const { x, y } = this.limit, w = Math.max(2.2, 2 * px);
-      g.circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 2.4, color: PALE, alpha: 0.8 }).circle(x * U, y * U, PUPIL_FORGE.edit * U).stroke({ width: w * 1.3, color: GREEN, alpha: 1 });
+      const arcs = arcsInside({ x, y }, PUPIL_FORGE.edit, this.mapSize);
+      const line = (width: number, color: number, alpha: number): void => {
+        for (const [from, to] of arcs) g.moveTo((x + PUPIL_FORGE.edit * Math.cos(from)) * U, (y + PUPIL_FORGE.edit * Math.sin(from)) * U).arc(x * U, y * U, PUPIL_FORGE.edit * U, from, to);
+        if (arcs.length) g.stroke({ width, color, alpha });
+      };
+      line(w * 2.4, PALE, 0.8); line(w * 1.3, GREEN, 1);
     }
     if (o && 'tile' in o) {
       const x = o.tile % this.mapSize, y = (o.tile / this.mapSize) | 0, c: Vec = { x: x + 0.5, y: y + 0.5 };
