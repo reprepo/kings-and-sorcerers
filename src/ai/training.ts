@@ -7,7 +7,7 @@ import { SECOND, sum } from './geo';
 import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
-import { warshipProduct } from './fleet';
+import { firstWarship, warshipProduct } from './fleet';
 import { glutted, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
@@ -119,8 +119,14 @@ export function runTraining(m: Mind, t: Training): void {
   // puuta. Ennen 200–360 puun varaus esti laivat koko loppuottelun, ja 130 sotilasta odotti kotona, vaikka vihollisella oli 11
   // (saari3, docs/VAIHE6.md, Saariston maihinnousut 2).
   let bought = 0;
+  const first = m.isles && !danger ? firstWarship(m) : null, dock = first ? ready(m, 'shipyard').find((b) => b.queue.length === 0) : undefined;
+  if (first && dock) {
+    const { cost } = trainInfo(first, v.faction), why = game.canTrain(dock.id, first);
+    if (why === 'ok' && game.train(dock.id, first) === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought = dock.id; }
+    else if (why === 'food') fleetKeep = Math.max(fleetKeep, foodOf(first));
+  }
   if (m.isles && glutted(m) && shipsWanted(m) > 0) {
-    const yard = ready(m, 'shipyard').find((b) => b.queue.length === 0), { cost } = trainInfo('transportShip', v.faction);
+    const yard = ready(m, 'shipyard').find((b) => b.queue.length === 0 && b.id !== bought), { cost } = trainInfo('transportShip', v.faction);
     if (yard && game.train(yard.id, 'transportShip') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought = yard.id; }
     else if (yard) m.reserve = { gold: m.reserve.gold, wood: m.reserve.wood + cost.wood };
   }

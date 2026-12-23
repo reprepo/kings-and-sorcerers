@@ -160,6 +160,19 @@ export function warshipProduct(m: Mind): WarKind | null {
   return null;
 }
 
+/**
+ * Vaikean ensimmäinen sota-alus. Se ostetaan heti, kun kahden kuljetuksen jälkeen varat riittävät: ennen kolmatta kuljetusta sekä
+ * varausten ja FLEET_CUSHIONin ohi. Siihen ei säästetä. Tavallinen ostoehto (warshipProduct) ei täyttynyt osalla boteista koko
+ * ottelussa: kasarmit käyttivät varausten yli jäävän kullan, ja telakka teki kuljetuksia tai niiden korvaajia (docs/VAIHE6.md).
+ */
+export function firstWarship(m: Mind): WarKind | null {
+  const nav = navalOf(m);
+  if (!nav || !hard(m) || nav.saving || minute(m) < FIRST_WARSHIP || unitCount(m, 'transportShip') < 2) return null;
+  if (Object.keys(nav.fleet.stats.built).length > 0 || WAR_KINDS.some((k) => unitCount(m, k) > 0)) return null;
+  return fleetGoal(m, nav)[0]?.[0] ?? null;
+}
+const FIRST_WARSHIP = 11; // minuuttia: ensimmäinen uusi saari on yleensä vallattu
+
 // ---- Telakan edusta ----
 
 const SIDES: Record<string, Vec> = { n: { x: 0, y: -1 }, e: { x: 1, y: 0 }, s: { x: 0, y: 1 }, w: { x: -1, y: 0 } };

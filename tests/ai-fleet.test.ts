@@ -95,9 +95,9 @@ describe('laivaston koostumus', () => {
     expect(warshipProduct(m)).toBe('fighterShip');
     runTraining(m, createTraining(m));
     expect(s.trained).toContainEqual({ id: 52, kind: 'fighterShip' });
-    // Köyhänä ei osteta: kulta menee maihinnousujen joukkoihin.
+    // Köyhänä ei osteta toista: kulta menee maihinnousujen joukkoihin (ensimmäinen ostetaan silti, ks. seuraava testi).
     const poor = port('hard', (v) => { v.own.push(ship(v, 301, 'transportShip', 53.5, 80.5)); v.resources.gold = 300; });
-    runNaval(poor.m, poor.nav, null); poor.nav.shipGoal = 2;
+    runNaval(poor.m, poor.nav, null); poor.nav.shipGoal = 2; poor.nav.fleet.stats.built.fighterShip = 1;
     runTraining(poor.m, createTraining(poor.m));
     expect(poor.s.trained.some((t) => t.kind === 'fighterShip')).toBe(false);
     // Sota-alusten ruokaraja: täynnä oleva laivasto ei kasva.
@@ -107,6 +107,25 @@ describe('laivaston koostumus', () => {
     });
     runNaval(full.m, full.nav, null); full.nav.shipGoal = 2;
     expect(warshipProduct(full.m)).toBeNull();
+  });
+
+  it('vaikean ensimmäinen sota-alus ostetaan ennen kolmatta kuljetusta ja varausten ohi, seuraavat tavallisilla ehdoilla', () => {
+    const yard = (level: Level, transports: number, change: (m: Mind, nav: Naval) => void = () => {}, minutes = 14) => {
+      const { s, m, nav } = port(level, (v) => { for (let i = 1; i < transports; i++) v.own.push(ship(v, 300 + i, 'transportShip', 52.5 + i, 80.5)); v.resources.gold = 300; }, 0, minutes);
+      runNaval(m, nav, null);
+      nav.shipGoal = 4; nav.saving = false; m.reserve = { gold: 400, wood: 0 };
+      change(m, nav);
+      runTraining(m, createTraining(m));
+      return s.trained.filter((t) => t.id === 52).map((t) => t.kind);
+    };
+    expect(yard('hard', 2)).toEqual(['fighterShip']);
+    expect(yard('normal', 2)).not.toContain('fighterShip');
+    expect(yard('hard', 1)).not.toContain('fighterShip'); // toinen kuljetus ensin
+    expect(yard('hard', 2, () => {}, 10)).not.toContain('fighterShip');
+    expect(yard('hard', 2, (_m, nav) => { nav.saving = true; })).not.toContain('fighterShip'); // uusi saari ensin
+    expect(yard('hard', 2, (_m, nav) => { nav.fleet.stats.built.fighterShip = 1; })).not.toContain('fighterShip');
+    // Kotia puolustettaessa kulta menee sotilaisiin.
+    expect(yard('hard', 2, (m) => { m.alarm = m.tick; })).not.toContain('fighterShip');
   });
 });
 
