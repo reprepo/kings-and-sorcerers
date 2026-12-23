@@ -1,6 +1,8 @@
 // Hyökkäysvaroitukset: tärkeä erottuu, suunta kuuluu, eikä sama taistelu toista varoitusta tiheään.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALARM_AGAIN, ALARM_GAP, Alarms, type Threat } from '../src/audio/alarms';
+import { AudioEngine } from '../src/audio/engine';
+import { MusicPlayer } from '../src/audio/music';
 import { ALERTS, type PlayOptions, type SfxName } from '../src/audio/sfx';
 import { SoundLimiter, type CameraView } from '../src/audio/spatial';
 import { WorldAudioTracker } from '../src/audio/world-tracker';
@@ -86,5 +88,23 @@ describe('ottelussa', () => {
     const v = a.view();
     t.update({ ...v, log: [...v.log, { id: 9999, tick: v.tick, text: 'Maatila tuhoutui', tone: 'bad', at: { x: 80, y: 40 }, msg: { k: 'buildingDestroyed', what: 'farm' } }] }, CAM);
     expect(heard).toEqual(['buildingLost']);
+  });
+});
+
+describe('musiikki varoituksen aikana', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('vaimenee vain, kun varoitus kuuluu: ei, kun tehosteet on säädetty nollaan', () => {
+    vi.stubGlobal('Audio', class { addEventListener(): void {} });
+    vi.stubGlobal('addEventListener', () => {});
+    vi.stubGlobal('window', {}); // ei AudioContextia: itse ääntä ei tarvita
+    const duck = vi.spyOn(MusicPlayer.prototype, 'duckForFanfare').mockImplementation(() => {});
+    const warn = (sfxVolume: number): number => {
+      duck.mockClear();
+      new AudioEngine({ musicVolume: 0.5, sfxVolume, muted: false }).play('underAttack');
+      return duck.mock.calls.length;
+    };
+    expect(warn(0)).toBe(0);
+    expect(warn(0.7)).toBe(1);
   });
 });
