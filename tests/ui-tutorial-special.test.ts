@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { makePermissions } from '../src/sim/tutorial-kit';
-import type { CommandSpec, Faction, OwnView, SpellKind, TutorialCommandKey, TutorialPart, TutorialPermissions, TutorialState, UnitKind } from '../src/sim/types';
+import { T, type CommandSpec, type Faction, type OwnView, type SpellKind, type TutorialCommandKey, type TutorialPart, type TutorialPermissions, type TutorialState, type UnitKind } from '../src/sim/types';
 import { TutorialChooser } from '../src/ui/menus';
 import { retryButton } from '../src/ui/tutorial-ui';
 
@@ -125,7 +125,7 @@ describe('erikoisjoukkojen näppäimet noudattavat vaiheen lupia', () => {
     const m = Object.assign(Object.create(Match.prototype) as object, {
       view: { own: units, buildings: [], spectating: false, climate: undefined, mapKind: 'classic' }, selected: new Set(units.map((u) => u.id)), chosen: [], collected: [], requested: new Map(), wallCrew: new Set(),
       ended: false, menuOpen: false, editor: null, aimMode: null, area: null, placing: null, picking: null, lastAction: null, input: { shift: false }, overlay: {}, lineOrders: new LineOrders(),
-      tutorialState: { permissions }, tutorial: null,
+      tutorialState: { permissions }, tutorial: null, knownAt: () => T.GRASS,
       game: { command: (s: CommandSpec) => sent.push(s) }, audio: { play: none }, hud: { say: (t: string) => said.push(t) }, refresh: none, reload: none,
     }) as unknown as { handleKey(k: string, shift: boolean): boolean; picking: { type: string; spell?: SpellKind } | null; aimMode: string | null };
     return { sent, said, key: (k, shift = false) => m.handleKey(k, shift), picking: () => m.picking?.spell ?? null, aim: () => m.aimMode };
