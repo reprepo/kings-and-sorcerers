@@ -668,6 +668,6 @@ export class Panel {
         [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
       for (const el of [shop.el, shop.detail]) { el.classList.toggle('piilossa', !on); el.inert = !on; }
     });
-    this.buildBox.classList.toggle('yksi', !grouped); // tavoiteruutu neuvoo jo päärakennuksen
+    this.buildBox.classList.toggle('yksi', options.length === 1); // koko rivin levyinen nappi; tutoriaalin ainoa välilehti asetellaan kuten muutkin
   }
 }
