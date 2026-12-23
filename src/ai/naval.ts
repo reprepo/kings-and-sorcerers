@@ -28,7 +28,7 @@ import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, ty
 import { MINUTE, SECOND, centreOf, distanceTo, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace, explore, type Field } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
-import { SEA_TOWER, SPEED, flies, foodOf, hitsSea, isSoldier, valueOf } from './stats';
+import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, hitsSea, isArmed, isSoldier, valueOf } from './stats';
 import { homeTroops, landed, waveCap, type SeaHooks, type War } from './war';
 
 // ---- Saaret ----
@@ -696,7 +696,7 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
       const bold = m.skill.richFirst && settled > 0;
       const far = gap(mine.at, m.home), enemy = gap(mine.at, base), contested = enemy < far * 1.15 ? (bold ? 4 : 14) : 0;
       const wary = X(m, 'a') && settled === 0 && enemy < far * 1.3 ? 40 : 0;
-      const s = -wary + (m.skill.richFirst ? mine.gold / 400 : mine.gold / 1500) - far * 0.5 - Math.max(0, 40 - enemy) * 1.2 - contested - failed * 12;
+      const s = -wary + (m.skill.richFirst ? mine.gold / 400 : mine.gold / 1500) - far * 0.5 - Math.max(0, 40 - enemy) * 1.2 - contested - failed * (X(m, 'e') ? 45 : 12);
       if (s <= score) continue;
       const site = mainSite(m, info.id, mine.at);
       if (!site) continue;
@@ -704,6 +704,16 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
     }
   }
   return best;
+}
+
+/** Kotisaarella on äskettäin nähty uhka. Sivusaaren tai rannikon kahakka ei pysäytä uusien saarten valtaamista. */
+function homeThreat(m: Mind, home: number): boolean {
+  const spots = m.v.buildings.filter((b) => isleOf(m, centreOf(b)) === home).map(centreOf);
+  for (const f of m.foes.values()) {
+    if (m.tick - f.tick > 20 * SECOND || !isArmed(f.kind) || !hitsGround(f.kind)) continue;
+    if (gap(f, m.home) < 17 || spots.some((p) => gap(f, p) < 9)) return true;
+  }
+  return false;
 }
 
 function planSettle(m: Mind, nav: Naval): void {
@@ -724,7 +734,7 @@ function planSettle(m: Mind, nav: Naval): void {
   if (!homeGold && relocate(m, nav, home)) { hold('relocate'); return; }
   if (m.idleIsles.length > 0 && rehome(m, nav)) { hold('rehome'); return; }
   if (settled >= nav.plan && income >= low) { nav.expand = false; nav.saving = false; hold('plan'); return; }
-  if (m.tick - m.alarm < 20 * SECOND) { hold('alarm'); return; }
+  if (m.tick - m.alarm < 20 * SECOND && (!X(m, 'f') || homeThreat(m, home))) { hold('alarm'); return; }
   if (!X(m, 'b') && nav.voyages.some((v) => v.kind === 'invade' && v.phase === 'board')) { hold('invade'); return; }
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
   // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 10,3 / 12,5 / 14,8 min, tavallinen 12 / 15 / 18, helppo 13,3.
