@@ -98,6 +98,18 @@ describe('rakennusvalikon napit', () => {
     expect((shop.detail as unknown as FakeEl).textContent).toContain('Ampuu kaukaa.');
     expect(button.find('kesto')).toBeNull();
   });
+  it('vajaat varat korostetaan hinnassa eikä niistä tule uutta riviä, puuttuva vaatimus saa rivin', () => {
+    const { button, shop } = make(false), note = button.children.find((c) => typeof c !== 'string' && c.tagName === 'small') as FakeEl;
+    expect(button.find('vajaa')).toBeNull();
+    shop.update(offer({ problem: { lacks: ['wood'], missing: { wood: 5 }, text: 'Puuttuu 5 puuta' } }));
+    expect(button.find('vajaa')!.attrs.get('data-laji')).toBe('wood');
+    expect(note.classes).toContain('varat'); // näkyy vain ruudunlukijalle
+    const detail = (): string => (shop.detail as unknown as FakeEl).firstElementChild.textContent.trim();
+    expect(detail()).toBe('Jousimies. Ampuu kaukaa. Puuttuu 5 puuta.');
+    shop.update(offer({ problem: { lacks: [], missing: {}, text: 'Vaatii linnoituksen' } }));
+    expect([button.find('vajaa'), note.classes.includes('varat'), note.textContent]).toEqual([null, false, 'Vaatii linnoituksen']);
+    expect(detail()).toBe('Jousimies. Ampuu kaukaa. Vaatii linnoituksen. Hinta 5030'); // hinta on kuvina: 50 kultaa ja 30 puuta
+  });
 });
 
 it('pitkä rakennuksen nimi tavuttuu yhdyssanan rajalta eikä katkea keskeltä sanaa', () => {

@@ -87,12 +87,12 @@ export function terrainPicture(t: number): HTMLElement {
   return el;
 }
 
-/** Hinta kuvina ja lukuina. Nollat jäävät pois. */
-export function price(o: Partial<Record<IconName, number>>): HTMLElement {
+/** Hinta kuvina ja lukuina. Nollat jäävät pois. lacks = varat, joita on liian vähän: niiden määrä korostetaan. */
+export function price(o: Partial<Record<IconName, number>>, lacks: readonly IconName[] = []): HTMLElement {
   const el = h('span', { class: 'hinta' });
   for (const name of ['gold', 'wood', 'food'] as const) {
     const n = o[name];
-    if (n) el.append(h('span', { 'data-laji': name, 'aria-label': `${n} ${LABELS[name]}` }, icon(name), String(n)));
+    if (n) el.append(h('span', { 'data-laji': name, ...(lacks.includes(name) ? { class: 'vajaa' } : {}), 'aria-label': `${n} ${LABELS[name]}` }, icon(name), String(n)));
   }
   return el;
 }

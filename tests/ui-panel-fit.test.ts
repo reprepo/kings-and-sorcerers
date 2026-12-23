@@ -1,4 +1,4 @@
-// Paneelin leveyden haku (PanelFit) ilman selainta: asettelu on pieni malli, jossa rakennusvalikko mahtuu vain rakentajan asetteluun.
+// Paneelin asettelun haku (PanelFit) ilman selainta: asettelu on pieni malli, jossa sisällön korkeus riippuu nurkan luokista.
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { PanelFit } from '../src/ui/panel-fit';
 
@@ -14,27 +14,54 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-it('valinnan poisto ei vaihda työläisten paneelia huonompaan asetteluun', () => {
-  const classes = new Set<string>();
+/** Paneeli, johon mahtuu 388 pikseliä. need = sisällön korkeus nurkan luokilla. */
+function model(builder: boolean, need: (classes: Set<string>) => number) {
+  const classes = new Set<string>(), state = { hidden: false, text: '5 valittuna', builder };
   const corner = {
     isConnected: true, offsetHeight: 393, parentElement: null,
-    classList: { add: (...c: string[]) => { for (const x of c) classes.add(x); }, remove: (...c: string[]) => { for (const x of c) classes.delete(x); } },
+    classList: { add: (...c: string[]) => { for (const x of c) classes.add(x); }, remove: (...c: string[]) => { for (const x of c) classes.delete(x); }, contains: (c: string) => classes.has(c) },
   };
-  let hidden = false, text = '5 valittuna';
-  const height = (): number => (hidden ? 0 : 331);
   const box = {
     isConnected: true, clientHeight: 388,
-    get offsetHeight() { return height(); },
-    get scrollHeight() { return hidden ? 0 : classes.has('rakentaja') ? 331 : 566; },
-    get textContent() { return text; },
-    querySelectorAll: (q: string) => (q === '[hidden]' && hidden ? [1] : []),
-    querySelector: (q: string) => (q === '.rakenna' ? { get offsetHeight() { return height(); } } : null),
+    get offsetHeight() { return state.hidden ? 0 : 331; },
+    get scrollHeight() { return state.hidden ? 0 : need(classes); },
+    get textContent() { return state.text; },
+    querySelectorAll: (q: string) => (q === '[hidden]' && state.hidden ? [1] : []),
+    querySelector: (q: string) => (q.startsWith('.rakenna') && state.builder ? {} : null),
   };
-  const fit = new PanelFit(corner as unknown as HTMLElement), select = (): void => fit.update(box as unknown as HTMLElement, 'worker');
-  select();
-  expect([...classes]).toEqual(['leveys-3', 'rakentaja']);
-  hidden = true; clock += 1000; resized(); // valinta poistuu, ja tarkkailija huomaa koon muutoksen
-  expect([...classes]).toEqual(['leveys-3', 'rakentaja']);
-  hidden = false; clock += 1000; text = '8 työläistä valittuna'; resized(); select();
-  expect([...classes]).toEqual(['leveys-3', 'rakentaja']);
+  const fit = new PanelFit(corner as unknown as HTMLElement);
+  return { classes, state, select: (): void => { clock += 1000; fit.update(box as unknown as HTMLElement, 'valinta'); } };
+}
+
+it('rakentajan paneeli ei levene sivulle, vaikka mikään asettelu ei mahtuisi', () => {
+  const p = model(true, () => 9999);
+  p.select();
+  expect([...p.classes]).toEqual(['rakentaja', 'tiivein-1', 'tiivein-2']);
+});
+
+it('rakentajan paneeli tiivistyy vain sen verran kuin on pakko', () => {
+  for (const [need, want] of [[300, ['rakentaja']], [500, ['rakentaja', 'tiivein-1']]] as const) {
+    const p = model(true, (c) => (c.has('tiivein-1') ? 380 : need));
+    p.select();
+    expect([...p.classes]).toEqual(want);
+  }
+});
+
+it('sotilaiden paneeli levenee yhä, ja asettelu vaihtuu, kun rakennusvalikko katoaa samasta valinnasta', () => {
+  const p = model(true, (c) => (c.has('leveys-2') ? 331 : 566));
+  p.select();
+  expect(p.classes.has('leveys-2')).toBe(false);
+  p.state.builder = false;
+  p.select();
+  expect([...p.classes]).toEqual(['leveys-2', 'kapeat']);
+});
+
+it('valinnan poisto ei vaihda työläisten paneelia huonompaan asetteluun', () => {
+  const p = model(true, (c) => (c.has('tiivein-1') ? 331 : 566));
+  p.select();
+  expect([...p.classes]).toEqual(['rakentaja', 'tiivein-1']);
+  p.state.hidden = true; clock += 1000; resized(); // valinta poistuu, ja tarkkailija huomaa koon muutoksen
+  expect([...p.classes]).toEqual(['rakentaja', 'tiivein-1']);
+  p.state.hidden = false; clock += 1000; p.state.text = '8 työläistä valittuna'; resized(); p.select();
+  expect([...p.classes]).toEqual(['rakentaja', 'tiivein-1']);
 });

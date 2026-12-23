@@ -144,6 +144,7 @@ class QueueList {
     const key = `${first}|${labels.join('|')}`;
     if (this.list.dataset.key === key) return;
     this.list.dataset.key = key;
+    setAttr(this.el, 'title', labels.map((t, n) => `${first + n}. ${t}`).join('\n')); // rakentajan paneelissa jono on yhdellä rivillä
     this.list.replaceChildren(...labels.map((t, n) => h('li', {}, `${first + n}. ${t}`)));
   }
 }
