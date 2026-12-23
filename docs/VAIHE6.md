@@ -1236,16 +1236,16 @@ Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, si
 
 | Siemen | Ennen (min) | Jälkeen (min) |
 |---|---|---|
-| saari21 | ei ratkennut | 22,8 |
-| saari22 | 20,6 | 20,6 |
+| saari21 | ei ratkennut | ei ratkennut |
+| saari22 | 20,6 | 20,0 |
 | saari23 | ei ratkennut | 29,5 |
-| saari24 | 38,7 | 35,8 |
+| saari24 | 38,7 | ei ratkennut |
 | saari25 | 41,9 | 31,1 |
-| saari26 | 23,6 | 25,5 |
-| **Ratkesi** | **4/6** | **6/6** |
-| **Ratkenneiden keskiarvo** | **31,2** | **27,6** |
+| saari26 | 23,6 | 32,5 |
+| **Ratkesi** | **4/6** | **4/6** |
+| **Ratkenneiden keskiarvo** | **31,2** | **28,3** |
 
-Raja täyttyy. Kuusi ottelua ei riitä osoittamaan, että ottelut lyhenivät. Ottelut paljastivat kaksi vikaa, jotka korjattiin ennen näitä lukuja:
+Raja täyttyy. Ottelut eivät osoita hyötyä eivätkä haittaa: kehityksen aikana sama siemen saattoi ratketa tai jäädä ratkeamatta pienestä korjauksesta (välivaiheessa ratkesi 6/6). Ottelut on pelattu ennen kuin haaraan yhdistettiin mainin muutos pyyhityn tukikohdan arvauksiin. Ne paljastivat kaksi vikaa, jotka korjattiin ennen näitä lukuja:
 
 - **Tekoälyn siirtokäsky osui rantaveteen**, ja jousimiehet jäivät sinne seisomaan (saari21: yli 3 000 yksikkösekuntia). Nyt tekoäly siirtää maalin viereiseen maaruutuun (`ashore`, `src/ai/mind.ts`).
 - **Jään sulaminen jätti joutilaat veteen**, koska niiden oma paikka oli ollut jäällä. Nyt ne nousevat itse, myös kun laiva särkee jään tai joukko on sulamisen hetkellä muualla (`staysAfloat` ja `postsAshore`, `src/sim/climate.ts`). saari23:ssa miekkamies seisoi sen takia vedessä 393 sekuntia.
