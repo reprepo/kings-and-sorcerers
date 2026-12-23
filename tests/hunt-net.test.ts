@@ -3,12 +3,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { createAi } from '../src/ai/index';
 import { LobbyClient, type TokenStore } from '../src/net/client';
+import { parseClientMessage } from '../src/net/protocol';
 import { startHost, type Host } from '../src/server/host';
 import { createMatch } from '../src/sim/game';
-import type { GameView } from '../src/sim/types';
+import type { GameView, OwnView, Vec } from '../src/sim/types';
 import { shortage, waitingInfo } from '../src/ui/economy';
 import { NetState } from '../src/ui/net-hud';
 import { chatSeat } from '../src/ui/online';
+import { buildSpecs, gateFirstSteps, type Step } from '../src/ui/queue';
 
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
@@ -77,4 +79,12 @@ describe('huoneessa on suljettu paikka välissä', () => {
     expect(chatSeat(b.state, b.state.game!.seat)).toBe(by);
     expect(chatSeat(c.state, c.state.game!.seat)).not.toBe(by);
   }, 40_000);
+});
+
+describe('suuret käskyt menevät perille myös verkossa', () => {
+  const worker = { id: 1, kind: 'worker', live: true, x: 5, y: 5, hp: 1, maxHp: 1, team: 0, state: 'idle' } as unknown as OwnView;
+  const tiles = (n: number): Vec[] => Array.from({ length: n }, (_, i) => ({ x: 10 + (i % 80), y: 10 + Math.floor(i / 80) * 4 }));
+  const passes = (steps: Step[]): boolean => buildSpecs([worker], steps, false, 160).every((spec) => parseClientMessage(JSON.stringify({ t: 'cmd', spec })) !== null);
+  it('portti 240 ruudun keskeneräiseen muuriin', () => expect(passes(gateFirstSteps({ intent: { type: 'build', building: 'gate', at: { x: 10, y: 10 } } }, [], [], tiles(240)))).toBe(true));
+  it('Shift-jonossa 200 käskyä', () => expect(passes(tiles(200).map((at): Step => ({ intent: { type: 'move', at } })))).toBe(true));
 });
