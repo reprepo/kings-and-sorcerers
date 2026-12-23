@@ -69,7 +69,7 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'seis, valitse samanlaiset, kysy tilanne, palaa kotiin kun valmis'],
       ['L, Shift + L, D', 'käytöstila seuraava/edellinen (Älä hyökkää → Puolustaudu → Hyökkää vapaasti), pidä paikka'],
       ['Klikkaus käytöstilanappiin', 'vasen: seuraava tila, oikea: edellinen'],
-      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus'],
+      ['G, W, I, R, D', 'työläiset: hae kultaa, hae puuta, auta rakentamaan, korjaa, pura rakennus (G ja W vievät kuorman, kun työläinen kantaa sitä)'],
       ['X', 'työmaa: peru rakentaminen'],
       ['Z, X, V', 'rakennusvälilehdet: Perus, Kehitys, Puolustus (ja rakennuksen näppäin)'],
       ['R, L, Q', 'rakennus: kokoontumispiste, nollaa lippu, jono/kiintiö-tila'],
@@ -97,6 +97,8 @@ function keys(): readonly HelpRow[] {
       ['Shift + klikkaus', 'lisää valintaan tai poista siitä (joukot tai samanlaiset rakennukset)'],
       ['2× klikkaus', 'valitse kaikki samanlaiset joukot tai rakennukset ruudulta; käsky menee jokaiselle valitulle rakennukselle'],
       ['Shift + käsky', 'lisää jonoon, jono lähtee, kun nostat Shiftin'],
+      ['Shift + klikkaus jonossa olevaan rakennukseen', 'poista se jonosta'],
+      ['Välilyönti + käsky', 'tee heti, jono jatkuu sen jälkeen'],
       ['Nuolet, välilyönti', 'siirrä karttaa, näytä päärakennus'],
       ['Pause, Esc, + ja −', 'tauko, valikko, nopeus'],
       ['Enter', 'kirjoita viesti tai komento (/help näyttää komennot)'],
@@ -111,7 +113,7 @@ function keys(): readonly HelpRow[] {
       ['S, Q, C, H', 'stop, select similar, check status, return home when done'],
       ['L, Shift + L, D', "next/previous stance (Don't attack → Defend → Fire at will), hold position"],
       ['Click the stance button', 'left: next stance, right: previous'],
-      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle'],
+      ['G, W, I, R, D', 'workers: gather gold, gather wood, help build, repair, dismantle. G and W return the load when workers carry one'],
       ['X', 'construction site: cancel'],
       ['Z, X, V', 'build tabs: Basic, Tech, Defense (then building key)'],
       ['R, L, Q', 'building: set rally point, clear rally, queue/quota mode'],
@@ -139,6 +141,8 @@ function keys(): readonly HelpRow[] {
       ['Shift + click', 'add to or remove from selection (units or buildings of the same type)'],
       ['2× click', 'select all similar units or buildings on screen; every selected building gets the order'],
       ['Shift + order', 'add to queue; sent when you release Shift'],
+      ['Shift + click a queued building', 'remove it from the queue'],
+      ['Space + order', 'do it now, the queue continues afterwards'],
       ['Arrow keys, Space', 'pan map, center on main building'],
       ['Pause, Esc, + and −', 'pause, menu, speed'],
       ['Enter', 'write a chat message or a command (/help lists the commands)'],
@@ -723,8 +727,8 @@ export class StartMenu {
           this.mapKindHelp,
           h('span', { class: 'otsake' }, tr('Map size', 'Kartan koko')),
           this.mapSize.el,
-          h('p', { class: 'selitys' }, tr('Large ~3×, very large 4×, and massive 9× (3× side) compared to medium.', 'Suuri ~3×, hyvin suuri 4× ja massiivinen 9× (3× sivu) keskikokoon verrattuna.')),
-          h('label', { for: 'seed' }, tr('Seed', 'Karttakoodi')),
+          h('p', { class: 'selitys' }, tr('Area compared to medium: large 3×, very large 4×, massive 9×.', 'Pinta-ala keskikokoon verrattuna: suuri 3×, hyvin suuri 4×, massiivinen 9×.')),
+          h('label', { for: 'seed' }, tr('Map seed', 'Karttakoodi')),
           h('div', { class: 'seed-rivi' }, this.seed, rollSeed),
         ),
         h('div', { class: 'ottelu-sarake' },
@@ -836,7 +840,7 @@ export class StartMenu {
 
   /** 4) Tutoriaalin valinta: Perusteet, Erikoisjoukot tai Saaristo ja puoli. */
   private buildTutorialModal(): HTMLElement {
-    this.tutorialCloseBtn = button(tr('Back', 'Takaisin'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
+    this.tutorialCloseBtn = button(tr('Close', 'Sulje'), () => this.closeModal(), { cls: 'paanappi modaali-sulje' });
     const part = this.tutorial?.current ?? 'basics'; // kielen vaihto ei muuta valintaa
     this.tutorial = new TutorialChooser((f, p) => {
       if (this.isBusy) return;
@@ -1039,7 +1043,7 @@ export class PauseMenu {
         h('span', { class: 'otsake' }, tr('Language', 'Kieli')), this.languagePicker.el),
       h('div', { class: 'pino' },
         h('span', { class: 'otsake' }, tr('Display', 'Näyttö')), fullscreenButton(), ...names.parts,
-        h('p', { class: 'seed' }, tr('Seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
+        h('p', { class: 'seed' }, tr('Map seed ', 'Karttakoodi '), h('code', {}, this.seed), copyButton(() => this.seed)),
         sureButton(tr('Restart same map', 'Aloita sama kartta alusta'), tr('End this match and restart?', 'Lopetetaanko ja aloitetaan alusta?'), this.act.restart),
         sureButton(tr('Quit match', 'Lopeta ottelu'), tr('Quit for good? Click again.', 'Lopetetaanko varmasti? Klikkaa uudestaan.'), this.act.quit)));
     const card = matchMenuCard(tr('Paused', 'Tauko'), tr('Menu', 'Valikko'), this.first, menu, this.map, this.pages?.current ?? 0);
@@ -1096,7 +1100,7 @@ export class EndScreen {
         h('p', { class: 'johdanto' }, o.reason),
         fi
           ? h('p', {}, 'Kesto ', h('strong', {}, formatTime(o.tick)), ', puoli ', h('strong', {}, FACTION_NAMES[o.faction]), ', karttakoodi ', h('code', {}, o.seed))
-          : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', seed ', h('code', {}, o.seed)),
+          : h('p', {}, 'Duration ', h('strong', {}, formatTime(o.tick)), ', faction ', h('strong', {}, FACTION_NAMES[o.faction]), ', map seed ', h('code', {}, o.seed)),
         ...(o.note ? [h('p', { class: 'dev-huomautus' }, o.note)] : []),
         this.lies,
         h('div', { class: 'pino' }, ...(o.first ? [o.first] : []), this.truth, ...o.actions),

@@ -25,6 +25,7 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
     case 'patrol': return { kind: 'move', points: [clampToMap(i.at, mapSize)], patrol: true };
     case 'attack': return { kind: 'attack', points: [clampToMap(i.at, mapSize)], ...(i.targetId === undefined ? {} : { targetId: i.targetId }), ...(i.own ? { own: true } : {}), ...(i.ground ? { ground: true } : {}), ...(areaRadius ? { areaRadius } : line ? { line } : {}) };
     case 'gather': return { kind: 'gather', points: [clampToMap(i.at, mapSize)], ...(areaRadius ? { areaRadius, resource: i.what } : {}) };
+    case 'deliver': return { kind: 'deliver', points: [clampToMap(i.at, mapSize)], ...(i.buildingId ? { buildingId: i.buildingId } : {}), ...(i.what ? { resource: i.what } : {}) };
     case 'build': return { kind: 'build', points: buildTiles(i), building: i.building };
     case 'assist': case 'repair':
       return areaRadius
@@ -48,15 +49,16 @@ const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)
     : i.type === 'follow' ? units.filter((u) => isCommandable(u) && u.id !== i.targetId)
     : i.type === 'board' ? recipients(units, 'board').filter((u) => u.id !== i.targetId)
+    : i.type === 'deliver' ? recipients(units, 'deliver').filter((u) => !i.what || u.carrying === i.what)
     : i.type === 'attack' && i.own ? recipients(units, 'attack').filter((u) => u.id !== i.targetId) // kohde ei hyökkää itseensä
     : i.type === 'attack' && i.ground ? recipients(units, 'ground') // maahan ampuminen koskee vain räjähtäviä ampujia
     : recipients(units, i.type, i.type === 'build' ? i.building : undefined));
 
 /**
  * Käskyt, jotka vievät vaiheet valituille. Joukot, joille sopivat samat vaiheet, saavat yhteisen käskyn,
- * joten samanlaisille joukoille syntyy aina vain yksi.
+ * joten samanlaisille joukoille syntyy aina vain yksi. where: false = korvaa jonon, true = jonon perään, 'first' = jonon edelle.
  */
-export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], append: boolean, mapSize = MAP_SIZE): CommandSpec[] {
+export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], where: boolean | 'first', mapSize = MAP_SIZE): CommandSpec[] {
   const fits = steps.map((s) => new Set(doers(units, s.intent).map((u) => u.id)));
   const groups = new Map<string, { units: OwnView[]; intents: StepIntent[] }>();
   for (const u of units) {
@@ -77,7 +79,7 @@ export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], ap
       if (!armed) delete q.fight;
       return q;
     });
-    return { unitIds: g.units.map((u) => u.id), ...first!, ...(then.length ? { then } : {}), ...(append ? { append: true } : {}) };
+    return { unitIds: g.units.map((u) => u.id), ...first!, ...(then.length ? { then } : {}), ...(where === 'first' ? { first: true } : where ? { append: true } : {}) };
   });
 }
 
@@ -114,19 +116,52 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
 const footprintsOverlap = (ax: number, ay: number, as: number, bx: number, by: number, bs: number): boolean =>
   ax < bx + bs && bx < ax + as && ay < by + bs && by < ay + as;
 
-/** Osuuko uusi rakennus jonoon jo kerätyn tai työläisille jo käsketyn päälle. */
+const planOverlaps = (p: { kind: BuildingKind; x: number; y: number }, kind: BuildingKind, at: Vec): boolean =>
+  footprintsOverlap(at.x, at.y, BUILDINGS[kind].size, p.x, p.y, BUILDINGS[p.kind].size);
+
+/**
+ * Osuuko uusi rakennus jonoon jo kerätyn tai valituille itselleen jo käsketyn päälle. Muiden työläisten jono ei varaa paikkaa:
+ * kuka tahansa saa rakentaa siihen heti.
+ */
 export function overlapsQueued(
   steps: readonly Step[],
   kind: BuildingKind,
   at: Vec,
   result: PlaceResult,
   planned?: readonly PlannedBuildView[],
+  builders?: ReadonlySet<number>,
 ): PlaceResult {
-  const size = BUILDINGS[kind].size;
-  const hitStep = steps.some(({ intent: i }) => i.type === 'build'
-    && buildTiles(i).some((t) => footprintsOverlap(at.x, at.y, size, t.x, t.y, BUILDINGS[i.building].size)));
-  const hitPlanned = planned?.some((p) => footprintsOverlap(at.x, at.y, size, p.x, p.y, BUILDINGS[p.kind].size)) ?? false;
+  const hitStep = steps.some(({ intent: i }) => i.type === 'build' && buildTiles(i).some((t) => planOverlaps({ kind: i.building, x: t.x, y: t.y }, kind, at)));
+  const hitPlanned = planned?.some((p) => p.by.some((id) => builders?.has(id)) && planOverlaps(p, kind, at)) ?? false;
   return hitStep || hitPlanned ? 'blocked' : result;
+}
+
+/** Jonon rakennukset, jotka eivät jää uuden rakennuksen alle. Alle jäävät raukeavat, joten ne eivät myöskään varaa kultaa. */
+export const plannedBeside = (planned: readonly PlannedBuildView[] | undefined, kind: BuildingKind, tiles: readonly Vec[]): PlannedBuildView[] =>
+  (planned ?? []).filter((p) => !tiles.some((t) => planOverlaps(p, kind, t)));
+
+/** Valittujen omassa jonossa oleva rakennus pisteen kohdalla. Muiden työläisten jonoon ei kosketa. */
+export function plannedAt(planned: readonly PlannedBuildView[] | undefined, p: Vec, selected: ReadonlySet<number>): { building: BuildingKind; x: number; y: number; by: number[] } | null {
+  for (const { kind, x, y, by } of planned ?? []) {
+    const { size } = BUILDINGS[kind], mine = by.filter((id) => selected.has(id));
+    if (mine.length > 0 && p.x >= x && p.y >= y && p.x < x + size && p.y < y + size) return { building: kind, x, y, by: mine };
+  }
+  return null;
+}
+
+/** Shiftillä kerätyt vaiheet ilman pisteen kohdalla olevaa rakennusta, tai null, jos siinä ei ole kerättyä rakennusta. */
+export function uncollect(steps: readonly Step[], p: Vec): Step[] | null {
+  for (let n = steps.length - 1; n >= 0; n--) {
+    const { intent: i } = steps[n]!;
+    if (i.type !== 'build') continue;
+    const { size } = BUILDINGS[i.building], tiles = buildTiles(i);
+    const left = tiles.filter((t) => p.x < t.x || p.y < t.y || p.x >= t.x + size || p.y >= t.y + size);
+    if (left.length === tiles.length) continue;
+    const { tiles: _, ...one } = i;
+    const rest: Step[] = left.length ? [{ ...steps[n]!, intent: { ...one, at: left[0]!, ...(left.length > 1 ? { tiles: left } : {}) } }] : [];
+    return [...steps.slice(0, n), ...rest, ...steps.slice(n + 1)];
+  }
+  return null;
 }
 
 export interface QueuedBuildGhost { kind: BuildingKind; x: number; y: number; affordable: boolean }
@@ -150,7 +185,10 @@ export function queuedBuildGhosts(
     if (!resources.free) { remGold -= cost.gold; remWood -= cost.wood; }
     ghosts.push({ kind, x, y, affordable: ok });
   };
-  if (planned) for (const p of planned) add(p.kind, p.x, p.y);
+  // Toisen työläisen jonossa oleva jää pois, kun samaan paikkaan kerätään jotain muuta.
+  const under = (p: PlannedBuildView): boolean => collected.some(({ intent: i }) => i.type === 'build'
+    && buildTiles(i).some((t) => (i.building !== p.kind || t.x !== p.x || t.y !== p.y) && planOverlaps(p, i.building, t)));
+  if (planned) for (const p of planned) if (!under(p)) add(p.kind, p.x, p.y);
   for (const s of collected) {
     if (s.intent.type !== 'build') continue;
     for (const t of buildTiles(s.intent)) add(s.intent.building, t.x, t.y);
@@ -163,7 +201,9 @@ export function queuedBuildGhosts(
 
 // ---- Näyttäminen ----
 const buildLabel = (b: BuildingKind): string => `${tr('Build', 'Rakenna')} ${buildingInline(b)}`;
-const gatherLabel = (what: Resource | null): string =>
+export const returnLabel = (what?: Resource | null): string =>
+  (what === 'gold' ? tr('Return gold', 'Palauta kulta') : what === 'wood' ? tr('Return wood', 'Palauta puu') : tr('Return load', 'Palauta kuorma'));
+export const gatherLabel = (what: Resource | null): string =>
   (what === 'gold' ? tr('Gather gold', 'Hae kultaa') : what === 'wood' ? tr('Gather wood', 'Hae puuta') : tr('Gather resources', 'Hae resursseja'));
 
 export function stepLabel(i: StepIntent): string {
@@ -174,6 +214,7 @@ export function stepLabel(i: StepIntent): string {
     case 'patrol': return fi ? 'Partioi' : 'Patrol';
     case 'attack': return i.own ? (i.own === 'ally' ? (fi ? 'Hyökkää liittolaiseen' : 'Attack ally') : (fi ? 'Tuhoa oma' : 'Destroy own')) : i.areaRadius ? (i.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : i.line ? (fi ? 'Hyökkää linjaan' : 'Attack in line') : i.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return i.areaRadius ? `${gatherLabel(i.what)} (${fi ? 'alue' : 'area'})` : gatherLabel(i.what);
+    case 'deliver': return returnLabel(i.what);
     case 'build': return buildLabel(i.building) + (buildTiles(i).length > 1 ? ` × ${buildTiles(i).length}` : '');
     case 'assist': return i.areaRadius ? (fi ? 'Aluerakennus' : 'Area help build') : (fi ? 'Auta rakentamaan' : 'Help build');
     case 'repair': return i.areaRadius ? (fi ? 'Aluekorjaus' : 'Area repair') : (fi ? 'Korjaa' : 'Repair');
@@ -197,6 +238,7 @@ function knownLabel(q: Known, places: Places): string {
     case 'move': return q.patrol ? (fi ? 'Partioi' : 'Patrol') : q.fight ? (q.areaRadius ? (fi ? 'Aluetaistelu' : 'Area fight') : (fi ? 'Taistele' : 'Fight')) : (fi ? 'Liiku' : 'Move');
     case 'attack': return q.areaRadius ? (q.ground ? (fi ? 'Raivaa puut alueelta' : 'Clear trees in area') : fi ? 'Aluehyökkäys' : 'Area attack') : q.ground ? (fi ? 'Ammu kohtaan' : 'Attack ground') : (fi ? 'Hyökkää alueelle' : 'Attack area');
     case 'gather': return q.areaRadius ? `${gatherLabel(q.resource ?? places.resource(q.at))} (${fi ? 'alue' : 'area'})` : gatherLabel(places.resource(q.at));
+    case 'deliver': return returnLabel(q.resource);
     case 'build': {
       const b = q.building ?? places.building(q.at);
       return b ? buildLabel(b) : (fi ? 'Rakenna' : 'Build');

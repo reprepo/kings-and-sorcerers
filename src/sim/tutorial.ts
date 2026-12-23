@@ -387,7 +387,7 @@ export class TutorialDirector {
     if (spec.kind === 'move' && !cmds.move) return false;
     if (spec.kind === 'stop' && !cmds.stop) return false;
     if (spec.kind === 'attack' && !cmds.attack) return false;
-    if (spec.kind === 'gather' && !cmds.gather) return false;
+    if ((spec.kind === 'gather' || spec.kind === 'deliver') && !cmds.gather) return false;
     if (spec.kind === 'assist' && !cmds.assist) return false;
     if (spec.kind === 'repair' && !cmds.repair) return false;
     if (spec.kind === 'follow' && !cmds.follow) return false;
@@ -406,7 +406,8 @@ export class TutorialDirector {
       && spec.shieldWall === undefined
       && spec.land === undefined
       && spec.trap === undefined
-      && spec.trapAll === undefined;
+      && spec.trapAll === undefined
+      && spec.unqueue === undefined;
     if (isQuery && !cmds.query) return false;
     if ((spec.stance !== undefined || spec.hold !== undefined) && !cmds.stance) return false;
     if ((spec.patrol || spec.then?.some((s) => s.patrol)) && !cmds.patrol) return false;
@@ -418,7 +419,7 @@ export class TutorialDirector {
     if ((spec.land !== undefined && !cmds.land) || (spec.pigeon && !cmds.pigeon)) return false;
     if ((spec.trap !== undefined || spec.trapAll !== undefined) && !cmds.trap) return false;
     if (spec.line && spec.line.length >= 2 && !cmds.formation) return false;
-    if ((spec.append || (spec.then && spec.then.length > 0)) && !cmds.queue) return false;
+    if ((spec.append || spec.first || spec.unqueue || (spec.then && spec.then.length > 0)) && !cmds.queue) return false;
 
     // Kirjataan pelaajan tekemät erikoistoiminnot
     if (spec.line && spec.line.length >= 2) this.didFormation = true;
