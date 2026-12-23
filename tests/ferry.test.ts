@@ -9,7 +9,7 @@ import { T, TPS, idx, type CommandSpec, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
 import type { Unit } from '../src/sim/world';
 import { holdLine } from '../src/ui/panel-text';
-import { clickMates } from '../src/ui/queue';
+import { buildSpecs, carriersLast, clickMates } from '../src/ui/queue';
 import { arena, gap, type Arena } from './arena';
 
 // Saari A (oma) x 4..30, saari B x 46..80 (salmi 31..45), vihollisen saari C oikeassa alakulmassa.
@@ -576,6 +576,19 @@ describe('autolautta', () => {
     if (wait) a.run(wait);
     a.command({ unitIds: rest, kind: 'move', points: [centreOf(main)], ferry: true, party: full });
     a.until(() => a.me.gold > before[0] && a.me.wood > before[1] && (!idle || (empty.x < 31 && empty.aboard === 0)), 240 * TPS);
+  }, 240_000);
+
+  it.each([[true, false], [true, true], [false, false], [false, true]])('kantajat ja valittu kuljetuslaiva: järjestys, jossa ne on koulutettu, ei vaikuta (laiva ensin: %s, tyhjä mukana: %s)', (first, idle) => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!;
+    const early = first ? a.put(0, 'transportShip', 33.5, 16.5) : null, us = [0, 1, ...(idle ? [2] : [])].map((i) => a.put(0, 'worker', 50.5 + i, 18.5)), ship = early ?? a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    us[0].carrying = 'gold'; us[1].carrying = 'wood';
+    a.run(1);
+    const ids = new Set([ship.id, ...us.map((u) => u.id)]);
+    const given = buildSpecs(a.view().own.filter((u) => ids.has(u.id)), [{ intent: { type: 'deliver', buildingId: main.id, at: centreOf(main) }, othersMove: true }], false);
+    const specs = given.map((s): CommandSpec => ({ ...s, ferry: true, party: clickMates(s, given, a.view().buildings) }));
+    for (const s of carriersLast(specs, new Set([ship.id]))) a.command(s);
+    a.until(() => us.every((u) => u.x < 31 && u.aboard === 0 && !u.carrying), 240 * TPS);
   }, 240_000);
 
   it('korjaajat ja valittu kuljetuslaiva: laiva hakee korjaajat eikä lähde tyhjänä', () => {

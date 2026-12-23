@@ -85,6 +85,7 @@ Kentauri, griippiratsastaja, ruutikärry, miinalaiva, säävelho ja manaaja vaat
 * **Raivaus:** miinalaiva huomaa vihollisen miinat **4 ruudun** päästä ja kerää ne pois.
 * **Talvella** reunajään alle jääneet miinat eivät räjähdä. Kevään jäänlähtö ei vaikuta miinoihin.
 * **Merkit kartalla:** tiedustelija ja sukellusvene piirtävät löytämänsä miinat karttaan. Velho voi siis väärentää karttaan myös **olemattoman miinakentän**.
+* Kun väärentäjä maalaa miinan ruudun muuksi kuin vedeksi tai lisää sen päälle rakennuksen, miina poistuu piirroksesta.
 * Laivat kiertävät miinat, jotka ovat pelaajan omalla kartalla. Väärennetty miinakenttä ohjaa siis laivaston toista reittiä. *(ehdotus)*
 * Miinalaiva on aseeton.
 
