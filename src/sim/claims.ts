@@ -4,7 +4,7 @@ import type { Belief, Ghost } from './belief';
 import { canAutocast } from './data';
 import { canDo, withoutBuild } from './orders';
 import { homePoint, stepLeg, workRound } from './places';
-import { resumedTrip, stopOf, tripWithout, type Trip } from './routes';
+import { lifts, resumedTrip, stopOf, tripWithout, type Trip } from './routes';
 import type { Vec } from './types';
 import { STATS, wayOf } from './units';
 import { dist, vec, type Courier, type CourierTarget, type Order, type Report, type RouteLeg, type Step, type Unit, type World } from './world';
@@ -82,6 +82,7 @@ const tripFor = (g: Ghost, s: Step, from: Vec): Trip => ({
   id: s.id, kind: s.kind === 'attack' ? 'attack' : 'move', way: wayOf(g), map: s.chart, from: vec(from),
   points: [...s.points.slice(0, -1).map(vec), vec(s.slots.get(g.id) ?? s.points[s.points.length - 1]!)], dest: vec(s.dest), stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
   ...(s.kind === 'build' && s.site ? { build: { kind: s.site.kind, tiles: (s.tiles ?? [s.site]).map(vec) } } : {}),
+  ...(lifts(s) ? { lift: true } : {}),
 });
 
 /** Käsky, jonka vaihetta haamu tekee. */

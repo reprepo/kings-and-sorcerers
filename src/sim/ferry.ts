@@ -7,7 +7,8 @@
 //   kukaan ole enää tulossa, tai kun viimeisestä noususta (tai saapumisesta) on kulunut FERRY_WAIT. Purun jälkeen lautta jää rantaan.
 //   Jos kukaan ei tullut kyytiin (matkustajat luopuivat tai saivat muun käskyn), lautta palaa lähtöpaikkaansa (ferryEmpty).
 // - lautan uusi käsky perii lautan: matkustajat jatkavat alkuperäistä käskyään kuten ilman lauttaa (kävelevät rantaan), ja
-//   kyydissä jo olevat jäävät kyytiin pelaajan purettaviksi. Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
+//   kyydissä jo olevat jäävät kyytiin pelaajan purettaviksi. Poikkeus: autolautan oma käsky maalle koskee sen kyydissä olevia,
+//   ja lautta purkaa heidät sinne (belief.ts, commandUnits). Matkustajan uusi käsky perii vain sen osuuden: lautta ei odota sitä.
 // - matkustajien käsky lähtee ennen lautan käskyä. Jos sitä ei voi viedä kenellekään (ei viestinviejää), lauttaa ei kutsuta; jos
 //   lautalle ei jää viejää, matkustajat jatkavat ilman sitä. Lautta odottaa vain niitä, joiden käsky on omistajan tiedon mukaan perillä
 //   tai matkalla.
@@ -18,8 +19,12 @@
 // - keruukäsky saarelle, jolla ei ole varastoa: lautta jää työläisten sukkulaksi (ks. Sukkulointi alempana).
 // - saman ryhmän uusi käsky käyttää ryhmän omaa lauttaa: noutoa odottava lautta saa uuden kohteen, ja jo lähtenyt vie
 //   kyydissä olevat uuteen kohteeseen (Redirect). Tiedustelija soutaa itse, joten se ei tarvitse lauttaa.
-// - vapaa = oma, ei käskyä, ei lastia. Laivat ensin (meri on niiden työtä ja niihin mahtuu yhtä paljon), lähin ensin;
-//   ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
+// - seuraaminen: kohde on seurattavan paikka. Kyydissä tai omaa lauttaansa odottavan seurattavan luo mennään sinne, minne se on
+//   menossa. Jos seurattava vaihtaa saarta matkan aikana, lautta kääntyy sen perään (chaseLeader). Jos se tulee matkustajien omalle
+//   saarelle tai sen tiedetään kaatuneen, lauttaa odottavat jatkavat ilman kyytiä (transport.ts, boardStep). Laivaa ja lentävää
+//   seurataan rannalta kuten ennen: niillä ei ole saarta, jonne mennä.
+// - vapaa = oma, ei käskyä, ei lastia. Klikkauksessa itse valittuna oleva tyhjä laiva kelpaa, vaikka se olisi liikkeellä. Laivat
+//   ensin (meri on niiden työtä ja niihin mahtuu yhtä paljon), lähin ensin; ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
 // - vain pelaajan käsky (CommandSpec.ferry) ja vain Saaristossa. Tekoälyllä on omat kuljetuksensa (ai/naval.ts, ai/air.ts).
 // - saaret lasketaan pelaajan kartasta: kaukana tunnetusta maasta oleva tuntematon on vettä (kuten ai/isles.ts).
 import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize } from './data';
@@ -29,7 +34,7 @@ import { findPath } from './path';
 import { computeRegions, sameIsland, shoreAt, seaAt, isSea, type Regions } from './regions';
 import { T, TPS, idx, inMap, mapSizeOf, type FerryDuty, type PlayerId, type UnitKind, type Vec } from './types';
 import { STATS, flies } from './units';
-import { dist, vec, type Building, type Gather, type Unit, type World } from './world';
+import { dist, vec, type Building, type Gather, type Step, type Unit, type World } from './world';
 
 /** Näin kauan lautta odottaa noutorannassa saapumisen tai viimeisen nousun jälkeen. */
 export const FERRY_WAIT = 20 * TPS;
@@ -41,8 +46,9 @@ const BERTH_GAP = 4;      // saman ryhmän lautat pysähtyvät vähintään näi
 
 /** Lautan valinnassa tarvittavat tiedot joukosta (pelaajan tieto, Ghost). */
 export interface Rider { id: number; kind: UnitKind; x: number; y: number; delay?: number } // delay = arvio, montako askelta käskyn vienti kestää
-/** Lautaksi kelpaava kuljetus. load = kyydissä jo olevien paikat (vain ryhmän omalla lautalla), own = palvelee jo tätä ryhmää. */
-export interface Carrier extends Rider { load?: number; own?: boolean }
+/** Lautaksi kelpaava kuljetus. load = kyydissä jo olevien paikat (vain ryhmän omalla lautalla), own = palvelee jo tätä ryhmää,
+ *  picked = on itse valittuna samassa klikkauksessa. */
+export interface Carrier extends Rider { load?: number; own?: boolean; picked?: boolean }
 
 /** Yksi lautta: carrier hakee riders noutopaikasta pickup (kuljetuksen paikka) ja purkaa ne drop-kohdassa.
  *  board = mihin matkustajat kävelevät sitä vastaan, air = ilmakuljetus. */
@@ -242,7 +248,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
   for (const from of [...new Set(want.map((g) => shoreAt(r, g)))]) {
     let left = want.filter((g) => shoreAt(r, g) === from);
     const mid = middle(left), chosen = new Set(group.map((g) => g.id));
-    const near = (a: Carrier, b: Carrier): number => Number(!!b.own) - Number(!!a.own) || Number(chosen.has(b.id)) - Number(chosen.has(a.id)) || dist(a, mid) - dist(b, mid) || a.id - b.id;
+    const near = (a: Carrier, b: Carrier): number => Number(!!b.own) - Number(!!a.own) || Number(!!b.picked || chosen.has(b.id)) - Number(!!a.picked || chosen.has(a.id)) || dist(a, mid) - dist(b, mid) || a.id - b.id;
     const ships = carriers.filter((c) => c.kind === 'transportShip').sort(near), planes = carriers.filter((c) => c.kind === 'airTransport').sort(near);
     const berths: Vec[] = [], drops: Vec[] = [];
     let blind = false;
@@ -380,6 +386,26 @@ export function ferryHold(w: World, c: Unit): boolean {
     if (f.back && c.queue.length === 0) c.queue.unshift(f.back); // pelaajan uusi käsky korvaa paluun kuten minkä tahansa vaiheen
   }
   return true;
+}
+
+/** Minne joukon luo mennään, kun sitä seurataan: sen paikka. Kyydissä tai omaa lauttaansa odottavalla se on sen seuraavan käskyn kohde.
+ *  null = se on kyydissä, eikä kohdetta ole. */
+export function headingOf(at: Vec, aboard: boolean, legs: readonly (Step | null)[]): Vec | null {
+  if (!aboard && !(legs[0]?.kind === 'board' && legs[0].ferry !== undefined)) return at;
+  return legs.find((s) => s && s.kind !== 'board')?.dest ?? (aboard ? null : at);
+}
+export const leaderPlace = (l: Unit): Vec | null => headingOf(l, l.aboard !== 0, [l.current, ...l.queue]);
+
+/** Lautan matkustajat seuraavat joukkoa (Step.escort), ja se on vaihtanut saarta purkupaikan valinnan jälkeen: puretaan sen luona. */
+export function chaseLeader(w: World, c: Unit): void {
+  const s = c.current!, e = s.escort!;
+  if ((w.tick + c.id) % TPS !== 0) return;
+  const l = w.byId.get(e.id), at = l && !l.dead && l.team === c.team ? leaderPlace(l) : null, r = w.regions, to = at ? shoreAt(r, at) : 0;
+  if (!at || to === 0 || sameIsland(r, at, e.at)) return;
+  const sea = seaAt(r, c), drop = c.kind === 'airTransport' ? landing(r, w.ground[c.team], to, at) : sea ? beach(r, w.ground[c.team], to, sea, at, [])?.water : null;
+  if (!drop) return;
+  c.current = { ...s, points: [drop], dest: drop, slots: new Map([[c.id, drop]]), escort: { id: e.id, at: vec(at) } }; // vaihe voi olla yhteinen muiden kanssa
+  if (c.active) { halt(c); c.active = { ...c.active, points: [vec(drop)], leg: 0, center: vec(drop), dest: vec(drop) }; }
 }
 
 /** Lautan oma paluu lähtöpaikkaansa tyhjäksi jäätyään (belief.ts, sendFerry): sen ajan lautta on vapaa uuteen kutsuun. */
