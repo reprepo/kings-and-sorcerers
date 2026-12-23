@@ -462,12 +462,12 @@ function keepsWayOpen(w: World, u: Unit, open: Site[]): Site {
   return open[0];
 }
 
-/** Ruudut, joista pääsee kävellen kotiin (lähimmän oman päärakennuksen viereen), kun closed-alue on rakennettu. null = kotia ei ole. */
+/** Ruudut, joista pääsee kävellen kotiin (lähimmän oman päärakennuksen viereen), kun closed-alue on rakennettu. Jää ei ole reitti, koska se sulaa. null = kotia ei ole. */
 function homeReach(w: World, u: Unit, closed: Rect | null): Uint8Array | null {
   const main = nearestMain(w, u.owner, u);
   if (!main) return null;
   const N = w.mapSize, nav = u.nav, reach = new Uint8Array(N * N), queue = new Int32Array(N * N);
-  const shut = (x: number, y: number): boolean => closed !== null && x >= closed.x && y >= closed.y && x < closed.x + closed.size && y < closed.y + closed.size;
+  const shut = (x: number, y: number): boolean => nav[idx(x, y, N)] === T.ICE || closed !== null && x >= closed.x && y >= closed.y && x < closed.x + closed.size && y < closed.y + closed.size;
   let head = 0, tail = 0;
   for (const t of ringOf(main, 1, N)) {
     const x = t % N, y = Math.floor(t / N);
