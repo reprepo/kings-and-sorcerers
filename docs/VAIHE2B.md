@@ -64,10 +64,21 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 
 ## Rakennukset
 
-- **Lumber mill:** puun voi tuoda myös sinne.
-- **Blacksmith:** kehittää aseita ja haarniskoja kolme tasoa. Aseet: +10 % vahinkoa tasolta, haarniskat: +1,5 panssaria tasolta. Koskee kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
+- **Lumber mill:** puun voi tuoda myös sinne. Se kehittää jousimiesten ja kentaurien jousia ja nuolia.
+- **Blacksmith:** kehittää aseita, haarniskoja ja katapultteja. Aseet ja haarniskat koskevat kaikkia omia taistelujoukkoja, myös kaukaisia. *(oletus)*
+- **Tasoittain kehitettävät:** jokaisessa on kolme tasoa. Taso 2 vaatii fortressin ja taso 3 castlen. Vahinkolisät lasketaan yhteen: nuolet ja katapultit tulevat aseiden tasojen lisäksi. Jouset ja nuolet eivät paranna archer toweria.
+
+  | Kehitys (näppäin) | Missä | Vaikutus tasolta | Kulta / puu tasoilla 1, 2 ja 3 | Aika s |
+  |---|---|---|---|---|
+  | Aseet (W) | Blacksmith | +10 % vahinkoa | 120 / 60, 220 / 120, 350 / 200 | 40, 55, 70 |
+  | Haarniskat (A) | Blacksmith | +1,5 panssaria | 120 / 60, 220 / 120, 350 / 200 | 40, 55, 70 |
+  | Katapultit (C) | Blacksmith | +15 % vahinkoa katapultille | 120 / 100, 200 / 160, 320 / 240 | 40, 55, 70 |
+  | Jouset (B) | Lumber mill | +0,5 ruutua kantamaa jousimiehelle ja kentaurille | 80 / 80, 140 / 140, 220 / 220 | 35, 50, 65 |
+  | Nuolet (A) | Lumber mill | +10 % vahinkoa jousimiehelle ja kentaurille | 80 / 60, 150 / 110, 240 / 170 | 35, 50, 65 |
+
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
-- **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
+- **Kehitykset näkyvät ulospäin:** sepän, lumber millin ja viisaiden tornin valmiit kehitykset näkyvät esineinä valmiin rakennuksen pihalla, sepän ja lumber millin myös tasoittain. Vihollinen näkee ne vain, kun rakennus on juuri nyt hänen näkökentässään. Kartalle jäänyt merkintä ei kerro niitä.
+- **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran, poistuu sitten tornin valikosta ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
 
   | Kehitys | Kulta / puu | Aika | Avaa |
   |---|---|---|---|
@@ -82,7 +93,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Scout tower:** näkee 14 ruudun päähän.
 - **Archer tower:** ampuu 9–13 vahinkoa 1,2 s välein, kantama 7, osuu myös ilmaan.
 - **Cannon tower:** archer towerin päivitys. 30–40 vahinkoa 2,6 s välein, kantama 7, räjähdys (säde 1,25), 1,75× miekkamiehiin ja piirityskoneisiin, osuu maan alle mutta ei ilmaan. Torni ei ammu päivityksen aikana.
-- **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)*
+- **Muuri ja portti:** muuri estää kaikkien kulun, portista pääsevät vain omat. Muuria voi vetää hiirellä monta ruutua kerralla. Portti on Clauden lisäys. *(oletus)* Portin voi tehdä myös kesken rakennettavaan muuriin: se korvaa palan, jota valitut työläiset eivät ole vielä rakentaneet.
 - Edellytykset ovat tiedostossa `data.ts` (`requires`).
 - Muurit ja portit eivät valaise.
 - Torni valitsee kohteensa kuten fire at will -joukko. Se ei tarvitse käskyjä.

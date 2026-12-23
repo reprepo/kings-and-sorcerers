@@ -33,13 +33,13 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 
 | Loitsu | Mana | Kantama | Kesto |
 |---|---|---|---|
-| Mind control, scout tai lähetti | 25 | 6 | 60 s |
+| Mind control, viestintuoja (scout, tiedustelukone, tiedustelulaiva, lähetti, viestikyyhky) | 25 | 6 | 60 s |
 | Mind control, muu joukko | 75 | 6 | 25 s |
 | Näkymättömyys, heikko | 15 | 6 | 40 s |
 | Näkymättömyys, vahva | 50 | 6 | 20 s |
 
-- Mind control ei tehoa kuninkaaseen, minikomentajaan, valejoukkoon eikä lentävään. Maan alla olevaan ei voi loitsia. *(oletus)*
-- **Heikko näkymättömyys:** vihollisen scoutit ja vakoojat eivät näe joukkoa eivätkä piirrä sitä.
+- Mind control ei tehoa kuninkaaseen, minikomentajaan, valejoukkoon eikä lentävään. Lentävistä poikkeuksia ovat viestikyyhky ja tiedustelukone. Maan alla olevaan ei voi loitsia. *(oletus)*
+- **Heikko näkymättömyys:** vihollisen scoutit (myös tiedustelukone ja -laiva) ja vakoojat eivät näe joukkoa eivätkä piirrä sitä.
 - **Vahva näkymättömyys:** kukaan vihollinen ei näe joukkoa eikä ota sitä kohteeksi. Lyönti tai oma loitsu paljastaa sen heti, paitsi että sorcererin mind control ei poista näkymättömyyttä. *(oletus)* Räjähdys osuu myös näkymättömään.
 - Omat näkymättömät näkyvät omistajalle läpikuultavina.
 - Loitsiminen näkyy valon välähdyksenä (`HitView.kind === 'magic'`) kaikille, joiden näkökentässä loitsija ja kohde ovat. Muuta merkkiä siitä ei tule.
@@ -60,6 +60,7 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 - Kun hallittu scout tai vakooja on enintään 6 ruudun päässä hallitsijan sorcererista, sen piirroksen voi avata ja muuttaa sorcererin taialla.
 - **Sorcerer:** muuttaa mitä tahansa ilman kappalerajaa: lisää ja poistaa joukkoja ja rakennuksia ja maalaa maastoa (ruoho, metsä, vuori, vesi, silta, tyhjä). Väärennös ei maksa manaa: riittää, että tiedustelija on otettu hallintaan.
 - **Velhon oppilas:** kun hallitsija on oppilas, piirroksesta näkyy vain 50 ruutua ja sitä voi muuttaa 70 ruutua paikasta, jossa oppilas otti tiedustelijan hallintaan (`PUPIL_FORGE`). Muuten kartasta näkisi suoraan, missä vihollisen tukikohta on. Simulaatio rajaa kartan ennen kuin se lähtee pelaajalle, eikä torjuttu tai hyväksytty muutos kerro mitään näkymättömästä alueesta. Velholla rajoja ei ole.
+- Piirroksesta pyyhitty joukko tai rakennus katoaa vastaanottajan ja hänen liittolaistensa kartalta kokonaan, myös vanha merkintä muualla. Samoin käy sille, mitä heidän kartallaan on tyhjäksi pyyhittyjen ruutujen kohdalla. Mitä scout näki vielä vapauduttuaan, jää voimaan.
 - Väärennös tehdään pelin kartalla hiirellä. Muokkaustilassa kartta näyttää scoutin piirroksen, ja paneelissa ovat työkalut. Peli ei pysähdy.
 - Hallitun scoutin piirros ei tule hallitsijan omalle kartalle itsestään, mutta muokkaustilassa sen näkee. *(oletus)*
 - Jos muokkaus keskeytyy, tehdyt muutokset menevät läpi sellaisinaan: hallinta-aika loppuu, sorcerer jää yli 6 ruudun päähän tai sorcerer kuolee. Sama koskee käskyä. Vain Peru (Esc) hylkää muutokset.
