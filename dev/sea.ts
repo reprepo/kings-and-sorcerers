@@ -36,7 +36,7 @@ const renderer = await Renderer.create(host);
 renderer.reset(N);
 if (!q.has('ink')) renderer.setFullLight(true);
 renderer.setCamera(num('x', N / 2), num('y', N / 2), num('zoom', 1));
-const overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuilding: null, placing: null };
+const overlay: Overlay = { selected: new Set(), dragBox: null, queued: [], hover: null, aim: null, preview: null, flashes: [], selectedBuildings: [], placing: null };
 
 let drag: { x: number; y: number } | null = null;
 host.addEventListener('mousedown', (e) => { drag = { x: e.clientX, y: e.clientY }; });
