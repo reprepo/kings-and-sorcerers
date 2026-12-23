@@ -1,12 +1,11 @@
 // Verkkopelin tekstit ja tilat. Puhdas logiikka, ei DOMia.
 import {
-  CLIMATE_LABELS, MAP_KIND_TEXTS, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
-  TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, onOffLabel, speedLabel, tr, translateNetError,
+  MAP_KIND_TEXTS, MAP_SIZE_NAMES_EN, MAP_SIZE_NAMES_FI, SPECTATOR_MODE_NAMES_EN, SPECTATOR_MODE_NAMES_FI,
+  TEAM_SPAWN_NAMES_EN, TEAM_SPAWN_NAMES_FI, aiLevelLabel, getLang, localizedRecord, speedLabel, tr, translateNetError,
 } from '../i18n';
 import type { LobbyState } from '../net/client';
 import { HOST_RETURN_MS, MAX_SEATS, MAX_SIDE_SEATS, SPECTATOR_MODES, type AiLevel, type EliminatedNotice, type MatchEnd, type Mode, type RoomView, type SeatView } from '../net/protocol';
 import { DEFAULT_SPECTATOR, LARGE_SPAWN_MIN, MAP_SIZES, PLAYER_COLOR_HEX, mapKindFits, sideColors, type ClimatePace, type Faction, type MapKind, type MapSizeKey, type Season, type SpectatorMode, type SpectatorSettings, type Team, type TeamSpawnMode } from '../sim/types';
-import { FACTION_NAMES } from './names';
 
 export const CODE_LENGTH = 5;
 /** Koodi niin kuin palvelin sen lukee: vain isoja kirjaimia. */
@@ -88,8 +87,6 @@ export const climateOf = (r: RoomView): {
   startNight: r.startNight ?? false,
   climatePace: r.climatePace ?? 'normal',
 });
-export const climateSummary = (seasons: boolean, dayNight: boolean): string =>
-  `${CLIMATE_LABELS.seasons}: ${onOffLabel(seasons)}, ${CLIMATE_LABELS.dayNight}: ${onOffLabel(dayNight)}`;
 
 export interface SeatRow {
   seat: number; title: string; note: string; faction: Faction;
@@ -349,4 +346,3 @@ export function rematch(s: Pick<LobbyState, 'connection' | 'room' | 'error'>): {
         : (fi ? 'Uusi ottelu samassa huoneessa ja uudella kartalla.' : 'A new match in the same room on a new map.'),
   };
 }
-export const factionLine = (r: RoomView | null, seat: number): string => { const s = r?.seats[seat]; return s && s.kind !== 'open' ? `${s.name}, ${FACTION_NAMES[s.faction]}` : ''; };

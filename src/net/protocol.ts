@@ -235,10 +235,11 @@ const autocast: Read<NonNullable<CommandSpec['autocast']>> = (v) => {
   return { spell: oneOf<AutoKind>('mindControl', 'heal', 'raiseDead', 'repair')(o.spell), on: bool(o.on) };
 };
 const places = (kind: unknown): Read<Vec[]> => list(point, kind === 'build' || kind === 'mine' ? LIMITS.points : LIMITS.places);
+const STEP_KINDS: readonly QueueStep['kind'][] = ['move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine'];
 const queueStep: Read<QueueStep> = (v) => {
   const o = record(v);
   return {
-    kind: oneOf<QueueStep['kind']>('move', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
+    kind: oneOf(...STEP_KINDS)(o.kind),
     points: places(o.kind)(o.points),
     ...optional<QueueStep>(o, { fight: bool, patrol: bool, ground: bool, own: bool, building, buildingId: id, targetId: id, spell, line: list(point, LIMITS.points), areaRadius, resource: resourceKind }),
   };
@@ -251,7 +252,7 @@ const commandSpec: Read<CommandSpec> = (v) => {
   const o = record(v);
   return {
     unitIds: list(id, LIMITS.units)(o.unitIds),
-    kind: oneOf<CommandSpec['kind']>('move', 'attack', 'stop', 'none', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'cast', 'follow', 'board', 'unload', 'promote', 'mine')(o.kind),
+    kind: oneOf<CommandSpec['kind']>(...STEP_KINDS, 'stop', 'none')(o.kind),
     points: places(o.kind)(o.points),
     ...optional<CommandSpec>(o, {
       stance, hold: bool, fight: bool, patrol: bool, ground: bool, own: bool, returnHome: bool, repeat: bool, burrow: bool, autocast, shieldWall: bool, land: bool, pigeon: bool, ferry: bool, party: list(id, LIMITS.units), trap: bool, trapAll: bool, building, buildingId: id, spell, looks: unitKind,
