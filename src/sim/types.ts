@@ -561,10 +561,23 @@ export interface RevealView {
   seaMines?: { id: number; team: Team; x: number; y: number }[]; // kaikkien merimiinat
   corpses?: CorpseView[];
   spellAreas?: SpellAreaView[];
-  fakeBridgeTiles: number[]; // idx-ruudut, joissa väärennetty silta oli
-  fakeMarks: Vec[];          // väärennetyt joukot
   lies: string[];            // väärennökset lauseina pelaajalle
   lieEntries?: LieMsg[];     // jäsennellyt väärennökset kielen vaihtoa varten
+  fakes?: RevealLie[];       // samat väärennökset kartalla, samassa järjestyksessä kuin lies
+}
+/** Väärennetty tai kumitettu joukko ja rakennus sellaisena kuin se oli piirroksessa. */
+export interface LieUnit { kind: UnitKind; x: number; y: number; faction: Faction; color?: number }
+export interface LieHouse { kind: BuildingKind; x: number; y: number; size: number; faction: Faction; color?: number }
+/** Yhden väärennöksen paikat kartalla. Tyhjät kentät puuttuvat. */
+export interface RevealLie {
+  by?: Team;                 // tekijän puoli katsojan kannalta. Puuttuu alun tiedustelijalta, jonka piirrosta kukaan pelaaja ei väärentänyt
+  color?: number;            // tekijän tunnusväri, kun pelaajia on yli kaksi
+  delivered: boolean;
+  tiles?: number[];          // ruutu ja sen väärä maasto vuorotellen
+  units?: LieUnit[]; goneUnits?: LieUnit[];
+  houses?: LieHouse[]; goneHouses?: LieHouse[];
+  mines?: Vec[]; goneMines?: Vec[]; // merimiinat
+  order?: { kind: LetterView['kind']; from: Vec; to: Vec | null; was: Vec | null }; // to = väärennetty kohde, was = alkuperäinen
 }
 
 // ---- Väärentäminen (docs/VAIHE3.md) ----

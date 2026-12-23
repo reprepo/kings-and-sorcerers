@@ -6,6 +6,7 @@ import { parseClientMessage } from '../src/net/protocol';
 import { emptyChart, mergeChart } from '../src/sim/chart';
 import { forgeSketch, forgeryLies, openSketch } from '../src/sim/deceit';
 import { SEA_MINE, TRAINING } from '../src/sim/data';
+import { revealOf } from '../src/sim/game';
 import { clearMinesOf, minesOf } from '../src/sim/mines';
 import { T, TPS, idx, type MapEdit, type PlayerId, type UnitKind, type Vec } from '../src/sim/types';
 import { STATS } from '../src/sim/units';
@@ -388,6 +389,7 @@ describe('väärennetty kenttä', () => {
     expect(minesOf(a.w, 1)).toEqual([real]); // olematon miina ei vie paikkaa eikä räjähdä
     expect(formatLies(a)).toMatch(/added 2 mines/);
     expect(formatLies(a)).toMatch(/removed 1 mine\b/);
+    expect(revealOf(a.s, 0).fakes).toEqual([{ by: 1, delivered: false, mines: [p(46.5, 35.5), p(48, 35.5)], goneMines: [p(47.5, 45.5)] }]);
   });
 
   it('olematon miina ei räjähdä ja katoaa kartalta, kun laiva käy katsomassa', () => {
