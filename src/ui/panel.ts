@@ -374,6 +374,11 @@ export class Panel {
       this.quick = h('div', { class: 'pergamentti pikavalinnat', role: 'group', 'aria-label': tr('Select units', 'Valitse joukot') },
         button(tr('King', 'Kuningas'), () => act.commander(), { key: QUICK_KEYS.king, help: tr('Selects the king. Click again to center on them.', 'Valitsee kuninkaan. Toinen klikkaus näyttää hänet kartalla.') }),
         this.leaderBtn, this.soldierBtn, this.workerBtn, this.scoutBtn));
+    // Kaksisanaisen nimen viimeinen sana ja näppäin ovat yhdessä: rakentajan paneelissa nimi on silloin aina enintään kaksi riviä (style.css).
+    for (const el of this.quick.querySelectorAll('.nimi')) {
+      const [, first, rest] = /^(\S+ )(\S+ \(.*)$/.exec(el.textContent) ?? [];
+      if (first && rest) el.replaceChildren(first, h('span', { class: 'pari' }, rest));
+    }
     this.fit = new PanelFit(this.el);
   }
 
