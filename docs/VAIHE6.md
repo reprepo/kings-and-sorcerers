@@ -1045,4 +1045,21 @@ Osa pitkistä FFA-otteluista (Classic, 166 × 166) ei ratkennut koskaan: kaikill
 - **Viimeinen hyökkäys oli pois käytöstä.** `lastPush` (`defence.ts`) lähettää kuninkaan ja loput taistelijat liikkeelle juuri tässä tilanteessa, mutta se oli rajattu pois vapaasta ottelusta. Nyt se toimii siinäkin, kun kulta ei ole lisääntynyt 8 minuuttiin (kaksinpelissä 5).
 - **Maksamaton tuote piti armeijan kotona** (`producing`, `war.ts`): rahaton armeija odotti jonossa olevaa tuotetta, johon ei koskaan tullut kultaa. Nyt vain maksettua tuotetta odotetaan.
 
+Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min, molemmat versiot samalta pohjalta (main 73c4331). Sääntö päätettiin ennen ajoa: korjaus kelpaa, jos se ratkaisee enintään 2 ottelua vähemmän kuin main.
+
+| Siemen | Main | Korjaus |
+|---|---|---|
+| h4-f50 | 22,3 | 22,3 |
+| h4-f51 | ei ratkennut | 54,5 |
+| h4-f52 | 25,5 | 25,5 |
+| h4-f53 | 43,9 | 43,9 |
+| h4-f54 | 32,6 | 30,7 |
+| h4-f55 | 41,3 | 46,8 |
+| h4-f56 | 34,7 | 34,7 |
+| h4-f57 | 47,5 | 44,7 |
+| h4-f58 | 55,5 | 52,1 |
+| **Ratkesi** | **8/9** | **9/9** |
+
+Suunnitelluista 12 parista pelattiin 9; h4-f59–f61 jäivät pelaamatta. Sääntö täyttyy, vaikka korjaus häviäisi ne kaikki. Hyöty ratkeamisessa näkyi yhdellä siemenellä. Myös alkuperäiset jumit h4-f0 ja h4-f30 ratkesivat (45,2 ja 45,0 min), mutta niissä oli mukana myös uudempi main.
+
 Kokeiltu ja hylätty: kauas jääneiden sotilaiden kutsuminen kotiin kyyhkyllä, kun viestinviejään ei ole varaa. h4-f0 ei ratkennut sen kanssa 90 minuutissakaan.
