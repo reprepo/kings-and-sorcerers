@@ -26,6 +26,7 @@ export interface Mind {
   readonly guesses: readonly Vec[]; // kaikki arvaukset arvotussa järjestyksessä: näistä foeHomes täytetään uudestaan, kun tukikohta on unohtunut
   forgotAt: number;             // milloin vihollisen tukikohta pyyhkiytyi kartalta, -1 = ei koskaan tai se on sen jälkeen löytynyt
   wiped: { x: number; y: number; tick: number }[]; // mistä ja milloin tukikohta katosi kartalta. Tyhjä, kun vihollinen on sen jälkeen löytynyt
+  lost: { x: number; y: number; tick: number }[];  // samat katoamiset, mutta ne jäävät muistiin, vaikka toinen vihollinen nähdään: niihin matkalla oleva hyökkäys perutaan (war.ts)
   homesFrom: number;            // vain tätä uudempi havainto karsii arvauksen: kun kaikki oli jo nähty tyhjiksi, ne tutkitaan uudestaan
   foeGone: boolean;             // unohtamisen jälkeen kaikki arvaukset on tutkittu turhaan: vihollinen on muualla
   foeHomesChecked: Vec[];       // ehdokkaat, joista on nähty suurin osa eikä mitään löytynyt: ne ovat viimeisenä vuorossa
@@ -82,7 +83,7 @@ export function createMind(game: Game, skill: Skill, dice: Dice): Mind {
   if (foeHomes.length === 0) foeHomes.push({ x: mapSize - start.x, y: mapSize - start.y });
   const m: Mind = {
     game, skill, dice, mapSize, v, tick: v.tick, start, home: start, main: null, mine: null,
-    foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
+    foeHomes, guesses: [...foeHomes], forgotAt: -1, wiped: [], lost: [], homesFrom: -1, foeGone: false, foeHomesChecked: [], front: start, king: null, workers: [], soldiers: [], minis: [],
     land: new Uint8Array(N2).fill(T.UNKNOWN), landAt: new Int32Array(N2).fill(-1), eyes: new Uint8Array(N2), landVersion: 0, chartVersion: -1, wasFrozen: false,
     bridges: new Set(), fields: new Map(), foes: new Map(), foeBuildings: new Map(), clearedFoes: new Map(), clearedBuildings: new Map(), doubts: [], foeSeenAt: -1, homeSpots, homeOwners: new Map(), homeIds: new Map(), ruins: new Map(), ruinsAt: new Map(), combed: [], reserve: { gold: 0, wood: 0 }, outpost: null, alarm: -1e9, asked: new Map(), beaten: false,
     held: new Set(), aboard: new Set(), foeFliers: new Map(), foeAirComplexAt: -1, wings: { tick: -1, used: 0, sent: [], total: 0 },
@@ -408,6 +409,7 @@ function guessHomes(m: Mind, forgot: readonly Vec[]): void {
   if (forgot.length > 0) {
     m.forgotAt = m.tick; m.foeGone = false;
     for (const c of forgot) m.wiped.push({ x: c.x, y: c.y, tick: m.tick });
+    m.lost = [...m.lost.filter((c) => m.tick - c.tick < 10 * MINUTE), ...forgot.map((c) => ({ x: c.x, y: c.y, tick: m.tick }))];
     keepHomes(m, m.guesses.filter((p) => !m.v.allyBuildings.some((b) => gap(centreOf(b), p) < 18) && (foeBy(m, p) || (shareOf(m, p) < 0.9 && forgot.every((c) => gap(c, p) > 16)))));
     if (m.foeHomes.length === 0) searchAgain(m);
   }

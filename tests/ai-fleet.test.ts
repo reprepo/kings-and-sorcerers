@@ -342,6 +342,23 @@ describe('meren hallinta', () => {
     s.view.tick += 10 * TPS; look(m); runNaval(m, nav, null);
     expect(s.orders.some((o) => o.kind === 'repair' && o.targetId === 410)).toBe(true);
   });
+
+  it('laiva, johon ei ylletä rannalta, ajetaan rantaan, eikä samaa turhaa korjausta toisteta', () => {
+    const { s, m, nav } = port('normal', (v) => { v.own.push(ship(v, 410, 'transportShip', 51.5, 78.5, { hp: 100 }), ship(v, 411, 'transportShip', 53.5, 74.5, { hp: 150 })); });
+    const repairs = (id: number): number => s.orders.filter((o) => o.kind === 'repair' && o.targetId === id).length;
+    const until = (f: () => boolean, max: number): void => { for (let i = 0; i < max && !f(); i++) think(s, m, nav, 10); };
+    until(() => repairs(410) > 0, 6);
+    expect(repairs(410)).toBe(1);
+    // Kunto ei parane: laiva saa siirtokäskyn rantaan, ja toinen laiva korjataan sillä välin.
+    until(() => to(s, 410).some((o) => o.kind === 'move') && repairs(411) > 0, 6);
+    const move = to(s, 410).find((o) => o.kind === 'move')!;
+    expect(gap(move.points[0], { x: 51.5, y: 78.5 })).toBeGreaterThan(0.5);
+    expect(repairs(411)).toBeGreaterThan(0);
+    // Rannassakaan korjaus ei auta: käskyjä ei toisteta 8 sekunnin välein.
+    until(() => false, 15);
+    expect(repairs(410)).toBeLessThanOrEqual(3);
+    expect(to(s, 410).filter((o) => o.kind === 'move')).toHaveLength(1);
+  });
 });
 
 describe('Manner ja oikeat ottelut', () => {
