@@ -81,10 +81,11 @@ Eteneminen ottelussa:
 
 ### Autolautta
 
-Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus tai kerää), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
+Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus, kerää tai palauta kuorma), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
 
 * Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
-* Joukot kävelevät rantaan ja nousevat kyytiin. Lautta odottaa enintään 20 sekuntia saapumisestaan tai viimeisestä noususta, ja tyhjänä enintään minuutin, jos joku on vielä tulossa. Sitten se vie joukot kohdesaaren rantaan, josta ne jatkavat käskyään.
+* Lautta ja joukot lähtevät heti toisiaan vastaan. Noutopaikka on se rannan kohta, josta ollaan aikaisimmin kohderannassa: hitain ratkaisee, ja kaukaisille lasketaan mukaan myös käskyn vientiaika. Ilmakuljetus voi noutaa joukot myös sisämaasta. Paikka lasketaan pelaajan kartasta ja siitä, missä pelaaja luulee lautan ja joukkojen olevan.
+* Joukot nousevat kyytiin noutopaikassa. Lautta odottaa enintään 20 sekuntia saapumisestaan tai viimeisestä noususta, ja tyhjänä enintään minuutin, jos joku on vielä tulossa. Sitten se vie joukot kohdesaaren rantaan, josta ne jatkavat käskyään.
 * Purun jälkeen lautta jää rantaan. Jos kukaan ei tullut kyytiin, se palaa lähtöpaikkaansa.
 * Kaukainen lautta ja kaukaiset joukot saavat käskynsä viestinviejältä kuten muutkin. Jos lautta ei tule ajoissa, joukot jatkavat käskyään ilman sitä, ja pelaaja saa siitä ilmoituksen. Määräaika lasketaan vain siitä, mitä pelaaja tietää, joten se ei paljasta kaukaisen lautan kohtaloa.
 * Joukkojen uusi käsky toiselle saarelle käyttää samaa lauttaa. Pelaajan oma käsky lautalle päättää noudon, ja kyydissä jo olevat jäävät pelaajan purettaviksi.
@@ -130,12 +131,13 @@ Telakka saa ulottua veteen (päivitys 18.12.2026, sääntö `src/sim/yard.ts`):
 | Flagship (Lippulaiva) | 600 / 450 | 8 | 120 s (kummallakin puolella) | 1 400 | 5 | 0,675 | laivoihin 6, maalle 16 | laivoihin 30–40 / 2,5 s, maalle 12–18 / 0,5 s, alue 0,75 |
 | Fire ship (Tulilaiva), vain Brute | 60 / 80 | 1 | 14 s | 120 | 0 | 2,7 | – | 190 kerran, alue 2 |
 | Submarine (Sukellusvene), vain Noble | 180 / 120 | 2 | 35 s | 120 | 0 | 1,65 | – | – |
+| Scout ship (Tiedustelulaiva) | 80 / 60 | 1 | 18 s | 100 (kummallakin puolella) | 0 | 2,9 | – | – |
 
 Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen neljäsosaan entisestä, ja lippulaiva siitä vielä puoleen. Samalla käskyllä lähtevät joukot sovittavat vauhtinsa hitaimpaan, mutta lippulaivaa muut eivät odota: se tulee perässä omaa tahtiaan. Factionien kertoimet pätevät kaikkiin muihin paitsi tulilaivaan ja sukellusveneeseen, joiden arvot ovat valmiita.
 
 ### Roolit
 
-* **Kaikki laivat paitsi sukellusvene osuvat maalle** (päivitys 20.12.2026). Hävittäjä-, ilmatorjunta- ja kuljetuslaivan maatykki yltää vain **3 ruutua**, siis jousimiesten ja tornien kantaman sisältä. Taistelulaiva (7) ja lippulaiva (16) pysyivät ennallaan.
+* **Kaikki laivat paitsi sukellusvene, miinalaiva ja tiedustelulaiva osuvat maalle** (päivitys 20.12.2026). Hävittäjä-, ilmatorjunta- ja kuljetuslaivan maatykki yltää vain **3 ruutua**, siis jousimiesten ja tornien kantaman sisältä. Taistelulaiva (7) ja lippulaiva (16) pysyivät ennallaan.
   * Vahinko on 6 sekunnissa, kuljetuslaivalla 3, ja rakennuksiin puolet siitä.
   * Laiva ampuu kantamalla olevia itse tulitilansa mukaan, mutta ei lähde maakohteen perään. Laivat ja lentävät menevät maakohteiden edelle. Vain hyökkäyskäsky ajaa laivan rantaan ampumapaikalle.
   * Rannan tyhjennys jää silti taistelulaivan ja lippulaivan tehtäväksi. Tekoäly ei käytä lyhyttä maatykkiä tietoisesti, vaan sen laivat ampuvat vain ohimennen.
@@ -156,6 +158,7 @@ Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen nelj
   * Vihollinen voi nähdä sen ja osua siihen vain, kun se on enintään **2 ruudun** päässä rannasta.
   * Kaksinkertainen pinta-ala tarkoittaa 12,7 ruudun näköetäisyyttä (scoutilla 9).
   * Piirros siirtyy pelaajalle, kun sukellusvene palaa omalle shipyardille. *(ehdotus)*
+* **Scout ship** on aseeton ja nopein laiva. Se piirtää karttaa kuten scout ja näkee 10 ruudun päähän. Piirros siirtyy pelaajalle vasta oman shipyardin luona, ja laiva palaa sinne käskyn jälkeen itse.
 
 ### Laivoihin osuminen
 
@@ -173,10 +176,13 @@ Nopeus on ruutuja sekunnissa. Kaikki laivat hidastettiin 20.12.2026 kolmeen nelj
 | Bomber (Pommittaja) | 260 / 180 | 4 | 40 s | 240 | 2,2 | 1,5 | 40–55 / 3,5 s, alue 1,25 (ennen 1,4) |
 | Air transport (Ilmakuljetus) | 180 / 120 | 2 | 30 s | 100 molemmilla puolilla (ennen 67) | 2,6 | – | – |
 | Flying wagon, vain Brute | 350 / 250 (ennen 700 / 500 ja 500 / 350) | 6 (ennen 8) | 75 s | 450 | 1,2 | 3,5 | 45–60 / 2,8 s, alue 1,25 (ennen 1,4) |
+| Scout plane (Tiedustelukone) | 110 / 50 | 1 | 20 s | 90 (kummallakin puolella) | 4,3 | – | – |
 
 Battleshipin, bomberin ja flying wagonin räjähdys tekee täyden vahingon vain osumaruudussa (tai rakennukseen, johon se osuu) ja muualla alueella 50 %. Tulilaivan räjähdys tekee täyden vahingon koko alueellaan (2 ruutua).
 
 * **Fighter** ampuu tykeillä ja osuu vain lentäviin.
+* **Scout plane** on aseeton ja hieman nopeampi kuin fighter. Se piirtää karttaa kuten scout, myös meren yli, ja näkee 10 ruudun päähän. Piirros siirtyy pelaajalle vasta päärakennuksen luona, ja kone palaa sinne käskyn jälkeen itse. Alas ammutun koneen piirros on menetetty.
+* Vihollisen scout planen ja scout shipin voi ottaa hallintaan ja niiden piirroksen väärentää samoin kuin scoutin. Se onnistuu myös velhon oppilaalta.
 * **Bomber** pudottaa ruutipommeja maahan, rakennuksiin (× 2) ja laivoihin. Se ei osu lentäviin. **Ammu kohtaan (G)** pommittaa valittua kohtaa, ja pommit kaatavat puita kuten katapultin kivet (3 osumaa). Lentävän vaunun pommit eivät kaada puita.
 * **Air transport** kuljettaa 10 joukkoa myös Classicissa, esimerkiksi joen ja muurien yli.
 * **Flying wagon** siirtyy workshopista Air complexiin ja halpenee. Wagon itse ei enää vaadi lumber millia (Air complex vaatii sen).
@@ -316,7 +322,7 @@ Tarkat taulukot ovat tiedostossa `docs/VAIHE6.md` (luvut Ilmasota, Faction-tasap
 * Laiva kiertää jäällä seisovat joukot. Joukko hukkuu vain, jos kiertotietä ei ole tai se astuu laivan eteen.
 * Kuuden pelaajan suurella kartalla aloitussaaren säde on 12 ja viiden pelaajan 15, koska 17 ei mahdu.
 * Jokainen pelaaja saa lähelleen yhtä hyvän vapaan saaren, jotta 25 prosentin reiluusraja täyttyy.
-* Pikanäppäimet: telakka Y, Air complex E, rocket tower K, Pura T. Telakassa T, H, A, B, F, I ja S, Air complexissa H, B, T ja F.
+* Pikanäppäimet: telakka Y, Air complex E, rocket tower K, Pura T. Telakassa T, H, A, B, F, I, S, M ja O (tiedustelulaiva), Air complexissa H, B, T, F, G ja O (tiedustelukone).
 
 ### Tiedossa olevat puutteet
 

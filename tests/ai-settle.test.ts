@@ -1,0 +1,117 @@
+// Tekoälyn laajentuminen Saaristossa (docs/VAIHE6.md, Laajentuminen Saaristossa): milloin, minne ja millä laivalla uusi saari vallataan.
+import { describe, expect, it } from 'vitest';
+import { createEconomy, runEconomy } from '../src/ai/economy';
+import type { Level } from '../src/ai/index';
+import { isleAt } from '../src/ai/isles';
+import { SKILLS } from '../src/ai/levels';
+import { createMind, type FoeBuilding, type Mind } from '../src/ai/mind';
+import { createNaval, runNaval, type Naval } from '../src/ai/naval';
+import { Dice } from '../src/ai/rng';
+import { createTraining, runTraining } from '../src/ai/training';
+import { createWar } from '../src/ai/war';
+import type { CommandSpec, GameView } from '../src/sim/types';
+import { MIN, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
+
+const FAR = { x: 90.5, y: 5.5 }; // vihollisen koti: rikas saari C on siitä 74 ja kotoa 80 ruudun päässä
+const mind = (s: Stage, level: Level): Mind => { const m = createMind(s.game, SKILLS[level], new Dice(`valtaus/${level}`)); m.foeHomes.splice(0, m.foeHomes.length, FAR); return m; };
+const navy = (m: Mind): Naval => createNaval(m, createWar(m));
+const sites = (s: Stage): CommandSpec['points'] => s.orders.filter((o) => o.kind === 'board').flatMap((o) => o.then ?? []).filter((o) => o.kind === 'build' && o.building === 'main').map((o) => o.points[0]);
+const isleAtSite = (m: Mind, p: { x: number; y: number }): number => isleAt(m.isles!, { x: p.x + 1.5, y: p.y + 1.5 });
+const B = { x: 20.5, y: 70.5 }, C = { x: 19.5, y: 25.5 };
+/** Saari B on jo vallattu: valmis päärakennus kaivoksen vieressä. */
+const settled = (v: GameView): void => { v.buildings.push(building(60, 'main', 24, 73)); };
+
+describe('minne', () => {
+  it('ensimmäisen saaren jälkeen vaikea lähtee rikkaalle saarelle, vaikka se on lähes yhtä lähellä vihollista', () => {
+    const s = stage((v) => { harbour(v, 12); settled(v); }), m = mind(s, 'hard'), nav = navy(m);
+    runNaval(m, nav, null);
+    const to = sites(s);
+    expect(to.length).toBeGreaterThan(0);
+    expect(isleAtSite(m, to[0])).toBe(isleAt(m.isles!, C));
+  });
+
+  it('jos perillä on jo vihollisen päärakennus, saari hylätään heti eikä rannalla odoteta', () => {
+    const lands = (taken: boolean): { failed: number | undefined; waiting: boolean } => {
+      const s = stage((v) => { harbour(v, 11); Object.assign(v.own.find((u) => u.id === 100)!, { x: 30.5, y: 72.5 }); }), m = mind(s, 'hard'), nav = navy(m), b = isleAt(m.isles!, B);
+      const at = { x: 21, y: 75 };
+      if (taken) m.foeBuildings.set(700, { id: 700, kind: 'main', x: 24, y: 73, size: 3, ready: true, tick: m.tick } as unknown as FoeBuilding);
+      nav.voyages.push({ kind: 'settle', phase: 'ashore', ships: [300], riders: [100], seat: new Map([[100, 300]]), plan: new Map(), fliers: [], mini: 0, pickup: [], drop: [], failed: [], isle: b, goal: at, site: { x: 24, y: 73 }, back: { x: 54.5, y: 78.5 }, at: m.tick, due: m.tick + MIN, idle: new Map(), touch: new Map(), tries: 0 });
+      runNaval(m, nav, null);
+      return { failed: nav.failed.get(b), waiting: nav.voyages.some((v) => v.kind === 'settle' && v.phase === 'ashore') };
+    };
+    expect(lands(false)).toEqual({ failed: undefined, waiting: true });
+    expect(lands(true)).toEqual({ failed: 2, waiting: false });
+  });
+});
+
+describe('milloin', () => {
+  const sailsWith = (level: Level, foe: { x: number; y: number }): boolean => {
+    const s = stage((v) => { harbour(v, 14); settled(v); v.enemies = [enemy(900, 'swordsman', foe.x, foe.y)]; }), m = mind(s, level), nav = navy(m);
+    m.alarm = m.tick; // findThreat asettaa tämän, kun vihollinen on minkä tahansa oman rakennuksen lähellä
+    runNaval(m, nav, null);
+    return sites(s).length > 0;
+  };
+  it('sivusaaren kahakka ei pysäytä valtauksia, mutta kotisaaren uhka pysäyttää', () => {
+    for (const level of ['normal', 'hard'] as Level[]) {
+      expect(sailsWith(level, { x: 27, y: 76 }), `${level}, sivusaari`).toBe(true);
+      expect(sailsWith(level, { x: 74, y: 80 }), `${level}, koti`).toBe(false);
+    }
+  });
+
+  it('fortress aloitetaan Saaristossa ennen 4,5 minuuttia pienellä armeijalla, Mantereella ei', () => {
+    const upgrades = (map: 'archipelago' | 'classic', minutes: number): boolean => {
+      const s = stage((v) => { harbour(v, minutes, { yard: false, ship: false }); v.buildings = [building(50, 'main', 77, 78), building(51, 'barracks', 82, 78)]; }, map), m = mind(s, 'hard');
+      runTraining(m, createTraining(m));
+      return s.trained.some((t) => t.kind === 'fortress');
+    };
+    expect(upgrades('archipelago', 3.5)).toBe(true);
+    expect(upgrades('archipelago', 2.5)).toBe(false);
+    expect(upgrades('classic', 3.5)).toBe(false);
+  });
+});
+
+describe('laivat', () => {
+  it('ensimmäinen kuljetus tilataan, vaikka varat on varattu muille rakennuksille', () => {
+    const s = stage((v) => { harbour(v, 7, { ship: false }); v.resources = { ...v.resources, gold: 300, wood: 300 }; }), m = mind(s, 'hard');
+    runNaval(m, navy(m), null);
+    m.reserve = { gold: 280, wood: 280 };
+    runTraining(m, createTraining(m));
+    expect(s.trained).toContainEqual({ id: 52, kind: 'transportShip' });
+  });
+
+  it('ennen ensimmäistä saarta tallia, viisaiden tornia ja lisäparakkia ei aloiteta, ja sen jälkeen aloitetaan', () => {
+    const LATER = new Set(['barracks', 'stable', 'knowledgeTower', 'manaFountain', 'workshop', 'airComplex']);
+    const starts = (more: (v: GameView) => void): string[] => {
+      const s = stage((v) => { harbour(v, 8.5, { soldiers: 20, workers: 16 }); v.buildings.push(building(53, 'blacksmith', 70, 86), building(54, 'lumberMill', 80, 86)); more(v); }), m = mind(s, 'hard'), e = createEconomy();
+      runNaval(m, navy(m), null);
+      for (let i = 0; i < 6; i++) { s.view.tick += 40; m.tick = s.view.tick; runEconomy(m, e); }
+      return s.orders.filter((o) => o.kind === 'build' && LATER.has(o.building!)).map((o) => o.building!);
+    };
+    expect(starts(() => {})).toEqual([]);
+    expect(starts(settled).length).toBeGreaterThan(0);
+  });
+
+  it('valtaus, joka odottaa laivaa, nostaa laivatavoitetta yhdellä', () => {
+    const s = stage((v) => { harbour(v, 7, { ship: false }); }), m = mind(s, 'hard'), nav = navy(m);
+    runNaval(m, nav, null);
+    expect(nav.settler).toBe(true);
+    const poor = stage((v) => { harbour(v, 7, { ship: false }); v.resources = { ...v.resources, gold: 50 }; }), mp = mind(poor, 'hard'), np = navy(mp);
+    runNaval(mp, np, null);
+    expect(np.settler).toBe(false);
+    runNaval(m, nav, null);
+    expect(nav.shipGoal).toBe(np.shipGoal + 1);
+  });
+
+  it('vaikealla on ensimmäisen saaren jälkeen kaksi valtausmatkaa yhtä aikaa, tavallisella yksi', () => {
+    const trips = (level: Level): number => {
+      const s = stage((v) => { harbour(v, 20, { workers: 24 }); settled(v); v.own.push(unit(v, 301, 'transportShip', { x: 54.5, y: 74.5, hp: 400, maxHp: 400, cargo: [] })); }), m = mind(s, level), nav = navy(m);
+      nav.voyages.push({ kind: 'settle', phase: 'sail', isle: 99, ships: [], riders: [100], seat: new Map(), fliers: [], at: m.tick, due: m.tick + 9999, drop: [], pickup: [], goal: B, touch: new Map(), idle: new Map(), failed: [], plan: new Map(), tries: 0, back: B, mini: 0 } as unknown as Naval['voyages'][number]);
+      const before = nav.stats.settles;
+      nav.voyages[0].ships = [300]; nav.voyages[0].riders = [100]; nav.voyages[0].seat.set(100, 300);
+      runNaval(m, nav, null);
+      return nav.stats.settles - before;
+    };
+    expect(trips('hard')).toBe(1);
+    expect(trips('normal')).toBe(0);
+  });
+});

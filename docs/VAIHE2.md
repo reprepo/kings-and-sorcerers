@@ -38,6 +38,9 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Ilman Shiftiä annettu käsky korvaa koko jonon, ja Seis tyhjentää sen.
 - Shift toimii kaikkien käskyjen kanssa: oikea klikkaus, Liiku, Hyökkää alueelle, Fight, resurssien haku ja rakentaminen.
 - Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)*
+- **Välilyönti pohjassa** annettu käsky tehdään heti, ja keskeytynyt työ ja muu jono jatkuvat sen jälkeen. Jos joukolla on jono tai rakennus-, korjaus- tai purkutyö kesken, käskyä, joka ei lopu itse (haku, seuraaminen, partio), ei voi ottaa sen edelle, ja peli kertoo syyn. Lyhyt välilyönnin painallus keskittää yhä kartan tukikohtaan.
+- **Shift + klikkaus** valitun työläisen jonossa olevaan rakennukseen poistaa sen jonosta, jos rakennusta ei ole vielä aloitettu. Muu jono jää. Kaukaiselle poiston vie lähetti.
+- Toisen työläisen jono ei varaa paikkaa: samaan kohtaan saa rakentaa heti. Jonossa ollut käsky raukeaa hiljaa, tai muuttuu auttamiseksi, jos sama rakennus on siinä vielä kesken.
 - **Valmis** tarkoittaa: liikkuminen perillä, hyökkäys tai fight perillä ja alue tyhjä vihollisista, rakennus valmis. Kullan tai puun haku ei lopu itse, joten se voi olla vain viimeinen.
 - Jos vaihe ei onnistu (esimerkiksi rakennukselle ei ole varaa), siirrytään seuraavaan. Jos taistelujoukko pysähtyy väärän kartan takia esteelle, jono odottaa uutta käskyä. *(oletus)*
 - "Palaa kotiin, kun valmis" toimii vasta koko jonon jälkeen.
@@ -50,6 +53,8 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Kaivoksen kulta ei lopu vielä. *(oletus)*
 - Uusi työläinen alkaa hakea kultaa itse. Sen voi käskeä puuhun, kultaan tai rakentamaan.
 - Rakentamisen jälkeen työläinen palaa aiempaan työhönsä. *(oletus)*
+- Rakentamisen, korjaamisen ja purkamisen jälkeen työläinen vie kantamansa kuorman itse varastoon. Liikekäskyn jälkeen se jää perille kuorma olalla.
+- Kun kaikki valitut työläiset kantavat kuormaa, **Hae kultaa** (G) tai **Hae puuta** (W) muuttuu palautusnapiksi. Jos osa on tyhjin käsin, nappi hakee, ja kantavat vievät ensin kuormansa. Myös oikea klikkaus päärakennukseen palauttaa kuorman, ja sahaan voi viedä puun. Vaurioitunut rakennus korjataan kuorman viennin jälkeen.
 - Työläinen lyö kirveellä (3–5 vahinkoa) vain hyökkäyskäskystä. Itsestään se ei taistele.
 
 ## Rakennukset
@@ -61,7 +66,7 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 | Maatila | 2×2 | 60 | 60 | 25 | 400 | 8 ruokaa |
 
 - Rakennuksen voi sijoittaa vain alueelle, joka näkyy reaaliajassa tai on pelaajan kartalla, ja jonka kaikki ruudut ovat tyhjää ruohoa.
-- Hinta maksetaan, kun rakentaja aloittaa työn paikalla. Jos varat eivät riitä tai paikka onkin varattu, rakentaminen ei ala ja loki kertoo syyn, jos rakentaja on näkyvissä.
+- Hinta maksetaan, kun rakentaja aloittaa työn paikalla. Jos varat eivät riitä tai paikka onkin varattu, rakentaminen ei ala ja loki kertoo syyn, jos rakentaja on näkyvissä. Jos jonossa odottaneen rakennuksen paikalle on ehtinyt toinen oma rakennus, käsky raukeaa ilman ilmoitusta.
 - Rakentajien nopeudet lasketaan yhteen: ensimmäinen työläinen 1, seuraavat 0,6 kukin, kuningas 3.
 - Keskeneräinen rakennus säilyy, jos rakentajat lähtevät. Sitä voi jatkaa kuka tahansa rakentaja.
 - Vihollinen voi tuhota rakennuksen. Korjaamista ei vielä ole. *(oletus)*
