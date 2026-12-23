@@ -50,7 +50,7 @@ Eteneminen ottelussa:
 * Aloitussaaren kaivoksissa on 8 500, muissa tavallisissa 5 000 ja isossa 20 000 kultaa.
 * Pienistä saarista satunnaisesti noin **neljäsosa** on rikkaita. Niille mahtuu päärakennus mutta ei kunnon puolustusta.
 * Hyvin suurella ja massiivisella kartalla keskellä on **kaksi** keskussaarta.
-* Muita kuin aloitussaaria on noin 5–8 suurella, 7–11 hyvin suurella ja 14–22 massiivisella kartalla, mutta aina vähintään yksi pelaajaa kohti. Niiden lisäksi vapaaseen mereen tulee pieniä ja keskikokoisia lisäsaaria, noin puolet muiden saarten määrästä (käyttäjän pyyntö 23.12.2026): saaria on yhteensä noin puolitoistakertaisesti.
+* Muita kuin aloitussaaria on noin 5–8 suurella, 7–11 hyvin suurella ja 14–22 massiivisella kartalla, mutta aina vähintään yksi pelaajaa kohti. Niiden lisäksi vapaaseen mereen tulee pieniä ja keskikokoisia lisäsaaria, noin puolet muiden saarten määrästä (käyttäjän pyyntö 23.12.2026): saaria on yhteensä noin puolitoistakertaisesti. Lisäsaaret tasataan: enintään 45 ruudun päässä kodista olevien vapaiden saarten määrä eroaa pelaajien välillä enintään kaksi, yleensä enintään yhden.
 
 ### Reiluus
 

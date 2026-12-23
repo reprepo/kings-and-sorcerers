@@ -1094,3 +1094,36 @@ Mittaus: 166 × 166, FFA, Noble/Brute/Noble vaikea, raja 60 min. Sääntö pää
 
 - **Tulos:** ratkesi 5/6 molemmilla, ja jokainen ottelu päättyi samoin. h4-f35 on ainoa mitattu ottelu, jonka tulos muuttui. Mikä korjauksista sen käänsi, jäi selvittämättä.
 - **`tests/ai-ffa-end.test.ts`:** siemen h4-f35 → h4-f53. Yhdessä kultajumin korjauksen kanssa h4-f53 ratkeaa 43,9 minuutissa, ja kuningasta etsitään raunioilta 1 023 sekuntia (testi vaatii yli 60).
+
+## Saariston lisäsaaret tasataan (23.12.2026)
+
+Käyttäjän valinta: kodin lähellä (45 ruutua) olevien vapaiden saarten määrä saa erota pelaajien välillä enintään yhden tai kaksi. Etäisyys lasketaan sekä saaren lähimpään ruutuun että sen keskipisteeseen, ja raja koskee molempia. Lisäsaaret tulevat ensin sille, jolla niitä on vähiten, ja sitten vain paikkoihin, jotka eivät kasvata eroa yli yhden. Ero 2 sallitaan, kun muualle ei enää mahdu (`archipelago.ts`, `NEAR_GOAL` ja `NEAR_LIMIT`). Kodit ja muut kuin lisäsaaret pysyivät ennallaan kaikilla 300 verratulla kartalla.
+
+Suurin ero lähimmän ruudun mukaan, 60 karttaa kutakin kokoa ja pelaajamäärää kohti (taulukossa karttojen määrä eroilla 0 / 1 / 2 / 3 / 4) ja saaria kartalla keskimäärin:
+
+| Kartta | Ennen | Jälkeen | Saaria ennen | Saaria jälkeen |
+|---|---|---|---|---|
+| Iso, 1 vs. 1 | 23/25/10/2/0 | 30/29/1/0/0 | 12,8 | 12,8 |
+| Iso, 2 vs. 2 | 3/32/19/6/0 | 6/53/1/0/0 | 14,2 | 14,2 |
+| Iso, FFA 4 | 7/32/19/2/0 | 9/50/1/0/0 | 14,2 | 14,2 |
+| Iso, FFA 5 | 2/7/32/17/2 | 4/33/23/0/0 | 16,9 | 16,6 |
+| Iso, FFA 6 | 1/21/36/2/0 | 2/38/20/0/0 | 19,9 | 19,7 |
+| Valtava, 1 vs. 1 | 36/18/5/1/0 | 38/22/0/0/0 | 16,2 | 16,2 |
+| Valtava, 2 vs. 2 | 2/25/24/8/1 | 8/49/3/0/0 | 17,8 | 17,7 |
+| Valtava, FFA 4 | 2/24/23/10/1 | 13/46/1/0/0 | 17,9 | 17,9 |
+| Valtava, FFA 6 | 2/16/36/5/1 | 4/30/26/0/0 | 20,5 | 19,9 |
+| Jättimäinen, FFA 6 | 53/1/2/3/1 | 54/6/0/0/0 | 34,2 | 34,2 |
+
+Raja piti kaikissa 21 koon ja pelaajamäärän yhdistelmässä. Isolla ja valtavalla se piti myös 2 100 kartalla, joita ei käytetty kehityksessä (150 siementä yhdistelmää kohti). Jättimäisellä kartalla kodin lähellä ei yleensä ole yhtään vapaata saarta. Kun paikkoja kokeiltiin 250:n sijaan 800 saarta kohti, saaria ei tullut enempää, mutta kartan luonti hidastui moninkertaisesti.
+
+Kaksi tekoälyä, kartta 166, raja 70 min, sama koodi, vain kartta vaihtui. Yhden vastaan yhden kartoista muuttui 8 siementä 24:stä (saari0–23), ja niistä pelattiin neljä. Testien siemen saari7 ei muuttunut.
+
+| Taso, siemen | Ennen | Jälkeen |
+|---|---|---|
+| Vaikea saari5 | 41,0 | 37,4 |
+| Vaikea saari10 | 39,1 | 17,9 |
+| Vaikea saari16 | 27,9 | 28,1 (voittaja vaihtui) |
+| Tavallinen saari12 | 37,2 | 44,2 (voittaja vaihtui) |
+| **Keskiarvo** | **36,3** | **31,9** |
+
+Kaikki ottelut ratkesivat. Neljä ottelua ei riitä osoittamaan, että ottelut lyhenivät, mutta merkkejä pitenemisestä tai jumeista ei ole.
