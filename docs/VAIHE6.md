@@ -1139,3 +1139,12 @@ Käyttäjän päätös: samalla käskyllä lähtevät laivat kulkevat lippulaiva
 | 4 taistelulaivaa | 56 s | 89 s | 0,8/4 | 3,5/4 |
 
 Lippulaivan oma matka kesti noin 90 sekuntia kummallakin säännöllä, ja bonuksen luvut ovat keskiarvoja koko sen matkalta. Tekoäly antaa lippulaivalle oman käskyn (`sail`, `src/ai/fleet.ts`), joten sen saattajat ja kotiin pakenevat laivat eivät hidastu.
+
+## Mantereen joet vähintään kolme ruutua leveiksi (23.12.2026)
+
+Käyttäjän päätös, jotta joukot voivat kahlata rantavedessä pääsemättä joen yli. Kapeista kohdista otetaan joelle rannan ruutuja, ja muu kartta tehdään kuten ennen. Mittaus: 20 siementä kokoa ja pelaajamäärää kohti, 460 karttaa.
+
+- **Kapeita kohtia ennen:** pienillä ja keskikokoisilla kartoilla joka neljännessä kartassa, isommilla noin kolmessa neljästä. Kohtia oli kapealla kartalla keskimäärin 2–16.
+- **Jälkeen:** ei yhtään joissa. Pienissä lammissa voi yhä olla luotoja, mutta lammen voi kiertää, joten ne eivät vaikuta mihinkään.
+- **Muutos kartoissa:** kodit ja siltapaikat pysyivät samoina kaikissa. Muuttuneita ruutuja oli mediaanikartassa 0–7. Muutamalla isolla kartalla polut ja metsät asettuivat uudestaan (enimmillään noin 1 450 ruutua jättimäisellä kartalla).
+- **Kartan luonti** hidastui enintään noin 50 ms (jättimäinen 2 vs. 2 satunnaisilla paikoilla 261 → 306 ms, kun koneella ajettiin muutakin).
