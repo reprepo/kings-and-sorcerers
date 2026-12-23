@@ -1133,6 +1133,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .ottelu-sarake .ilmasto-kohta .otsake, .huone-ilmasto .otsake { margin-top: 0; }
 .kytkin > button, .kausivalinta > button, .syklikesto > button { flex: 1 1 0; white-space: nowrap; }
 .huone .kausivalinta > button, .huone .syklikesto > button { font-size: 13.5px; padding: 4px 6px; }
+@media (min-width: 1860px) and (min-height: 900px) { .huone .kausivalinta > button, .huone .syklikesto > button { font-size: inherit; } } /* isolla näytöllä sama koko kuin muissa valinnoissa */
 
 .johdanto { font-size: 17px; max-width: 100ch; }
 .palstat { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 6px; }

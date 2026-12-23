@@ -128,7 +128,7 @@ export function seatGroups(r: RoomView): SeatGroup[] {
   const playing = r.seats.flatMap((s, seat) => (s.kind === 'closed' ? [] : [seat])), sides = sideColors(playing.map((i) => r.seats[i]!.team));
   const colorOf = (seat: number): number | null => (paired && playing.length > 2 ? sides[playing.indexOf(seat)] ?? null : null);
   return teams.map((team) => ({
-    title: paired ? (mine === team ? tr('Your team', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
+    title: paired ? (mine === team ? tr('Your side', 'Oma puoli') : tr('Opponents', 'Vastustajat')) : null,
     team, canAdd: paired && host && lobby && canAddSeat(r, team),
     rows: r.seats.flatMap((s, seat) => (s.team === team ? [seatRow(r, s, seat, host, paired, colorOf(seat))] : [])),
   }));
