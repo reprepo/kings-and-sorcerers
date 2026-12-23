@@ -4,7 +4,7 @@ import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type
 import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { jobless, fieldFrom, foeBase, foePower, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
-import { isleOf, navalWants, ownIsles, sameIsle, shipyardSpot } from './naval';
+import { isleOf, navalWants, ownIsles, sameIsle, settledIsles, shipyardSpot } from './naval';
 import { towerWanted } from './research';
 import { foodOf, isTower } from './stats';
 
@@ -273,8 +273,12 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   // jäi muuten käyttämättä (Saaristossa voittaja keräsi 10 000 – 40 000), ja laivat ja saarille jääneet olivat pimeässä.
   const radio = BUILDINGS.futuristicTech.cost;
   if (skill.heavy && n('futuristicTech') === 0 && n('workshop') > 0 && r.gold >= radio.gold + 1500 && r.wood >= radio.wood + 300) out.push('futuristicTech');
+  // Saaristo: ennen ensimmäistä uutta saarta varat menevät telakkaan, laivaan ja päärakennukseen. Muut odottavat enintään
+  // muutaman minuutin (karttaa ei ehkä tunneta tai saaria ei ole vapaana).
+  if (m.isles && barracks > 0 && settledIsles(m) === 0 && t < skill.expandAt + 4) return out.filter((k) => !AFTER_LANDFALL.has(k));
   return out;
 }
+const AFTER_LANDFALL: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['barracks', 'stable', 'knowledgeTower', 'manaFountain', 'workshop', 'airComplex']);
 
 // ---- Laajennukset ----
 
