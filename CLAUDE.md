@@ -39,8 +39,9 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 ### Testit
 
 - Yksi tiedosto: `npx vitest run tests/X.test.ts --maxWorkers=1`
-- Koko sarja: `npx vitest run`. Vain merge-vuorolla (`tiimi vuoro ota "<istunnon nimi>" --odota 9`),
-  kerran ennen mergeä. Kaksi yhtäaikaista koko sarjan ajoa kaataa koneen.
+- Koko sarja: `npx vitest run`. Sen ajaa vain tiimin johtaja ennen julkaisua, tai merge-vuorolla
+  (`tiimi vuoro ota "<istunnon nimi>" --odota 9`), jos johtajaa ei ole. Kaksi yhtäaikaista koko sarjan ajoa
+  kaataa koneen.
 - Tyyppitarkistus: `npx tsc --noEmit`
 - Suorituskyvyn mittaus: `npx vitest run tests/speed.test.ts`. Se mittaa aikaa ja epäonnistuu
   kuormitetulla koneella: aja se yksin hiljaisena hetkenä ennen kuin pidät sitä rikkinäisenä.
@@ -64,8 +65,10 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 
 ### Push
 
-- Kaikki roolit (lisäys, bugijahti ja katselmus) saavat tehdä merge-commitin ja pushata mainiin ilman
-  erillistä lupaa, kun koko testisarja ja tyyppitarkistus ovat vihreät.
+- Johtaja (`/tiimi`) yhdistää kaikkien istuntojen työt ja pushaa ne mainiin kerralla ilman erillistä lupaa, kun
+  koko testisarja ja tyyppitarkistus ovat vihreät. Muut istunnot luovuttavat valmiin haaran johtajalle
+  (`~/.claude/tiimi/SAANNOT.md`, kohta 5) eivätkä pushaa.
+- Jos johtajaa ei ole, roolit (lisäys, bugijahti ja katselmus) saavat mergeä ja pushata samoilla ehdoilla.
 - Jos testi on punainen samalla tavalla myös koskemattomassa mainissa, yritä korjata se ensin.
 - Push mainiin julkaisee pelin GitHub Pagesiin (`.github/workflows/deploy.yml`).
 - Merge-commitin muoto: `Merge branch 'feat/<nimi>': <mitä muuttui>`.
