@@ -154,8 +154,8 @@ const REFETCH_REACH = 20; // ruutua: näin läheltä laivaa juuri maihin noussee
 /**
  * Kaukaisen lautan uusi käsky (purku tunnettuun rantaan tai siirto tuntemattomaan paikkaan) tuli perille. Jos matkustajat ehtivät jo nousta maihin, lautta ei lähde tyhjänä: he saavat
  * käskynsä laivalta ja nousevat takaisin kyytiin, ja lautta odottaa heitä kuten noutorannassa (ferryHold). Uudemman käskyn saaneet,
- * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää rantaan,
- * jossa se on, tai mereltä jatkaa klikattuun paikkaan.
+ * kauemmas ehtineet ja jo kohdesaarella olevat jäävät pois. Jos lautta on jo lähtenyt purkupaikasta (Unit.landing), se palaa ensin
+ * sinne. Jos ketään ei ole haettavana, purkamaan käsketty lautta jää purkurantaan, jossa se on, tai muualta jatkaa klikattuun paikkaan.
  */
 export function refetch(w: World, c: Unit): void {
   const { mates, ...s } = c.current!, mine = mates!.find((m) => m.ship === c.id);
@@ -171,7 +171,17 @@ export function refetch(w: World, c: Unit): void {
     receiveOrder(w, p, { ...order, steps: [board, ...order.steps] });
   }
   if (got.length > 0) { c.current = { ...s, riders: { seq: order.seq, ids: [...ids.filter((id) => c.cargo.includes(id)), ...got.map((p) => p.id)] } }; return; } // osa voi olla jo kyydissä edellisen käskyn jäljiltä
-  if (c.cargo.length > 0 || s.kind !== 'unload') return; // pelkkä siirtokäsky pätee ilman matkustajiakin
+  const { landing } = c, near = !landing || dist(c, landing.at) <= REFETCH_REACH;
+  if (landing && !near && !mine.back && ids.some((id) => landing.ids.includes(id) && !c.cargo.includes(id)) && !sameIsland(w.regions, landing.shore, s.dest)) {
+    // Lautta ei tiedä, ovatko he yhä siellä. Perillä sama vaihe alkaa uudestaan, ja haku tehdään siellä.
+    const trip: Step = { ...s, id: `${s.id}.haku`, kind: 'move', points: [vec(landing.at)], dest: vec(landing.at), slots: new Map([[c.id, vec(landing.at)]]), targetId: 0 };
+    delete trip.ferried; delete trip.escort; delete trip.riders;
+    c.queue.unshift(trip, { ...s, mates: [{ ...mine, back: true }] });
+    drop(c); halt(c);
+    nextStep(w, c);
+    return;
+  }
+  if (c.cargo.length > 0 || s.kind !== 'unload' || mine.back || !near) return; // pelkkä siirtokäsky pätee ilman matkustajiakin
   if (policyOf(c)!.dropSpots(w, c, 1).length === 0) return; // sukkula merellä: se menee klikattuun paikkaan eikä pysähdy keskelle merta
   halt(c);
   c.active = null; c.post = vec(c); c.stepDone = true;
@@ -236,6 +246,7 @@ export function unloadAll(w: World, c: Unit): Unit[] {
   }
   c.cargo = [];
   riders.forEach((p, i) => disembark(w, p, spots[Math.min(i, spots.length - 1)]));
+  c.landing = { ids: riders.map((p) => p.id), at: vec(c), shore: vec(spots[0]) };
   return riders;
 }
 

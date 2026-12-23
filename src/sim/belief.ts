@@ -447,15 +447,19 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     group = group.filter((g) => left.some((r) => r.id === g.id) || !plan.stranded.some((r) => r.id === g.id));
     if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
   }
+  // Lautat, joiden oma käsky ei ole purku tunnettuun rantaan: matka tuntematonta rantaa kohti, seuraaminen tai purkunappi.
+  const loaded = given.ferry && !given.append && steps.length > 0 ? group.filter((g) => ferrying(w, b, g)) : [];
   for (const g of [...ships, ...(plan?.redirects ?? []).map((x) => x.carrier)]) if (detour.includes(g)) g.detour = true; else delete g.detour;
   // Kyydissä olevien uusi kohde: heidän lauttansa purkaa heidät sen rantaan. Kaukaisen lautan käsky lähtee ensin: jos viejiä on
   // vain yksi, joukot pääsevät silti klikattuun paikkaan.
   const main = group.length > 0 ? makeOrder(w, b.me, spec, group, planningMap(b)) : null;
-  // Kohteen rantaa ei tunneta: lautta menee sinne päin lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee
-  // matkustajat takaisin ruumaan. Heillä itsellään ei ole käskyä.
-  if (main?.steps[0]?.kind === 'move' && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])) {
-    const full = group.filter((g) => !g.live && ferrying(w, b, g));
-    if (full.length > 0) main.steps[0].mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, g)], order: { ...main, steps: [] } }));
+  // Lautta lähtee lasteineen. Jos kaukainen lautta ehtii purkaa ennen käskyn tuloa, se hakee matkustajat takaisin ruumaan. Heillä
+  // itsellään ei ole käskyä.
+  const go = main?.steps[0];
+  if (main && go && (go.kind === 'unload' || ((go.kind === 'move' || go.kind === 'follow') && target && !isSea(planningMap(b)[tileOf(target, w.mapSize)])))) {
+    if (go.kind === 'unload' && loaded.length > 0 && group.every((g) => loaded.includes(g))) go.ferried = true; // seuraava käsky maalle vie heidät sinne
+    const full = loaded.filter((g) => !g.live);
+    if (full.length > 0) go.mates = full.map((g) => ({ ship: g.id, ids: [...cargoOf(w, g)], order: { ...main, steps: [] } }));
   }
   const redirect = (live: boolean): void => {
     for (const { carrier, drop } of plan?.redirects ?? []) {
