@@ -1383,7 +1383,7 @@ input::placeholder { color: #75603f; }
 
 /* Leveällä ruudulla lista mahtuu yläpalkin viereen; pikkukartta siirtyy ylös vasta kun yläpalkki ei varmasti ylety päälle */
 @media (min-width: 1500px) { .hallitut { top: 10px; } }
-.hud:has(> * > .ylapalkki.tiivis-9):not(:has(> * > .tutoriaali)) .hallitut { top: 106px; } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
+.hud:has(> * > .ylapalkki.tiivis-9):not(:has(> * > .tutoriaali)) .hallitut { top: calc(var(--ylapalkin-ala, 100px) + 6px); } /* kahdelle riville taittunut yläpalkki ei peitä otsikkoa */
 /* Tutoriaalin korkea kortti nostaa Piilota UI -napin listan paikalle: lista siirtyy kortin vasemmalle puolelle ohjepalkin alle */
 @media (max-width: 1499.98px) { .hud:has(> * > .tutoriaali) .hallitut { top: 134px; right: 362px; } }
 @media (min-width: 2100px) { .minimap { top: 10px; } }
