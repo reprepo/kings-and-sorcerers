@@ -29,9 +29,12 @@ it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
 // Bugijahdin erän 9 jälkeen (23.12.) h4-f35 ei ratkennut 60 minuutissa. Kuudella muulla siemenellä (h4-f50..f55) erä ja main ratkaisivat
 // samat 5/6 ja saivat samat kestot, joten siemen vaihtui: h4-f53 ratkeaa mainissa ja erällä 43,9 minuutissa, ja kuningasta etsitään
 // raunioilta yhteensä 17 minuuttia (docs/VAIHE6.md, Bugijahdin erä 9).
-it('FFA h4-f53: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
+// Jokien levennyksen jälkeen (23.12.) h4-f53 ratkeaa 34,4 minuutissa, mutta kuningas löytyy jo 23 sekunnin etsinnällä. Siemenistä
+// h4-f50..f57 ratkesi 8/8 ennen ja jälkeen, joten siemen vaihtui: h4-f57 ratkeaa 39,1 minuutissa, ja raunioilta etsitään 33 minuuttia
+// yhteenlaskettuna (docs/VAIHE6.md, Mantereen joet).
+it('FFA h4-f57: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
   let searched = 0;
-  const r = playAis('h4-f53', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
+  const r = playAis('h4-f57', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
     ffa: true, mapSize: 166,
     each: (views, ais) => ais.forEach((ai, i) => {
       const m = (ai.memory as { brain?: { m: Mind } }).brain?.m;
