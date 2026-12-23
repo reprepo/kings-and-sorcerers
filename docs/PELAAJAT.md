@@ -39,7 +39,7 @@ function createMatch(setup: MatchSetup): MatchHandle;
 interface MatchHandle { step(): void; seat(id: PlayerId): Game; readonly tick: number; readonly over: boolean }
 ```
 
-- `Game` (types.ts) on yhden pelaajan paikka: sen `view()`, `command()`, `train()` jne. koskevat vain sitä pelaajaa. `GameView` ei kerro muista pelaajista mitään, mitä pelaaja ei voi tietää.
+- `Game` (types.ts) on yhden pelaajan paikka: sen `view()`, `command()`, `train()` jne. koskevat vain sitä pelaajaa. `GameView` ei kerro muista pelaajista mitään, mitä pelaaja ei voi tietää. Tekoälylle on lisäksi `remembered()`: omin silmin nähdyt vihollisen rakennukset, joita ei ole pyyhitty kartalta. Se ei kuulu näkymään eikä kulje verkossa.
 - `createGame(seed, faction)` säilyy: se on harjoitusottelu, jossa pelaaja 0 on paikalla ja pelaaja 1 on script. Sen kulku on askel askeleelta sama kuin ennen muutosta.
 - `seat(id).step()` on sallittu vain, jos ottelussa on yksi paikka. Muuten ottelua askelletaan `MatchHandle.step()`:llä.
 - `createMatch` on tiedostossa `game.ts`. Se hyväksyy kaksi puolta, joilla on yhteensä 2–6 pelaajaa (myös epätasaiset, kuten 1 vs. 2 tai 2 vs. 4), tai FFA:n (2–6 pelaajaa, jokainen omalla puolellaan). 1 vs. 1 ja 2 vs. 2 käyttävät omia aloituspaikkojaan. Muissa kahden puolen asetelmissa kartta tehdään kuten FFA:lle, ja paikat jaetaan puolille niin, että omat ovat lähekkäin (`teamSpawn: 'sides'`) tai satunnaisesti (`'random'`). 5–6 pelaajaa vaatii vähintään suuren kartan.

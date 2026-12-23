@@ -978,7 +978,7 @@ Säännöt nyt:
 - **Ensin tiedustellaan:** hyökkäys odottaa enintään 5 minuuttia, että tiedustelija löytää tukikohdan. Matkalla oleva hyökkäys kääntyy kotiin, jos sen kohde pyyhitään. Aiemmin ilman minikomentajaa lähetetty joukko jatkaa saamansa käskyn mukaan.
 - **Löytyminen:** uusi havainto päärakennuksesta palauttaa tavalliset säännöt. Jos mistään arvauksesta ei löydy mitään, vihollisen uskotaan siirtyneen, ja sitä etsitään koko kartalta.
 - **Rauniot** kirjataan vain, kun tekoäly näkee tuhon omin silmin. Tiedustelijan kertomaa tuhoa ei voi erottaa pyyhitystä, joten sekin unohtuu.
-- **Rajoitus:** jos tukikohta on nähty vain omin silmin, yksikään tiedustelija ei ole piirtänyt siitä mitään ja maasto pyyhitään tuntemattomaksi, tekoälyn kartta ei muutu mitenkään. Silloin se ei unohda. Sama näyttäisi siltä, että aito tiedustelija ei vain käynyt paikalla.
+- **Maaston pyyhkiminen:** omat joukot ovat voineet nähdä tukikohdan ennen kuin yksikään piirros siitä on ehtinyt kartalle. Jos piirroksesta pyyhitään silloin merkinnät ja vielä maasto tuntemattomaksi, kartta ei muutu mitenkään. Siksi simulaatio muistaa omin silmin nähdyt rakennukset (`Belief.sighted`) ja poistaa niistä pyyhityt (`forgetErased`). Tekoäly lukee muistin kutsulla `Game.remembered()`. Se ei ole näkymässä, joten ihmisen kartta ei muutu eikä mitään lähetetä verkkopelin asiakkaalle. Aito tiedustelija, joka ei käynyt paikalla, ei muuta muistia.
 
 Testit: `tests/ai-forget-base.test.ts` (väärennys tehdään oikealla simulaatiolla). `tests/ai-ffa-ruins.test.ts` katsoo tuhon nyt omin silmin.
 

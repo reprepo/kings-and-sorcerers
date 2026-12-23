@@ -310,6 +310,7 @@ function seeFoes(m: Mind): void {
     noteHome(m, b);
     foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner, sketch: false, charted: foeBuildings.get(b.id)?.charted ?? -1 });
   }
+  const mine = m.game.remembered?.();
   const blanks: Vec[] = []; // rakennukset, joiden ympäristössä ei kartan mukaan ole vihollista
   const forgot: Vec[] = []; // kartalta kadonneet päärakennukset
   for (const b of foeBuildings.values()) {
@@ -318,7 +319,9 @@ function seeFoes(m: Mind): void {
     // Kartalta puuttuva rakennus unohtuu, myös omin silmin nähty: joko merkintä on pyyhitty tai paikassa on käyty eikä siinä ole mitään.
     // Sitä ei ole itse nähty tuhottuna, joten se ei kerro raunioista eikä vihollisen paosta mitään.
     if (!known && !lit(m, c, 0.5)) {
-      const at = v.chart.seenAt[tileAt(c, m.mapSize)], blank = b.charted >= 0 && at <= b.charted + SECOND;
+      const at = v.chart.seenAt[tileAt(c, m.mapSize)];
+      // Omin silmin nähty voi olla pyyhitty jo ennen kuin se ehti kartalle. Silloin vain oma muisti kertoo sen.
+      const blank = (b.charted >= 0 && at <= b.charted + SECOND) || (!b.sketch && mine !== undefined && !mine.has(b.id));
       if (!blank && at <= b.tick + SECOND) continue; // kartta ei kerro paikasta mitään uutta
       foeBuildings.delete(b.id);
       forgetHome(m, b.id);
