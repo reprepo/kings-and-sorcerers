@@ -1386,4 +1386,17 @@ Mittaus: vapaa ottelu kuten yllä, kummassakin sama main (86ab30e). Raja pääte
 | h4-f54 | 23,9 | 23,0 |
 | h4-f55 | 27,1 | 32,9 |
 
-Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ottelua piteni ainakin viisi minuuttia ja yksi lyheni kahdeksan. Kuudesta parista ei voi päätellä, pidentääkö muutos otteluita.
+Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ottelua piteni ainakin viisi minuuttia ja yksi lyheni kahdeksan. Kuudesta parista ei voi päätellä, pidentääkö muutos otteluita. Siksi pelattiin kuusi uutta siementä samoilla versioilla. Raja päätettiin ennen niitä: 12 parista haara ratkaisee enintään yhden vähemmän kuin main, ja kummassakin ratkenneiden keskikesto pitenee enintään 10 %.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f62 | 50,5 | 46,6 |
+| h4-f63 | 30,9 | 30,6 |
+| h4-f64 | 29,3 | 29,0 |
+| h4-f65 | 42,9 | 49,4 |
+| h4-f66 | 50,8 | 34,8 |
+| h4-f67 | 53,5 | 44,7 |
+
+Yhteensä ennen ratkesi 12/12 ja jälkeen 11/12. Kummassakin ratkenneiden 11 parin keskikesto on 39,6 → 38,2 minuuttia, joten raja täyttyi.
+
+**Väärennetty alku** (`valhe0`–`valhe23`: kaksi tavallisen tason Brutea, alun tiedustelijan kartta väärennetty, aikaraja 40 minuuttia, main 1896b90). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi vähemmän kuin main. Main ratkaisi 20/24 ja haara 19/24. Samat neljä (0, 1, 4 ja 16) jäivät ratkeamatta kummassakin, ja haarassa lisäksi `valhe23`.
