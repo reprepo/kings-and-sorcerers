@@ -183,8 +183,10 @@ export function orderTargets(given: Vec[], group: Addressee[], chart: Uint8Array
   const slots = assignSlots(points, spots, walkers);
   // Lentävät menevät tarkalleen pyydettyyn kohtaan, vaikka se olisi veden yllä.
   fliers.forEach((g, i) => slots.set(g.id, clampToMap({ x: end.x + AIR_SLOTS[i % AIR_SLOTS.length][0], y: end.y + AIR_SLOTS[i % AIR_SLOTS.length][1] }, N)));
-  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lähin laiva saa lähimmän paikan.
-  const fleetOrder = ships.slice().sort((a, b) => dist(a, end) - dist(b, end) || a.id - b.id);
+  // Laivat asettuvat veteen väljemmin, koska ne ovat isompia. Lippulaiva valitsee ensin ja jää laivaston keskelle, ja muista
+  // lähin laiva saa lähimmän paikan.
+  const turn = (g: Addressee): number => (g.kind === 'flagship' ? 0 : 1);
+  const fleetOrder = ships.slice().sort((a, b) => turn(a) - turn(b) || dist(a, end) - dist(b, end) || a.id - b.id);
   const harbour = ships.length > 0 ? shipSlots(chart, end, fleetOrder.map((g) => g.kind), prev) : [];
   fleetOrder.forEach((g, i) => slots.set(g.id, harbour[i] ?? vec(end)));
   return { points, slots, dest: walkers.length > 0 ? spots[0]! : ships.length > 0 && harbour.length > 0 ? harbour[0] : vec(end) };
