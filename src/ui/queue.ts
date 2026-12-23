@@ -44,6 +44,17 @@ function toQueueStep(i: StepIntent, mapSize = MAP_SIZE): QueueStep {
   }
 }
 
+const SAME_CLICK = 8; // ruutua: näin lähellä toisiaan alkavat saman klikkauksen käskyt vievät samaan paikkaan (muodostelman ja rakennuksen koko)
+/** Saman klikkauksen muut joukot, joiden käsky vie samaan paikkaan: ne kuuluvat samaan lauttaan (CommandSpec.party). Rakennuksen
+ *  korjauksella ja rakentamisen jatkamisella ei ole pistettä, joten niiden paikka on rakennuksen keskikohta. */
+export function clickMates(s: CommandSpec, given: readonly CommandSpec[], buildings: readonly { id: number; x: number; y: number; size: number }[]): number[] {
+  const goes = (o: CommandSpec): boolean => o.kind !== 'none' && o.kind !== 'stop' && !o.append;
+  const place = (o: CommandSpec): Vec | undefined => { const b = o.points[0] || !o.buildingId ? undefined : buildings.find((h) => h.id === o.buildingId); return b ? footprintCenter(b) : o.points[0]; };
+  const at = place(s);
+  if (!goes(s) || !at) return [];
+  return [...new Set(given.filter((o) => { const p = o !== s && goes(o) ? place(o) : undefined; return !!p && Math.hypot(p.x - at.x, p.y - at.y) <= SAME_CLICK; }).flatMap((o) => o.unitIds))];
+}
+
 /** Keitä vaihe koskee. Loitsun tekee aina yksi sorcerer, seuranta ja kyytiin nousu jättävät kohteen itsensä pois. Muut kuin räjähtävät ampujat jättävät G-käskyn väliin. */
 const doers = (units: readonly OwnView[], i: StepIntent): OwnView[] =>
   (i.type === 'cast' ? units.filter((u) => u.id === i.casterId)

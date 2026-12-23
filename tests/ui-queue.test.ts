@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
-import type { OwnView, UnitKind } from '../src/sim/types';
+import type { CommandSpec, OwnView, UnitKind } from '../src/sim/types';
 import { returnsLoad, type StepIntent } from '../src/ui/logic';
-import { buildSpecs, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
+import { buildSpecs, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, plannedAt, plannedBeside, uncollect, pathFrom, queuedBuildGhosts, stepLabel, stepPlace, unreserved, type Step } from '../src/ui/queue';
 
 let id = 0;
 const unit = (kind: UnitKind, o: Partial<OwnView> = {}): OwnView => ({
@@ -251,5 +251,26 @@ describe('jonossa olevat haamurakennukset ja päällekkäisyydet', () => {
       { kind: 'farm', x: 10, y: 5, affordable: false },
     ]);
     expect(remaining).toEqual({ gold: 0, wood: 40, foodUsed: 0, foodCap: 10 });
+  });
+});
+
+describe('saman klikkauksen joukot', () => {
+  const home = { id: 40, x: 20, y: 20, size: 4 }, far = { id: 41, x: 60, y: 60, size: 4 };
+  const go = (ids: number[], x: number, y: number): CommandSpec => ({ unitIds: ids, kind: 'move', points: [{ x, y }] });
+  it('samaan paikkaan vievät käskyt kuuluvat yhteen, muualle vievät eivät', () => {
+    const a = go([1], 22, 22), b = go([2, 3], 24, 22), c = go([4], 50, 50);
+    expect([clickMates(a, [a, b, c], []), clickMates(c, [a, b, c], [])]).toEqual([[2, 3], []]);
+  });
+  it('rakennuksen korjaus ja jatkaminen kuuluvat yhteen sen luo kulkevien kanssa, vaikka käskyssä ei ole pistettä', () => {
+    for (const kind of ['repair', 'assist'] as const) {
+      const fix: CommandSpec = { unitIds: [1], kind, points: [], buildingId: home.id }, rest = go([2, 9], 22, 22);
+      expect([clickMates(fix, [fix, rest], [home, far]), clickMates(rest, [fix, rest], [home, far])]).toEqual([[2, 9], [1]]);
+      const other: CommandSpec = { ...fix, buildingId: far.id };
+      expect(clickMates(rest, [other, rest], [home, far])).toEqual([]);
+    }
+  });
+  it('jonoon lisätty, pysäytys ja tuntematon rakennus eivät kuulu mihinkään', () => {
+    const a = go([1], 22, 22), later: CommandSpec = { ...go([2], 22, 22), append: true }, stop: CommandSpec = { unitIds: [3], kind: 'stop', points: [] }, lost: CommandSpec = { unitIds: [4], kind: 'repair', points: [], buildingId: 99 };
+    expect([a, later, stop, lost].map((s) => clickMates(s, [a, later, stop, lost], [home]))).toEqual([[], [], [], []]);
   });
 });
