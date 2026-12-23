@@ -58,7 +58,7 @@ export interface Ghost {
   trap: boolean; trapAll: boolean; fakeTree: boolean; // ruutikärryn ansa ja sen asetus, fakeTree = näyttää nyt puulta
   job: Job | null; carrying: 'gold' | 'wood' | null;
   duty?: FerryDuty;   // autolautan tehtävä viimeksi tiedettynä (ferry.ts)
-  served?: boolean;   // työläinen, jonka kuormat sukkula viimeksi tiedettynä vei (ferry.ts shuttleOf)
+  served?: number;    // sukkula, joka viimeksi tiedettynä vei tämän työläisen kuormat, 0 = ei mikään (ferry.ts shuttleOf)
   loads?: { gold: number; wood: number }; // autolautan ruuman kuormat viimeksi tiedettynä, puuttuu tyhjältä
   followId: number;
   mana: number; cloakUntil: number; looks: UnitKind | null;
@@ -560,7 +560,7 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   if (first.kind === 'deliver') {
     const clicked = w.buildings.find((o) => o.id === first.buildingId);
     // Työläinen, jonka kuormat sukkula vie, vie tämänkin sille ja jatkaa keruuta: toista lauttaa ei haeta.
-    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return u ? shuttleOf(w, u) !== null : g.served === true; };
+    const served = (g: Ghost): boolean => { const u = g.live ? w.byId.get(g.id) : undefined; return u ? shuttleOf(w, u) !== null : !!g.served && b.ghosts.get(g.served)?.duty === 'shuttle'; };
     const here = (g: Ghost): boolean => served(g) || dropsHere(w, map, undefined, b.me, g, g.carrying!);
     const rides = (g: Ghost): boolean => !g.carrying || (!served(g) && !!clicked && takesLoad(clicked, g.carrying)) || (!here(g) && dropsHere(w, map, undefined, b.me, target, g.carrying));
     const stuck = group.find((g) => g.live && !rides(g) && !here(g)); // kuormalle ei ole paikkaa kummallakaan saarella: työläinen pysähtyy
@@ -1425,9 +1425,14 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
   }
 }
 
+/** Vieko käsky työläisen pois keruusta, jota sukkula palvelee. Kuorman vienti ei vie. */
+const leavesShuttle = (o: Order, job: Job | null): boolean =>
+  o.kind === 'stop' || (job !== 'gold' && job !== 'wood' && o.steps.some((s) => s.kind !== 'deliver'));
+
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
-  const served = new Set(w.units.flatMap((c) => (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null ? c.shuttle.workers : [])));
+  const served = new Map<number, number>(); // työläinen -> sukkula
+  for (const c of w.units) if (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null) for (const id of c.shuttle.workers) if (!served.has(id)) served.set(id, c.id);
   for (const u of w.units) {
     const primary = contact.get(u.id);
     if (primary === undefined) continue;
@@ -1447,7 +1452,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     g.stance = o.stance; g.hold = o.hold; g.returnHome = o.returnHome; g.repeat = o.repeat; g.autocast = o.autocast; g.shieldWall = o.shieldWall;
     g.trap = o.trap; g.trapAll = o.trapAll; g.fakeTree = fakeTreeKnown(u, o);
     g.job = jobOf(o); g.cloakUntil = o.cloakUntil; g.duty = dutyOf(o) ?? undefined;
-    if (g.served || served.size > 0) g.served = served.has(u.id);
+    if (g.served || served.size > 0) g.served = served.get(u.id) ?? 0;
     g.thrall = held;
     g.busy = (u.kind === 'messenger' || u.kind === 'pigeon') && !held && (u.courier !== null || u.meetChiefId !== 0);
     g.aboard = u.aboard; g.rowing = u.rowing;
@@ -2042,7 +2047,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
       g.mana = r.mana; g.cloakUntil = r.cloakUntil; g.looks = r.looks;
       g.seenAt = r.tick; g.missing = false; g.missingAt = 0; g.lost = false;
       g.trip = r.trip; g.queue = r.queue; g.duty = r.duty; g.loads = r.loads;
-      if (r.job !== 'gold' && r.job !== 'wood') g.served = false; // uusi käsky vei keruusta
+      if (leavesShuttle(c.order, r.job)) g.served = 0;
       const later = g.route.filter((leg) => leg.seq > seq);
       g.route = [...r.ahead, ...later];
     }
@@ -2095,6 +2100,7 @@ function hearPigeon(w: World, b: Belief, pigeon: Unit, c: Courier): void {
     g.autocast = r.autocast; g.shieldWall = r.shieldWall; g.trap = r.trap; g.trapAll = r.trapAll; g.fakeTree = r.fakeTree;
     if (c.order.kind === 'stop' || c.order.steps.length > 0) {
       g.job = r.job; g.followId = r.followId; g.trip = r.trip; g.queue = r.queue; g.duty = r.duty;
+      if (leavesShuttle(c.order, r.job)) g.served = 0;
       g.route = [...r.ahead, ...g.route.filter((leg) => leg.seq > seq)];
     }
   }

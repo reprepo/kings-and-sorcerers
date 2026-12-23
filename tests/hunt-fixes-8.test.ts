@@ -157,3 +157,49 @@ it('jonoon lisätty käsky, joka ehtii perille ennen alkuperäistä, ei syrjäyt
   a.until(() => Math.hypot(u.x - 40, u.y - 28) < 1.5, 1500);
   a.until(() => Math.hypot(u.x - 27, u.y - 40) < 1.5, 1500);
 });
+
+for (const kind of ['build', 'move'] as const) it(`jonoon lisätty keruu, joka ehtii perille ennen edeltävää käskyä (${kind}), alkaa vasta sen jälkeen`, () => {
+  const a = arena('true', undefined, undefined, { seats: DUEL, seasons: false, dayNight: false, mines: [{ x: 34, y: 26, gold: 5000 } as never] }), u = a.put(0, 'worker', 27, 28);
+  a.me.gold = a.me.wood = 2000;
+  a.run(1);
+  const order = (spec: object): ReturnType<typeof makeOrder> => makeOrder(a.w, 0, { unitIds: [u.id], ...spec } as CommandSpec, [u] as never, a.b.chart.terrain)!;
+  const base = order({ kind, ...(kind === 'build' ? { building: 'farm' } : {}), points: [{ x: 27, y: 36 }] }), mine = order({ kind: 'gather', resource: 'gold', points: [{ x: 35, y: 27 }], append: true });
+  receiveOrder(a.w, u, mine);
+  a.run(5);
+  expect(u.current?.kind).toBe('gather');
+  receiveOrder(a.w, u, base);
+  expect(u.current?.seq).toBe(base.seq);
+  const gold = a.me.gold;
+  a.until(() => (kind === 'build' ? a.w.buildings.some((b) => b.kind === 'farm' && b.done) : u.y > 34.5), 2000);
+  a.until(() => u.carrying === 'gold' || a.me.gold > gold, 2500);
+});
+
+for (const how of ['liikekäsky kyyhkyllä', 'sukkulan siirto muualle'] as const) it(`kaukaisia kaivajia ei jätetä odottamaan sukkulaa, jota ei enää ole: ${how}`, () => {
+  const isles = (t: Uint8Array): void => { for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) t[idx(x, y)] = y >= 4 && y <= 40 && ((x >= 4 && x <= 30) || (x >= 46 && x <= 70)) ? T.GRASS : T.WATER; };
+  const a = arena('true', isles, undefined, { seats: DUEL, seasons: false, dayNight: false, mapKind: 'archipelago', mines: [{ x: 54, y: 20, gold: 5000 } as never] }), k = a.me.king;
+  const home = a.raise('fortress', 22, 28), main = a.w.buildings.find((b) => b.owner === 0)!, at = (x: number): void => { place(k, x, 22.5); k.rooted = true; };
+  at(48.5); a.run(2);
+  const ships = [18, 23].map((y) => a.put(0, 'transportShip', 33, y));
+  for (let i = 0; i < 4; i++) a.put(0, 'messenger', 24 + i, 24);
+  const us = [0, 1, 2].map((i) => a.put(0, 'worker', 27, 18 + i * 2)), ids = us.map((u) => u.id);
+  a.run(1); at(27); a.run(3);
+  a.command({ unitIds: ids, kind: 'gather', resource: 'gold', points: [{ x: 55, y: 21 }], ferry: true });
+  a.run(200); at(50); a.run(2400);
+  a.until(() => us.every((u) => u.carrying === 'gold' && a.own(u)?.live), 3000);
+  a.run(1); at(27); a.run(60);
+  const bird = how === 'liikekäsky kyyhkyllä';
+  if (bird) {
+    for (let i = 0; i < 3; i++) settleIn(a.put(0, 'pigeon', 23.5, 29.5), home);
+    a.run(2);
+    a.command({ unitIds: ids, kind: 'move', points: [{ x: 60, y: 32 }], ferry: true, pigeon: true } as CommandSpec);
+    a.run(1400);
+  } else {
+    const ship = ships.find((c) => c.shuttle)!;
+    a.until(() => !!a.own(ship)?.live, 3000);
+    a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 34, y: 30 }] });
+    a.run(900);
+  }
+  const before = a.me.gold, loaded = ids.filter((id) => a.b.ghosts.get(id)?.carrying);
+  a.command({ unitIds: loaded, kind: 'deliver', buildingId: main.id, points: [{ x: 15.5, y: 15.5 }], ferry: true, ...(bird ? { pigeon: true } : {}) } as CommandSpec);
+  a.until(() => a.me.gold > before, 3600);
+}, 60_000);

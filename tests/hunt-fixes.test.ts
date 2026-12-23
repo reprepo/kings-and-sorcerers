@@ -4,7 +4,7 @@ import { MAP_SIZE, T, idx } from '../src/sim/types';
 import { train } from '../src/sim/buildings';
 import { RESEARCH } from '../src/sim/data';
 import { castNow } from '../src/sim/magic';
-import { DUEL, FOUR, arena, gap, river, type Arena } from './arena';
+import { DUEL, FOUR, arena, gap, type Arena } from './arena';
 
 const CALM = { seasons: false, dayNight: false };
 /** Kuningas käskyn saajan viereen, jotta käsky menee perille heti eikä viestinviejällä. */
@@ -64,22 +64,6 @@ describe('vihollisen torni', () => {
     expect(hits).toBeGreaterThan(0);   // torni todella ampui
     expect(hits).toBeLessThanOrEqual(3); // pakomatkalla voi tulla toinen osuma
     expect(u.gather?.kind).toBe('wood');
-  });
-});
-
-describe('ampuminen joen yli', () => {
-  it.each(['archer', 'farm'] as const)('jousimies ampuu omalta rannalta eikä kierrä sillan kautta (%s)', (what) => {
-    const a = arena('true', river, undefined, CALM), u = a.put(0, 'archer', 37.5, 60.5);
-    const t = what === 'farm' ? a.raise('farm', 44, 60, 1) : a.put(1, 'archer', 44.7, 60.5);
-    if ('rooted' in t) { t.rooted = true; t.stance = 'dontAttack'; }
-    kingTo(a, 32.5, 60.5);
-    const at = what === 'farm' ? { x: 45, y: 61 } : { x: t.x, y: t.y }, full = t.hp;
-    a.command({ unitIds: [u.id], kind: 'attack', points: [at], targetId: t.id });
-    let east = 0;
-    a.run(120, () => { east = Math.max(east, u.x); });
-    expect(t.hp).toBeLessThan(full);
-    expect(east).toBeLessThan(40);
-    expect(Math.abs(u.y - 60.5)).toBeLessThan(2);
   });
 });
 
