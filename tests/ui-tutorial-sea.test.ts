@@ -4,7 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { DEFAULT_LANG, setLang } from '../src/i18n';
 import { createTutorial } from '../src/sim/game';
 import { SEA_FINALE, SEA_STEP_COUNT, seaPermissions, seaStep } from '../src/sim/tutorial-sea';
-import type { Faction, TutorialPart, TutorialState } from '../src/sim/types';
+import type { ClimateView, Faction, TutorialPart, TutorialState } from '../src/sim/types';
+import { ClimateWidget } from '../src/ui/climate-hud';
 import { productsOf } from '../src/ui/economy';
 import { EndScreen, TutorialChooser } from '../src/ui/menus';
 import { TutorialPanel, lostFinale } from '../src/ui/tutorial-ui';
@@ -13,6 +14,7 @@ import { TutorialPanel, lostFinale } from '../src/ui/tutorial-ui';
 class FakeEl {
   children: (FakeEl | string)[] = [];
   attrs = new Map<string, string>();
+  dataset: Record<string, string> = {};
   on = new Map<string, (e: unknown) => void>();
   hidden = false;
   disabled = false;
@@ -137,6 +139,21 @@ describe('lopputaistelu uudestaan', () => {
     expect(focused!.textContent).toBe('Yritä lopputaistelua uudestaan');
     expect(end(null).buttons[0]!.textContent).toBe('Näytä oikea kartta');
     expect(focused!.textContent).toBe('Näytä oikea kartta');
+  });
+});
+
+describe('yläpalkin vuodenaika', () => {
+  it('lumikuvake muuttaa palkin sovituksen avainta, vaikka "Autumn" ja "Winter" ovat yhtä pitkiä', () => {
+    const svg = vi.spyOn(FakeEl.prototype, 'firstElementChild', 'get').mockImplementation(() => new FakeEl('svg')); // innerHTML ei luo lapsia
+    const widget = new ClimateWidget();
+    svg.mockRestore();
+    const at = (season: string, weather: string): [string, number] => {
+      widget.update({ season, weather, seasons: false, seasonLeft: 0, dayNight: false, isNight: false, thawWarning: false, thawLeft: 0 } as unknown as ClimateView, true);
+      return [widget.shape, fake(widget.el).textContent.length];
+    };
+    const autumn = at('autumn', 'clear'), winter = at('winter', 'snow');
+    expect(winter[0]).not.toBe(autumn[0]);
+    expect(at('autumn', 'clear')[0]).toBe(autumn[0]);
   });
 });
 
