@@ -59,6 +59,7 @@ describe('linjakäskyn piirto', () => {
     const a = arena('true', (t) => { for (let y = 8; y < 60; y++) for (let x = 30; x < 44; x++) t[idx(x, y)] = T.WATER; }), lines = new LineOrders();
     const ids = [0, 1, 2].map((i) => a.put(0, 'swordsman', 20, 17 + i).id), line = [{ x: 26, y: 34 }, { x: 48, y: 34 }], at = { x: 37, y: 34 };
     const next: Vec = { x: 24, y: 34 }; // jonon seuraava käsky on linjan lähellä
+    const k = a.me.king; k.x = k.post.x = 22; k.y = k.post.y = 28; // paluu nähdään: yhteyden ulkopuolella vanha reitti jää näkymään
     lines.drawn(kind, line, line, at);
     const spec: CommandSpec = { unitIds: ids, kind: kind === 'attack' ? 'attack' : 'move', points: [at], line, ...(kind === 'fight' ? { fight: true } : {}), then: [{ kind: kind === 'attack' ? 'attack' : 'move', points: [next], ...(kind === 'fight' ? { fight: true } : {}) }] };
     lines.sent([spec], a.w.tick);
