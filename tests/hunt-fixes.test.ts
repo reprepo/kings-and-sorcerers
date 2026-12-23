@@ -1,7 +1,6 @@
-// Bugijahdin 23.12.2026 löydöt simulaatiosta: ryhmä esteen ympäri, saaren oma varasto ja koti, tornin tuli ja ampuminen joen yli.
+// Bugijahdin 23.12.2026 löydöt simulaatiosta: saaren oma varasto ja koti, tornin tuli ja ampuminen joen yli.
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, T, idx } from '../src/sim/types';
-import type { Unit } from '../src/sim/world';
 import { train } from '../src/sim/buildings';
 import { RESEARCH } from '../src/sim/data';
 import { castNow } from '../src/sim/magic';
@@ -10,28 +9,6 @@ import { DUEL, FOUR, arena, gap, river, type Arena } from './arena';
 const CALM = { seasons: false, dayNight: false };
 /** Kuningas käskyn saajan viereen, jotta käsky menee perille heti eikä viestinviejällä. */
 const kingTo = (a: Arena, x: number, y: number): void => { const k = a.me.king; k.x = k.post.x = x; k.y = k.post.y = y; a.run(1); };
-
-describe('ryhmän marssi', () => {
-  /** Vuori x 40..41 riveillä 0..to: kierto etelästä, poispäin kohteesta. Palauttaa ajan ja sen, kuinka kauan vähintään puolet seisoi. */
-  const march = (to: number, together: boolean): { done: number; frozen: number } => {
-    const a = arena('true', (t) => { for (let y = 0; y <= to; y++) for (const x of [40, 41]) t[idx(x, y)] = T.MOUNTAIN; }, undefined, CALM);
-    const us = Array.from({ length: 12 }, (_, i) => a.put(0, (['archer', 'swordsman', 'spearman'] as const)[i % 3]!, 18.5 + Math.floor(i / 4), 17.5 + (i % 4)));
-    const goal = { x: 60, y: 20 }, there = (u: Unit): boolean => gap(u, goal) <= 6;
-    for (const unitIds of together ? [us.map((u) => u.id)] : us.map((u) => [u.id])) a.command({ unitIds, kind: 'move', points: [goal], returnHome: false });
-    let at = us.map((u) => ({ x: u.x, y: u.y })), done = 0, frozen = 0;
-    while (done < 4000 && !us.every(there)) {
-      a.run(100); done += 100;
-      if (us.filter((u, i) => !there(u) && gap(u, at[i]!) < 0.5).length >= 6) frozen += 100;
-      at = us.map((u) => ({ x: u.x, y: u.y }));
-    }
-    return { done, frozen };
-  };
-  it.each([60, 80])('ei jähmety odottamaan pitkän vuoren kiertäjiä (rivit 0..%i)', (to) => {
-    const alone = march(to, false), group = march(to, true);
-    expect(group.frozen).toBe(0);
-    expect(group.done).toBeLessThan(alone.done * 1.25);
-  });
-});
 
 describe('oma saari', () => {
   /** Vettä x 43..52 ja metsää länsirannalla: koti on lännessä, toinen saari idässä. */

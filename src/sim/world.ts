@@ -173,7 +173,6 @@ export interface ActiveOrder {
   areaRadius?: number; // dynaamisen aluehyökkäyksen / aluetaistelun säde
   march?: string;      // yhteisen marssin tunnus (step.id), kun ryhmässä on >= 2 yksikköä
   startRem?: number;   // jäljellä oleva matka vaiheen alussa marssin etenemistä varten
-  marchTop?: number;   // pisin eteneminen marssilla: siitä selvästi pudonnut kiertää estettä, eikä sitä jäädä odottamaan
 }
 
 /** Osa matkaa, jolle joukko on käsketty: käskyn kartta ja pisteet. */

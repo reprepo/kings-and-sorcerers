@@ -26,7 +26,6 @@ const COHESION_MAX = 22;   // marssiryhmän enimmäisetäisyys tahdin sovittamis
 const COHESION_MAX2 = COHESION_MAX * COHESION_MAX;
 const WAIT_SLOW = 1.5;     // etumatka ruutuina, jonka jälkeen nopeampi alkaa hidastaa
 const WAIT_STOP = 3.5;     // etumatka ruutuina, jossa nopeampi pysähtyy odottamaan hitaampia
-const DETOUR_BACK = 1.5;   // näin paljon kauimmasta kohdastaan linnuntietä taaksepäin joutunut kiertää estettä
 
 interface MarchCohort {
   minSpeed: number;
@@ -118,9 +117,6 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
     const speed = effectiveSpeed(w, o);
     const rem = remainingDist(o, a.points, a.leg);
     const prog = (a.startRem ?? rem) - rem;
-    // Esteen kiertäjä loittonee kohteesta, vaikka on ryhmän kärjessä: sen etenemistä ei verrata muihin, mutta sen vauhti luetaan mukaan.
-    const top = Math.max(a.marchTop ?? 0, prog), lag = prog < top - DETOUR_BACK ? Infinity : prog;
-    a.marchTop = top;
     if (o.id < marchProgArr.length) {
       marchProgArr[o.id] = prog;
       marchProgTick[o.id] = marchProgStamp;
@@ -137,18 +133,18 @@ function getMarchInfo(w: World): Map<string, MarchCohort> {
     let c = marchInfo.get(a.march);
     if (!c) {
       c = allocCohort();
-      c.minSpeed = speed; c.minProg = lag;
+      c.minSpeed = speed; c.minProg = prog;
       c.minX = o.x; c.maxX = o.x; c.minY = o.y; c.maxY = o.y;
-      pushCohortMember(c, o.x, o.y, speed, lag);
+      pushCohortMember(c, o.x, o.y, speed, prog);
       marchInfo.set(a.march, c);
     } else {
       if (speed < c.minSpeed) c.minSpeed = speed;
-      if (lag < c.minProg) c.minProg = lag;
+      if (prog < c.minProg) c.minProg = prog;
       if (o.x < c.minX) c.minX = o.x;
       if (o.x > c.maxX) c.maxX = o.x;
       if (o.y < c.minY) c.minY = o.y;
       if (o.y > c.maxY) c.maxY = o.y;
-      pushCohortMember(c, o.x, o.y, speed, lag);
+      pushCohortMember(c, o.x, o.y, speed, prog);
     }
   }
   return marchInfo;
