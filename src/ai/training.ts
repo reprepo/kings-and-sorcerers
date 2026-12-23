@@ -42,19 +42,13 @@ export function runTraining(m: Mind, t: Training): void {
     return true;
   };
 
-  // Laajentuneen saarivaltakunnan tulot eivät mahdu eriin ja taukoihin: kulta kasautui kymmeniin tuhansiin, ja armeija jäi
-  // vanhan kokoiseksi. Kun kultaa on reilusti yli varausten, koulutetaan ilman taukoja.
-  const rich = awash(m);
-  // Monen saaren valtakunnassa jossain kahakoidaan melkein aina. Rikas ei silloin lykkää linnaa eikä tutkimusta: linna valmistui
-  // vasta 27. minuutilla 24 000 kullan kanssa, ja sadan sotilaan armeija hyökkäsi torneja vastaan ilman piirityskoneita.
-  const busy = danger && !(X(m, 'j') && rich);
   // Päärakennuksen päivitys: Fortress avaa blacksmithin, archer towerin ja mana fountainin, Castle workshopin.
   const mains = ready(m, 'main');
   const upgrading = mains.some((b) => b.queue.some((q) => q.kind === 'fortress' || q.kind === 'castle'));
   const canSave = (why: string): boolean =>
     (why === 'gold' && m.mine !== null && m.workers.some((u) => u.job === 'gold'))
     || (why === 'wood' && m.workers.some((u) => u.job === 'wood'));
-  if (!busy && !upgrading) {
+  if (!danger && !upgrading) {
     const hasFort = mains.some((b) => b.kind === 'fortress' || b.kind === 'castle'), hasCastle = mains.some((b) => b.kind === 'castle');
     // Saaristossa kukaan ei hyökkää ennen laivoja, ja telakka vaatii fortressin: se tehdään pienemmän armeijan turvin aiemmin,
     // jotta ensimmäinen uusi saari vallataan aiemmin.
@@ -71,7 +65,7 @@ export function runTraining(m: Mind, t: Training): void {
         }
       }
     } else if (hasFort && !hasCastle && skill.upgrades > 1 && minute(m) > 8.5 && army >= (skill.upgrades >= 3 ? 12 : 16)) {
-      const fort = mains.find((b) => b.kind === 'fortress' && b.queue.length < (X(m, 'j') && rich ? 2 : 1));
+      const fort = mains.find((b) => b.kind === 'fortress' && b.queue.length === 0);
       if (fort) {
         const { cost } = MAIN_UPGRADES.castle;
         if (can(fort, 'castle', cost.gold, cost.wood) && game.train(fort.id, 'castle') === 'ok') {
@@ -105,7 +99,7 @@ export function runTraining(m: Mind, t: Training): void {
     if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
   }
   // Viisaiden torni: yksi kehitys kerrallaan sen mukaan, mitä joukkoja juuri nyt tarvittaisiin.
-  const tower = ready(m, 'knowledgeTower')[0], study = tower && tower.queue.length === 0 && !busy ? researchWish(m, army) : null;
+  const tower = ready(m, 'knowledgeTower')[0], study = tower && tower.queue.length === 0 && !danger ? researchWish(m, army) : null;
   if (tower && study) {
     const { cost } = RESEARCH[study];
     if (can(tower, study, cost.gold, cost.wood) && game.train(tower.id, study) === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; }
@@ -181,6 +175,9 @@ export function runTraining(m: Mind, t: Training): void {
     }
   }
 
+  // Laajentuneen saarivaltakunnan tulot eivät mahdu eriin ja taukoihin: kulta kasautui kymmeniin tuhansiin, ja armeija jäi
+  // vanhan kokoiseksi. Kun kultaa on reilusti yli varausten, koulutetaan ilman taukoja.
+  const rich = awash(m);
   if (!danger && !rich && m.tick < t.restUntil) return;
 
   // Sykäyksittäinen koulutus: tehdään yksi erä kerrallaan ja pidetään sitten tauko, paitsi hädässä.
