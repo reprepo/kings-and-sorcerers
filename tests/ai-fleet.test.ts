@@ -363,18 +363,15 @@ describe('meren hallinta', () => {
 
 describe('lyövät joukot rannassa', () => {
   // Lyövät maajoukot kahlaavat laivan kimppuun (23.12.2026, tests/wading.test.ts).
-  const away = (level: Level, kind: UnitKind, at: Vec): CommandSpec[] => {
-    const { s, m, nav } = port(level, (v) => v.enemies.push(enemy(900, kind, at.x, at.y)));
-    nav.nextSettle = nav.nextRescue = Infinity; // laiva on joutilas: ei uusia matkoja
-    think(s, m, nav);
-    return to(s, 300).filter((o) => o.kind === 'move');
-  };
-  it('joutilas kuljetuslaiva siirtyy avoveteen viiden ruudun päähän, kun vieressä on vihollisen lyövä joukko', () => {
-    const foe = { x: 56.5, y: 79.5 };
-    for (const level of ['easy', 'normal', 'hard'] as Level[]) {
-      const [go] = away(level, 'swordsman', foe);
-      expect(go, level).toBeDefined();
-      expect(gap(go!.points[0]!, foe), level).toBeGreaterThanOrEqual(5);
+  it('tyhjä kuljetuslaiva siirtyy veteen, johon rannasta ei ylletä: heti vihollisen tullessa ja muuten odottamaan', () => {
+    const dry = (m: Mind, p: Vec): number => Math.min(...[...m.land.keys()].filter((t) => m.land[t] !== T.WATER && m.land[t] !== T.UNKNOWN).map((t) => gap(p, { x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 })));
+    for (const level of ['easy', 'normal', 'hard'] as Level[]) for (const state of ['idle', 'fighting'] as const) {
+      const { s, m, nav } = port(level, (v) => { v.enemies.push(enemy(900, 'swordsman', 56.5, 79.5)); v.own.find((u) => u.id === 300)!.state = state; });
+      nav.nextSettle = nav.nextRescue = Infinity;
+      think(s, m, nav);
+      const go = to(s, 300).find((o) => o.kind === 'move');
+      expect(go, `${level} ${state}`).toBeDefined();
+      expect(dry(m, go!.points[0]!), `${level} ${state}`).toBeGreaterThanOrEqual(3.6);
     }
   });
   it('maajoukkoja ei käsketä rantaveteen: maali siirtyy viereiseen maaruutuun, laivan maali ei', () => {
@@ -386,8 +383,17 @@ describe('lyövät joukot rannassa', () => {
     expect(s.orders[0]!.points).toEqual([{ x: at.x - 1, y: at.y }]);
     expect(s.orders[1]!.points).toEqual([at]);
   });
-  it('kaukana oleva lyövä joukko ei liikuta laivaa', () => {
-    expect(away('hard', 'swordsman', { x: 62.5, y: 78.5 })).toEqual([]);
+  it('laiva, johon rannasta ei jo ylletä, ei liiku, eikä korjausta odottava laiva lähde rannasta ilman vaaraa', () => {
+    const moves = (x: number, y: number, hp: number, foe: Vec | null): CommandSpec[] => {
+      const { s, m, nav } = port('hard', (v) => { Object.assign(v.own.find((u) => u.id === 300)!, { x, y, hp, maxHp: 400 }); if (foe) v.enemies.push(enemy(900, 'swordsman', foe.x, foe.y)); });
+      nav.nextSettle = nav.nextRescue = Infinity;
+      think(s, m, nav);
+      return to(s, 300).filter((o) => o.kind === 'move');
+    };
+    const { m, s } = port('hard'), at = anchorage(m)!, ship = s.view.own.find((u) => u.id === 300)!;
+    expect(moves(at.x, at.y, 400, { x: at.x + 5, y: at.y })).toEqual([]);
+    expect(moves(ship.x, ship.y, 200, null)).toEqual([]);
+    expect(moves(ship.x, ship.y, 200, { x: ship.x + 3, y: ship.y }).length).toBe(1);
   });
 });
 

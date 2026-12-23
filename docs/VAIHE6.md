@@ -1284,9 +1284,46 @@ Vapaa ottelu, kolme vaikeaa, koko 166, aikaraja 60 minuuttia. Raja päätettiin 
 
 Kaikki kahdeksan ratkesivat ennen ja jälkeen. h4-f53:ssa paennut kuningas löytyy nyt 23 sekunnin etsinnällä, joten `tests/ai-ffa-end.test.ts` käyttää siementä h4-f57: siinä raunioilta etsitään 1 953 sekuntia (testi vaatii yli 60).
 
+## Tekoälyn laivat odottavat rannan ulottumattomissa (23.12.2026)
+
+Testaaja huomasi, että tekoälyn joutilas kuljetuslaiva jäi kotirantaan miekkamiesten upotettavaksi. Väistön ensimmäinen versio tarkisti vaaran 2 sekunnin välein, vasta 3,5 ruudun päästä ja vain, kun laivan tila oli `idle`. Laiva alkaa kuitenkin ampua itsestään noin 2,5 ruudun päästä, ja silloin sen tila on `fighting`. Yksikkötesti ei nähnyt vikaa, koska se asetti laivan joutilaaksi ja vihollisen valmiiksi viereen.
+
+Säännöt (`offShore`, `deep` ja `berth`, `src/ai/fleet.ts`):
+
+- Tarkistus tehdään joka taisteluajatuksella, ja lyövät joukot huomataan 8 ruudun päästä.
+- Laiva siirtyy lähimpään veteen, joka on vähintään 3,6 ruudun päässä maasta ja jäästä. Rannasta kahlaava ei yllä sinne.
+- Sääntö koskee myös itsestään ampuvaa laivaa. Matkalla olevaan, lastaavaan, saattavaan tai rantaa tyhjentävään laivaan se ei koske.
+- Tyhjä kuljetuslaiva siirtyy ulommas myös ilman vaaraa. Jos sen kesto on alle 60 %, se jää rantaan korjattavaksi, kunnes vihollinen tulee.
+- Uudet ja purkumatkalta palaavat laivat menevät suoraan odotuspaikkaan telakan edustalle (`anchorage`).
+
+Toisto oikealla simulaatiolla: laiva on rannassa telakkansa vieressä, ja kolme miekkamiestä lähtee sen kimppuun 5 tai 8 ruudun päästä. Mukana ovat kaikki kolme tasoa ja siemenet testi0–testi3. Taulukossa on uponneiden laivojen määrä.
+
+| Käsky ja vuodenaika | Ennen | Jälkeen |
+|---|---|---|
+| Hyökkäys laivan alkuperäiseen paikkaan, kesä | 24/42 | 0/42 |
+| Hyökkäys laivan alkuperäiseen paikkaan, talvi | 20/48 | 0/48 |
+| Hyökkäys laivaan, kesä | 42/48 | 0/48 |
+| Hyökkäys laivaan, talvi | 28/48 | 0/48 |
+
+Korjauksen jälkeen laiva oli usein jo poissa pelaajan näkyvistä, kun käsky annettiin (kesällä 30/48, talvella 32/48 ajossa). Silloin miekkamiehet saivat käskyn laivan alkuperäiseen paikkaan.
+
+Laiva, joka on pimeässä kaukana telakasta, uppoaa yhä (42/42 ennen ja jälkeen): tekoäly ei tiedä vaarasta eikä voi käskeä laivaa. Testi: `tests/ai-ship-shore.test.ts`.
+
+**Ottelut:** Saaristo 166, vaikea vastaan vaikea, siemenet ranta0–ranta7, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Raja päätettiin ennen otteluita: ratkenneita vähintään yhtä monta kuin ennen, miinus yksi, ja menetettyjä kuljetuslaivoja enintään 10 % enemmän.
+
+| Kahdeksan ottelua yhteensä | Ennen | Jälkeen |
+|---|---|---|
+| Ratkesi | 7 | 7 |
+| Ratkenneiden keskikesto (min) | 31,1 | 25,5 |
+| Kuljetuslaivoja nähty | 252 | 206 |
+| Niistä menetetty kesken ottelun | 93 | 29 |
+| Joutilaan laivan ajasta alle 3 ruudun päässä maasta | 88 % | 14 % |
+
+Raja täyttyy. Kummallakin puolella on sama tekoäly, joten ottelut eivät kerro, voittaako uusi tekoäly vanhan. Keston eroa ei voi pitää todisteena näin pienestä määrästä.
+
 ## Lyövät joukot kahlaavat laivojen kimppuun (23.12.2026)
 
-Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Uusi sääntö tekoälylle: joutilas laiva siirtyy vähintään 5 ruudun päähän vihollisen lyövästä joukosta, joka on alle 3,5 ruudun päässä (`offShore`, `src/ai/fleet.ts`). Matkalla olevaan, lastaavaan tai purkavaan laivaan se ei koske.
+Käyttäjän päätös. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:n luvussa "Laivoihin osuminen". Tekoälyn joukot käyttävät samaa sääntöä itsestään. Tekoälyn laivojen väistö on kuvattu luvussa "Tekoälyn laivat odottavat rannan ulottumattomissa". Alla olevat ottelut on pelattu väistön ensimmäisellä versiolla.
 
 Raja, joka päätettiin ennen otteluita: Saaristo 166, vaikea vastaan vaikea, siemenet saari21–saari26, aikaraja 45 minuuttia, samat siemenet ennen ja jälkeen. Kahlaamisen kanssa ratkeaa vähintään yhtä monta ottelua kuin ennen, miinus yksi, ja ratkenneiden keskikesto pitenee enintään 20 %.
 

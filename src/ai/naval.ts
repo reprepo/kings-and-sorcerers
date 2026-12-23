@@ -24,7 +24,7 @@ import { T, type BuildingKind, type OwnView, type QueueStep, type Vec } from '..
 import { hold, release } from './air';
 import { digAhead } from './economy';
 import type { Threat } from './defence';
-import { createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, type Fleet } from './fleet';
+import { anchorage, createFleet, endSweep, escortVoyage, runFleet, shoreGate, sweepGate, type Fleet } from './fleet';
 import { MINUTE, SECOND, centreOf, distanceTo, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace, explore, type Field } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
@@ -423,7 +423,7 @@ export function embark(
   const drop = to.drop.slice(0, loaded.length);
   while (drop.length < loaded.length) drop.push(drop[drop.length - 1]);
   const homeYard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
-  const back = homeYard ? centreOf(homeYard) : pickup[0];
+  const back = homeYard ? anchorage(m) ?? centreOf(homeYard) : pickup[0]; // odotuspaikka, johon rannasta ei ylletä
   loaded.forEach((s, i) => order(m, [s], 'move', [pickup[i]]));
   for (const s of loaded) {
     const group = used.filter((u) => seat.get(u.id) === s.id);
@@ -1143,7 +1143,7 @@ function watchShores(m: Mind, nav: Naval, threat: Threat | null): void {
 function recallShips(m: Mind, nav: Naval): void {
   const yard = least(ready(m, 'shipyard'), (b) => gap(centreOf(b), m.home));
   if (!yard || m.tick % (10 * SECOND) >= m.skill.pace) return;
-  const busy = busyIds(nav), home = centreOf(yard);
+  const busy = busyIds(nav), home = anchorage(m) ?? centreOf(yard);
   const lost = ships(m).filter((u) => !u.live && !busy.has(u.id) && !(u.cargo?.length) && m.tick - u.seenAt > 40 * SECOND && gap(u, home) > 12
     && m.tick - (nav.recalled.get(u.id) ?? -1e9) > 2 * MINUTE);
   for (const u of lost) nav.recalled.set(u.id, m.tick);
