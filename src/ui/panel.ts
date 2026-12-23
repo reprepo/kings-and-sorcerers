@@ -10,13 +10,14 @@ import { button, h, setAttr, setButtonLabel, setText, show } from './dom';
 import { BUILD_GROUPS, buildOptions, isBuilder, type Resource, type Shortage } from './economy';
 import { BUILD_KEYS, BUILD_TAB_KEYS, CARRIER_KEYS, COMBAT_KEYS, QUICK_KEYS, REPEAT_KEY, SPECIAL_KEYS, STANCE_KEYS, UNIT_KEYS, WORKER_KEYS } from './hotkeys';
 import { buildingPicture, unitPicture } from './icons';
-import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
+import { autocastOf, canAttack, canAttackGround, fellsTrees, isArmed, isSoldier, KIND_ORDER, loadOf, recipients, returnsLoad, summarize, type Activity, type Intent, type Carrier, type Requested, type Switch } from './logic';
 import { cloakLeft, HIDDEN_TEXT, type CloakLeft } from './magic';
 import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { BUILDING_HELP, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { PanelFit } from './panel-fit';
 import { cargoText, holdLine, STANCE_UI } from './panel-text';
+import { gatherLabel, returnLabel } from './queue';
 import { Shop, type Offer } from './shop';
 import { StatLine, unitStats } from './unit-stats';
 
@@ -194,6 +195,7 @@ export class Panel {
   private repairBtn: HTMLButtonElement;
   private attackHelp: string;
   private repairHelp = '';
+  private gatherHelp: string[] = [];
   private dismantleBtn: HTMLButtonElement;
   private hidden = h('p', { class: 'tila nakymaton' });
   private magic: MagicPanel;
@@ -216,7 +218,7 @@ export class Panel {
   private kinds = h('div', { class: 'lajit' });
   private gear = h('p', { class: 'tila' });
   private buildBox: HTMLElement;
-  private shop: Shop<BuildingKind>;
+  private shops: Shop<BuildingKind>[]; // yksi ryhmää kohti
   private tabs: HTMLButtonElement[];
   private tabRow: HTMLElement;
   private tab = 0;
@@ -265,6 +267,7 @@ export class Panel {
     this.repairBtn = button(tr('Repair', 'Korjaa'), () => act.repair(), { toggle: true, key: WORKER_KEYS.repair, help: tr('Click a damaged building or machine, or hold and drag a circle for area repair (double-click or double-press R for area mode).', 'Klikkaa vaurioitunutta rakennusta tai konetta tai vedä ympyrä aluekorjaukselle (tuplaklikkaus tai tupla-R avaa aluetilan).') });
     this.repairBtn.classList.add('korjaus');
     this.repairHelp = this.repairBtn.title;
+    this.gatherHelp = this.gathers.map((b) => b.title);
     // Pitkä painallus kosketusnäytöllä ja näppäimistön valikkonäppäin ovat selaimelle sama asia kuin oikea nappi.
     this.repairBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); act.toggleAutocast('repair'); });
     this.dismantleBtn = button(tr('Dismantle', 'Pura rakennus'), () => act.dismantle(), {
@@ -311,12 +314,13 @@ export class Panel {
       h('div', { class: 'lajin-oma' }, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
-    this.shop = new Shop(new Map(BUILD_GROUPS.flatMap((g) => g.kinds).map((k) =>
-      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k));
+    this.shops = BUILD_GROUPS.map((g) => new Shop(new Map(g.kinds.map((k) =>
+      [k, { name: BUILDING_NAMES[k], help: BUILDING_HELP[k], picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
     this.tabRow = h('div', { class: 'ryhma valilehdet', role: 'group', 'aria-label': tr('Building categories', 'Rakennusten ryhmät') }, ...this.tabs);
     this.buildBox = h('div', { class: 'rakenna', role: 'group', 'aria-label': tr('Build', 'Rakenna') },
-      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow), this.shop.el, this.shop.detail);
+      h('div', { class: 'otsikkorivi' }, h('h3', {}, tr('Build', 'Rakenna')), this.tabRow),
+      h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.el)), h('div', { class: 'ryhmapino' }, ...this.shops.map((s) => s.detail)));
 
     this.farRow = h('div', { class: 'tilarivi kaukana' }, this.awaiting, this.queryBtn);
     for (const k of KIND_ORDER) {
@@ -565,6 +569,13 @@ export class Panel {
     }
     this.gathers.forEach((b, idx) => {
       show(b, gather && (!tut || tut.commands.gather));
+      const what = idx === 0 ? 'gold' : 'wood', key = idx === 0 ? WORKER_KEYS.gatherGold : WORKER_KEYS.gatherWood;
+      const back = gather && returnsLoad(units, what); // kuorma olalla: sama nappi palauttaa sen
+      setButtonLabel(b, back ? returnLabel(what) : gatherLabel(what), key);
+      setAttr(b, 'title', back
+        ? `${what === 'gold' ? tr('Workers take the gold they carry to the nearest town hall.', 'Työläiset vievät kantamansa kullan lähimpään päärakennukseen.')
+          : tr('Workers take the wood they carry to the nearest town hall or lumber mill.', 'Työläiset vievät kantamansa puun lähimpään päärakennukseen tai sahalle.')} ${tr('Right-clicking the building does the same.', 'Saman tekee rakennuksen klikkaus oikealla napilla.')} ${tr('Shortcut', 'Pikanäppäin')} ${key.toUpperCase()}.`
+        : this.gatherHelp[idx]!);
       const isArea = (idx === 0 && areaMode === 'gatherGold') || (idx === 1 && areaMode === 'gatherWood');
       setAttr(b, 'aria-pressed', String(isArea));
       b.classList.toggle('alue', isArea);
@@ -647,11 +658,13 @@ export class Panel {
       show(t, !tut || openTabs[i]!.any);
       setAttr(t, 'aria-pressed', String(i === this.tab));
     });
-    const kinds = grouped
-      ? BUILD_GROUPS[this.tab]!.kinds.filter((k) => options.includes(k))
-      : options;
-    this.shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
-      [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+    // Muidenkin ryhmien napit ovat paikallaan näkymättöminä, joten paneelin koko ja välilehtien paikka eivät vaihdu ryhmän mukana.
+    BUILD_GROUPS.forEach((g, i) => {
+      const shop = this.shops[i]!, kinds = g.kinds.filter((k) => options.includes(k)), on = grouped ? i === this.tab : kinds.length > 0;
+      shop.update(new Map(kinds.map((k): [BuildingKind, Offer] =>
+        [k, { cost: BUILDINGS[k].cost, problem: state.buildProblem(k), pressed: state.placing === k }])));
+      for (const el of [shop.el, shop.detail]) { el.classList.toggle('piilossa', !on); el.inert = !on; }
+    });
     this.buildBox.classList.toggle('yksi', !grouped); // tavoiteruutu neuvoo jo päärakennuksen
   }
 }

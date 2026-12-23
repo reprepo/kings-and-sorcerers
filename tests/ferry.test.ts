@@ -331,8 +331,9 @@ describe('autolautta', () => {
 
   it('lautta ei tule (käskyn saanut lautta jäi matkalle ja lähetti katosi): joukot luopuvat määräajassa ja pelaaja kuulee siitä', () => {
     const a = setup();
-    const m = a.put(0, 'messenger', 25.5, 16.5);
-    const ship = a.put(0, 'transportShip', 38.5, 36.5), us = squad(a, 2);
+    a.me.king.y = 24.5; a.me.king.post = { x: 26.5, y: 24.5 }; a.run(2); // joukko kävelee lauttaa vastaan etelään: kuningas pysyy yhteydessä
+    const m = a.put(0, 'messenger', 25.5, 24.5);
+    const ship = a.put(0, 'transportShip', 38.5, 38.5), us = squad(a, 2);
     a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
     const by = us[0].current!.ferryBy!;
     expect(by).toBeGreaterThan(a.w.tick + 60 * TPS);
@@ -397,7 +398,7 @@ describe('autolautta', () => {
     a.command({ unitIds: us.map((u) => u.id), points: [TARGET], ferry: true });
     expect(ship.queue[0]?.riders?.ids).toEqual(us.map((u) => u.id));
     const pickup = ship.current!.dest, by = us[0].current!.ferryBy!;
-    expect(gap(ship, pickup)).toBeLessThan(10);
+    expect(gap(ship, pickup)).toBeLessThan(30); // joukko tulee lauttaa vastaan saaren etelärantaan
     const arrived = a.until(() => ship.ferry !== null, 200 * TPS);
     expect(arrived).toBeGreaterThan(50 * TPS); // kierto kestää kauemmin kuin suoran matkan määräaika (noin 40 s)
     expect(a.w.tick).toBeLessThan(by);

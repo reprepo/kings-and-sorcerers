@@ -3,6 +3,9 @@
 export type Pt = readonly [number, number];
 export type Ctx = CanvasRenderingContext2D;
 
+/** Pelin tavallinen tekstifontti kartan teksteissä: sama kuin tyylien --teksti (ui/style.css). */
+export const TEXT_FONT = "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, 'Liberation Serif', 'DejaVu Serif', serif";
+
 /** Uusi piirtoalusta. Piirretään heti suorittimella: muuten työ kasautuu näytönohjaimelle. Säikeessä ei ole DOMia. */
 export function newCanvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const el = typeof document === 'undefined' ? new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement : document.createElement('canvas');

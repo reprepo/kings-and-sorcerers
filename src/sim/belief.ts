@@ -22,13 +22,13 @@ import { aheadOf, atMain, atYard, centreOf, centreOfTile, homePoint, sanctumOf, 
 import { canDo, clampToMap, drop, makeOrder, receiveOrder, stepSpecs, willDo, workTarget } from './orders';
 import {
   DONATE_AMOUNT, T, TPS, idx, mapSizeOf,
-  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
+  type AllyBuildingView, type AllyView, type AutoCast, type BuildingKind, type BuildingView, type Chart, type CommandSpec, type CorpseView, type EnemyBuildingView, type EnemyView, type FallenLetterView, type GameView, type FakeTreeView, type HitView, type IceBreakView, type FerryDuty, type Job, type KingStatus, type LetterView, type LogEntry, type MapKind, type MineMark, type MineView, type PigeonView, type PlaceResult,
   type PlayerId, type QueueStep, type ReadLetterView, type Resources, type ShotView, type RouteView, type SnowMark, type SpellAreaView, type Stance, type UnitKind, type UnitState, type Vec,
 } from './types';
 import { protectedFromOwn } from './raze';
 import { hides } from './powder';
 import { poseOf } from './shield';
-import { createRouteCache, moves, previewRoute, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
+import { createRouteCache, believedSteps, moves, previewRoute, replaces, tripOf, updateRoutes, type RouteCache, type Trip } from './routes';
 import { hitView, shotView } from './shots';
 import { STATS, TRAIL_TICKS, canAttack, canHealPassively, flies, isChief, isSoldier, isTrainable, speedOf, wayOf } from './units';
 import { noticeable } from './weapons';
@@ -132,6 +132,8 @@ export interface Belief {
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
   toldBlocked: Set<string>; // vaiheet, joiden katkeamisesta on jo kerrottu
   alarmAt: number; fieldAlarmAt: number; chiefAlarmAt: number; siegeAlarmAt: number; wallAlarmAt: number;
+  kingSeen: Map<PlayerId, number>;   // milloin vihollisen kuninkaasta on viimeksi saatu tieto (nähty tai piirroksessa)
+  kingsDown: Set<PlayerId>;          // vihollisen kuninkaat, joiden pelaaja tietää kaatuneen
   betrayedAt: Map<PlayerId, number>; // milloin kukin liittolainen viimeksi hyökkäsi omien kimppuun
   readonly mapKind: MapKind; // karttatyyppi tiedetään aina (telakka vain Saaristossa)
 }
@@ -144,7 +146,7 @@ export function createBelief(me: PlayerId, chart: Chart, mapKind: MapKind = 'cla
     litBuildings: new Map(), buildings: [], mines: [], seenMines: new Map(), toldEmptyMines: new Set(), minesGone: new Set(), ownMines: new Map(), resources: { gold: 0, wood: 0, foodUsed: 0, foodCap: 0 },
     allyUnits: [], allyBuildings: [],
     enemies: [], enemyBuildings: [], fakeTrees: [], trails: [], corpses: [], snowMarks: [], spellAreas: [], iceBreaks: [], areas: [], letters: [], readLetters: [], hits: [], shots: [], log: [], nextLogId: 1, nextPending: 1, away: new Set(), toldBlocked: new Set(),
-    alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(),
+    alarmAt: -1e9, fieldAlarmAt: -1e9, chiefAlarmAt: -1e9, siegeAlarmAt: -1e9, wallAlarmAt: -1e9, betrayedAt: new Map(), kingSeen: new Map(), kingsDown: new Set(),
   };
 }
 
@@ -337,12 +339,12 @@ function isLit(b: Belief, p: Vec, slack = 0, count = b.lights.length): boolean {
 
 /** Asetukset, jotka kulkevat käskyn mukana omina kenttinään. */
 const SETTINGS = ['stance', 'hold', 'returnHome', 'repeat', 'burrow', 'shieldWall', 'land', 'trap', 'trapAll'] as const;
-const isQuery = (o: Order): boolean => !moves(o) && SETTINGS.every((k) => o[k] === undefined) && o.autocast === undefined;
+const isQuery = (o: Order): boolean => !moves(o) && !o.unqueue && SETTINGS.every((k) => o[k] === undefined) && o.autocast === undefined;
 
 /** Kumoaako uusi käsky vanhan vielä vahvistamattoman. Jonoon lisätty käsky ei kumoa aiempia vaiheita. */
 function supersedes(next: Order, old: Order): boolean {
   if (isQuery(old)) return true;
-  if (moves(old)) return moves(next) && !next.append;
+  if (moves(old) || old.unqueue) return replaces(next);
   return SETTINGS.every((k) => old[k] === undefined || next[k] !== undefined)
     && (old.autocast === undefined || next.autocast?.spell === old.autocast.spell);
 }
@@ -369,6 +371,11 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   if (given.autocast && given.kind === 'none' && !given.then?.length) { // automaattitila on vain loitsun osaavilla: muille ei lähde viestinviejää
     const { spell } = given.autocast;
     group = group.filter((g) => canAutocast(g.kind, spell) && !g.thrall);
+    if (group.length === 0) return;
+  }
+  if (given.unqueue && !given.then?.length) { // jonosta poisto koskee vain niitä, joiden jonossa rakennus omistajan tiedon mukaan on
+    const q = given.unqueue;
+    group = given.kind === 'none' ? group.filter((g) => plannedSites(w, b, g).some((s) => s.kind === q.building && s.x === q.x && s.y === q.y)) : [];
     if (group.length === 0) return;
   }
   const wanted = stepSpecs(given);
@@ -417,6 +424,30 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     if (near.length > 0) deliver(w, b, makeOrder(w, b.me, spec, near, planningMap(b)), near, !!given.pigeon);
   }
   refresh(w, b);
+}
+
+/** Joukon jonossa olevat, vielä aloittamattomat rakennukset sen mukaan, mitä omistaja tietää, järjestyksessä. */
+export function plannedSites(w: World, b: Belief, g: Ghost): { kind: BuildingKind; x: number; y: number }[] {
+  const out: { kind: BuildingKind; x: number; y: number }[] = [];
+  if (g.thrall) return out;
+  const push = (kind: BuildingKind, tiles: readonly Vec[]): void => { for (const t of tiles) out.push({ kind, x: t.x, y: t.y }); };
+  let steps: readonly Step[];
+  if (g.live) {
+    const u = unitOf(w, b, g.id);
+    if (!u) return out;
+    const job = u.build;
+    if (job && !job.repair) {
+      if (job.id === 0) push(job.kind, [job]);
+      if (job.tiles) push(job.kind, job.tiles.filter((t) => t.x !== job.x || t.y !== job.y));
+    }
+    steps = u.queue;
+  } else {
+    const told = believedSteps(b, g);
+    if (told.trip?.build) push(told.trip.build.kind, told.trip.build.tiles);
+    steps = told.steps;
+  }
+  for (const s of steps) if (s.kind === 'build' && s.site) push(s.site.kind, s.tiles ?? [s.site]);
+  return out;
 }
 
 /** Käsky perille: yhteydessä olevat tottelevat heti, kaukaisille lähtee viestinviejä tai kyyhky. false = kaukaisille ei lähtenyt kukaan. */
@@ -482,6 +513,15 @@ function ownFerry(w: World, b: Belief, g: Ghost, ids: ReadonlySet<number>): { lo
   return { load, left: u.ferry?.seq === leg.seq && u.ferry.left };
 }
 
+/** Joukon tiedot lautan suunnittelua varten. Kaukaisen lähtöä viivästää käskyn vienti lähimmän kuninkaan tai komentajan luota
+ *  siihen, missä omistaja luulee joukon olevan. */
+function riderOf(w: World, b: Belief, g: Ghost): Carrier {
+  const one = { id: g.id, kind: g.kind, x: g.x, y: g.y };
+  if (g.live) return one;
+  const legs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).map((u) => dist(u, g));
+  return legs.length > 0 ? { ...one, delay: Math.ceil(Math.min(...legs) / STATS.messenger.speed) } : one;
+}
+
 /** Lautat käskylle, jonka ensimmäinen vaihe on first. null = käsky ei vie ketään toiselle saarelle. */
 function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Ghost[]): (FerryPlan & { redirects: { carrier: Ghost; drop: Vec }[] }) | null {
   if (w.mapKind !== 'archipelago' || !first || first.patrol || !FERRY_KINDS.has(first.kind)) return null;
@@ -492,10 +532,10 @@ function ferryPlan(w: World, b: Belief, first: QueueStep | undefined, group: Gho
   for (const g of b.ghosts.values()) {
     const own = ownFerry(w, b, g, ids);
     if (own && own.load > 0) loaded.push(g);
-    if (own && !own.left) carriers.push({ id: g.id, kind: g.kind, x: g.x, y: g.y, load: own.load, own: true });
-    else if (!own && freeCarrier(w, b, g)) carriers.push(g);
+    if (own && !own.left) carriers.push({ ...riderOf(w, b, g), load: own.load, own: true });
+    else if (!own && freeCarrier(w, b, g)) carriers.push(riderOf(w, b, g));
   }
-  const plan = planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0), carriers);
+  const plan = planFerry(map, target, group.filter((g) => !g.thrall && g.aboard === 0).map((g) => riderOf(w, b, g)), carriers);
   const redirects = loaded.filter((g) => !plan?.trips.some((t) => t.carrier.id === g.id)).flatMap((carrier) => {
     const drop = ferryDrop(map, target, carrier);
     return drop ? [{ carrier, drop }] : [];
@@ -536,8 +576,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   board.ferry = lift.seq;
   board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup);
   // Aina maalta, ei jäältä: odotus voi jatkua jään sulamiseen asti.
-  const spots = t.air ? [] : slotsAround(map, t.board, riders.length, undefined, true);
-  board.slots = new Map(riders.map((g, i) => [g.id, t.air ? vec(g) : spots[i] ?? vec(t.board)]));
+  const spots = slotsAround(map, t.board, riders.length, undefined, true);
+  board.slots = new Map(riders.map((g, i) => [g.id, spots[i] ?? vec(t.board)]));
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';
@@ -1001,6 +1041,7 @@ export function linkAllies(w: World): void {
       ba.allyLinked = true;
       bb.allyLinked = true;
       shareMines(ba.ownMines, bb.ownMines);
+      shareKings(w, ba, bb);
       // Kartat yhdistyvät kumpaankin suuntaan heti alusta alkaen ja aina, kun jommankumman kartta muuttuu.
       if (ba.allyChartVer.get(b.id) !== bb.chartVersion || bb.allyChartVer.get(a.id) !== ba.chartVersion) {
         const ground = w.ground[a.team];
@@ -1039,6 +1080,7 @@ export function seeWorld(w: World, b: Belief): void {
   const lit = GRID.reset(b.lights, w.mapSize); // valot eivät muutu ennen seuraavaa askelta
   seeEnemies(w, b, lit);
   seeAllies(w, b, lit);
+  trackKings(w, b);
   hearNews(w, b);
   seeMines(w, b, lit);
   if (w.seaMines.length > 0 && chartMines(w, b.chart, b.minesGone, w.units.filter((u) => b.contact.has(u.id) && !u.dead && u.aboard === 0), w.players[b.me].team)) b.chartVersion++;
@@ -1046,6 +1088,41 @@ export function seeWorld(w: World, b: Belief): void {
   checkMissing(w, b);
   syncHoldings(w, b);
 }
+
+/** Vihollisen kuningas on pelaajan tietojen mukaan kaatunut. FFA:ssa ja ottelun lopussa siitä kerrotaan jo muuten. */
+function learnKingFell(w: World, b: Belief, id: PlayerId, at?: Vec): void {
+  if (b.kingsDown.has(id)) return;
+  b.kingsDown.add(id);
+  const team = w.players[b.me].team, goesOn = w.players.some((p) => p.team !== team && !p.king.dead);
+  if (w.dev?.endless || (!w.ffa && goesOn)) say(w, b, { k: 'enemyKingFell', name: w.players[id].name }, 'good', at);
+}
+
+/** Yhteydessä olevat liittolaiset kertovat toisilleen, mitä tietävät vihollisen kuninkaista. */
+function shareKings(w: World, a: Belief, b: Belief): void {
+  for (const [from, to] of [[a, b], [b, a]] as const) {
+    for (const id of from.kingsDown) learnKingFell(w, to, id);
+    for (const [id, tick] of from.kingSeen) if (tick > (to.kingSeen.get(id) ?? -1)) to.kingSeen.set(id, tick);
+  }
+}
+
+/** Uusin tieto vihollisen kuninkaista: juuri nyt näkyvät ja kartalle piirretyt. Kuninkaalta näyttävä valejoukko käy kuninkaasta. */
+function trackKings(w: World, b: Belief): void {
+  const team = w.players[b.me].team;
+  const seen = (id: PlayerId, tick: number): void => { if (w.players[id].team !== team && tick > (b.kingSeen.get(id) ?? -1)) b.kingSeen.set(id, tick); };
+  for (const e of b.enemies) if (e.kind === 'commander' && e.owner !== undefined) seen(e.owner, w.tick);
+  if (w.tick % TPS !== 0) return;
+  const rivals = w.players.filter((p) => p.team !== team);
+  for (const m of b.chart.marks.values()) {
+    const owner = m.kind === 'commander' ? m.owner ?? (rivals.length === 1 ? rivals[0]!.id : undefined) : undefined;
+    if (owner !== undefined) seen(owner, m.tick);
+  }
+}
+
+/** Kaikkien kuninkaat pelaajan tietojen mukaan. Oman puolen kuninkaan kaatumisesta kerrotaan aina. */
+export const kingStatuses = (w: World, b: Belief): KingStatus[] => w.players.map((p) => {
+  const foe = p.team !== w.players[b.me].team, seen = b.kingSeen.get(p.id);
+  return { player: p.id, foe, down: foe ? b.kingsDown.has(p.id) : p.king.dead, seenAt: foe && seen !== undefined ? seen - seen % TPS : null };
+});
 
 /** Lahjoittaa 100 kultaa tai puuta yhä pelaavalle liittolaiselle. Kumpikaan ei tarvitse elävää kuningasta.
  *  to = vastaanottaja, jonka pitää olla yhteydessä oleva liittolainen. Puuttuu = ensimmäinen yhä pelaava liittolainen. */
@@ -1348,7 +1425,8 @@ function hearMemories(w: World, b: Belief): void {
     if (u.learned.length === 0 || !b.contact.has(u.id)) continue;
     for (const m of u.learned) {
       if (m.by !== b.me) continue;
-      if (m.letter) say(w, b, { k: 'letterRead', id: keepLetter(w, b, m.kind, m.at, m.letter), kind: m.kind }, 'good', m.at);
+      if (m.king !== undefined) learnKingFell(w, b, m.king, m.at);
+      else if (m.letter) say(w, b, { k: 'letterRead', id: keepLetter(w, b, m.kind, m.at, m.letter), kind: m.kind }, 'good', m.at);
       else if (m.sketch) {
         if (readSketch(w, b.me, b.chart, m).changed) b.chartVersion++;
         say(w, b, { k: 'sketchRead', kind: m.kind }, 'good', m.at);
@@ -1434,6 +1512,8 @@ function seeEnemies(w: World, b: Belief, grid: LitGrid): void {
       ...(kind === u.kind ? labourOf(u) : {}), // valejoukko ei tee töitä
     });
   }
+  // Vihollisen kuninkaan kaatuminen tiedetään, kun sen näkee. Kuljetuksen kyydissä olleesta ei tiedä.
+  for (const u of w.fallen) if (u.kind === 'commander' && w.players[u.owner].team !== team && u.aboard === 0 && shown(u)) learnKingFell(w, b, u.owner, u);
   b.enemyBuildings = [];
   for (const o of w.buildings) {
     if (o.team === team || outside(o.x, o.y, o.size) || !grid.rect(o)) continue;
@@ -1588,7 +1668,7 @@ function seeMines(w: World, b: Belief, lit: LitGrid): void {
   b.mines = out;
 }
 
-/** Rakennuksista tiedetään aina, rakentajan ongelmista vain, jos hän on näkyvissä. */
+/** Omista rakennuksista tiedetään aina, rakentajan ongelmista vain, jos hän on näkyvissä. */
 function hearNews(w: World, b: Belief): void {
   hearNewsList(w, b, w.news);
 }
@@ -1596,11 +1676,7 @@ function hearNews(w: World, b: Belief): void {
 function hearNewsList(w: World, b: Belief, list: World['news']): void {
   const me = w.players[b.me];
   for (const n of list) {
-    if (!mine(b, n)) {
-      // Vihollisen rakennuksista kuullaan vain, kun paikka näkyy.
-      if (n.kind === 'destroyed' && w.players[n.owner].team !== me.team && n.what && !isWall(n.what) && isLit(b, n.at)) say(w, b, { k: 'enemyBuildingDestroyed', what: n.what }, 'good', n.at);
-      continue;
-    }
+    if (!mine(b, n)) continue; // vihollisen rakennuksen tuhoutumisesta ei kerrota
     if (n.kind === 'betrayed') { // yhdestä iskusta kaatunut ei ole enää tiedossa, joten silloin riittää, että paikka näkyy
       if (n.unitId !== 0 && !b.ghosts.get(n.unitId)?.live && !isLit(b, n.at)) continue;
       if (w.tick - (b.betrayedAt.get(n.by!) ?? -1e9) > ALARM_GAP) say(w, b, { k: 'allyAttacks', name: w.players[n.by!].name, ...(n.what ? { what: n.what } : { unit: n.unit! }) }, 'bad', n.at);

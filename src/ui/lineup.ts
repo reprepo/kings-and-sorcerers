@@ -1,8 +1,8 @@
 // Yksinpelin kokoonpano Pelaa-valikossa: pelimuoto, liittolaiset ja vastustajat (botit) sekä sijoittelu.
 import { MAP_KIND_TEXTS, tr } from '../i18n';
-import { PLAYER_COLOR_HEX, sideColors, type Faction, type TeamSpawnMode } from '../sim/types';
+import { PLAYER_COLOR_HEX, sideColors, type TeamSpawnMode } from '../sim/types';
 import { button, h, setAttr } from './dom';
-import { FACTION_NAMES } from './names';
+import { FACTION_NAMES, FACTION_ORDER } from './names';
 import { TEAM_SPAWN_NAMES } from './online';
 import {
   MAX_BOTS, OPPONENT_LIST, canAddBot, otherFaction, playerCount, practiceAllowed,
@@ -12,7 +12,6 @@ import {
 type Lineup = Pick<Settings, 'faction' | 'playMode' | 'allies' | 'enemies' | 'rivals' | 'teamSpawn' | 'mapKind'>;
 type List = 'allies' | 'enemies' | 'rivals';
 
-const FACTIONS: readonly Faction[] = ['brute', 'noble'];
 const SPAWNS: readonly TeamSpawnMode[] = ['sides', 'random'];
 const modeName = (m: PlayMode): string => (m === 'teams' ? tr('Two sides', 'Kaksi puolta') : tr('Free-for-all', 'Kaikki kaikkia vastaan'));
 const levelName = (l: Opponent): string => ({
@@ -143,7 +142,7 @@ export class LineupEditor {
     const swatch = color ? [h('span', { class: 'varipiste', style: `background:${color}`, 'aria-hidden': 'true' })] : [];
     return h('div', { class: 'paikka botti' }, ...swatch,
       h('div', { class: 'kuka' }, h('strong', {}, botTitle(list, i))),
-      choices(tr('AI faction', 'Tekoälyn puoli'), FACTIONS, (f) => FACTION_NAMES[f], b.faction, (faction) => this.edit(list, i, { faction }), `puoli:${key}`, 'botin-puoli'),
+      choices(tr('AI faction', 'Tekoälyn puoli'), FACTION_ORDER, (f) => FACTION_NAMES[f], b.faction, (faction) => this.edit(list, i, { faction }), `puoli:${key}`, 'botin-puoli'),
       choices(tr('AI difficulty', 'Tekoälyn taso'), levels, levelName, b.level, (level) => this.edit(list, i, { level }), `taso:${key}`, 'botin-taso'),
       remove);
   }

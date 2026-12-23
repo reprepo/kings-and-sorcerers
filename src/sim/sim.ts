@@ -8,7 +8,7 @@ import { stepDismantle } from './dismantle';
 import { emptyChart } from './chart';
 import { recordFallenSnowMarks, stepClimate, stepSnowMarks } from './climate';
 import { fightStep, stepTowers } from './combat';
-import { recordCorpses, skeletonStep, stepCorpses } from './corpses';
+import { recordCorpses, skeletonStep, stepCorpses, witnessKings } from './corpses';
 import { stepScript } from './enemy';
 import { stepEnvoy } from './envoy';
 import { GRIFFIN } from './data';
@@ -35,7 +35,7 @@ import { T, TPS, idx, inMap, type CommandSpec, type RallyPoint, type Vec } from 
 import { canHealPassively, isArmed, isShip, sketches } from './units';
 import { stepShots } from './weapons';
 import { stepWeather } from './weather';
-import { canAssignMine, fleeStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
+import { canAssignMine, fleeStep, haulStep, mineAt, workStep, type Crews, type UnitCrews } from './workers';
 import { addUnit, alliesOf, dist, matchOver, maxHpOf, resultFor, vec, type Building, type Courier, type Player, type Unit, type World } from './world';
 
 const LOOK_EVERY = 4;
@@ -113,6 +113,7 @@ export function stepScenario(s: Scenario): boolean {
     if (u.current?.kind === 'cast') castStep(w, u);
     else if (u.current?.kind === 'board') boardStep(w, u);
     else if (u.current?.kind === 'promote') promoteStep(w, u);
+    else if (u.current?.kind === 'deliver') haulStep(w, u);
     else if (u.current?.kind === 'mine') layStep(w, u);
     else if (u.current?.riders && ferryHold(w, u)) { /* autolautta odottaa matkustajia noutorannassa */ }
     else if (u.active !== null) followOrder(w, u);
@@ -180,6 +181,7 @@ export function stepScenario(s: Scenario): boolean {
   recordFallenSnowMarks(w);
   dropLetters(w);
   recordCorpses(w);
+  witnessKings(w);
   const home = returned.length > 0 ? returned.filter((r) => !r.unit.dead) : returned;
   if (w.fallen.length > 0) {
     for (const u of w.fallen) cancelAllDispatches(w, u);
@@ -258,6 +260,7 @@ function eliminatePlayer(w: World, fallen: Player): void {
   freezeBelief(w, fallen);
   for (const other of w.players) {
     if (other.id !== fallen.id && !other.eliminated && other.belief) {
+      other.belief.kingsDown.add(fallen.id);
       say(w, other.belief, { k: 'playerEliminated', name: fallen.name }, 'info');
     }
   }

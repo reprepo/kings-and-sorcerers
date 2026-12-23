@@ -65,7 +65,7 @@ type Stop = RouteView['stops'][number];
 /** Jono sellaisena kuin viimeisenä tulevat joukot sen näkevät, ja siitä jo piirretyt viivat. */
 interface Queue { stops: Stop[]; lines: Vec[][]; chosen: boolean }
 
-const iconOf = (s: Stop): StopIcon => (s.kind === 'assist' || s.kind === 'repair' || s.kind === 'dismantle' ? 'build' : s.kind === 'promote' ? 'cast' : s.fight && s.kind === 'move' ? 'attack' : s.kind);
+const iconOf = (s: Stop): StopIcon => (s.kind === 'assist' || s.kind === 'repair' || s.kind === 'dismantle' ? 'build' : s.kind === 'promote' ? 'cast' : s.kind === 'deliver' ? 'gather' : s.fight && s.kind === 'move' ? 'attack' : s.kind);
 const SAME = 1.3;        // tätä lähempänä olevat pysähdykset ovat sama paikka
 const alike = (a: Stop, b: Stop): boolean => iconOf(a) === iconOf(b) && gap(a.at, b.at) < SAME;
 
@@ -271,6 +271,7 @@ export class RouteLayer {
       const fight = attack || !!stops[0]?.fight, name: ArtName = fight ? 'goal.attack' : 'goal.move';
       if (done.some((d) => d.name === name && gap(d.e, e) < 0.4)) continue;
       done.push({ e, name });
+      if (o.lines?.some((l) => stops.some((s) => gap(l.goal, s.at) < 0.1))) continue; // linjakäskyn paikat näkyvät palloina
       this.ends.put(name, e.x, e.y, mark * (fight ? 1.1 : 1), chosen ? 1 : 0.85, (hash(Math.round(e.x * 7), Math.round(e.y * 7)) - 0.5) * 0.3);
     }
     for (const q of queues) q.stops.forEach((s, i) => numbered(i + 1, s, q, q.chosen ? 1 : 0.8));
