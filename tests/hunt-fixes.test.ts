@@ -162,4 +162,13 @@ describe('kuljetukset', () => {
     expect(ticks).toBeGreaterThan(100);
     expect(moved).toBeLessThan(2);
   });
+  it('torni ei huomaa vakoojaa, joka on kuljetuksen kyydissä', () => {
+    const a = arena('true', undefined, undefined, { ...CALM, faction: 'noble', seats: DUEL });
+    a.raise('scoutTower', 50, 30, 1);
+    const spy = a.put(0, 'spy', 48, 30), c = a.put(0, 'airTransport', 48, 30);
+    spy.aboard = c.id; c.cargo.push(spy.id);
+    a.run(40);
+    expect(spy.aboard).toBe(c.id);
+    expect(spy.exposedUntil).toBeLessThanOrEqual(a.w.tick);
+  });
 });
