@@ -921,11 +921,44 @@ Käyttäjän pyynnöstä kartan väärennys ei maksa enää manaa, oppilas näke
 | h4-f22 | ratkaisematta | p2, 48,8 |
 | h4-f23 | p0, 24,9 | p0, 32,5 |
 
-- **Tulos:** ratkesi 6/9 → 8/9, mutta keskikesto nousi 33,9 → 40,4 min (ratkeamaton = 50 min). Yhdeksän siementä on vähän, joten ero voi osin olla vaihtelua.
-- **Syy on auki.** h4-f1 palasi 25,3 minuuttiin, kun väärennys maksoi taas 20 manaa, mutta h4-f2 kesti silloinkin 46,1 min. Unohtaminen ei muuttanut kummankaan kestoa. Väärennöksiä tehtiin h4-f1:ssä maksullisena 7 ja ilmaisena 8.
-- **Tekoälyn tahti** (`deceit.ts`, `SKETCH`): sääntö on kaikille ilmainen, mutta tekoäly väärentää kuin ennen, eli velholla on oltava 20 manaa ja väliä on vähintään 40 s. Tahti ei palauttanut kestoa: h4-f1 45,0 min ja h4-f2 ratkaisematta. Se jätettiin varovaisena oletuksena.
-- **Päätös:** säännöt menivät mainiin, koska käyttäjä pyysi ne.
+- **Tulos 1:** ratkesi 6/9 → 8/9, mutta keskikesto nousi 33,9 → 40,4 min (ratkeamaton = 50 min).
+
+Toinen mittaus, pohja aa7ea39, raja 60 min, mukana tekoälyn tahti (alla). Se jäi kesken: mainin h4-f5:tä ja h4-f20:tä ei ajettu.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f0 | p2, 53,6 | ratkaisematta (jumi, ei ratkennut 80 minuutissakaan) |
+| h4-f1 | p0, 25,3 | p0, 45,0 |
+| h4-f2 | p1, 27,3 | ratkaisematta |
+| h4-f3 | p2, 40,2 | p2, 25,3 |
+| h4-f4 | p1, 58,7 | p1, 47,1 |
+| h4-f5 | ei ajettu | p1, 50,0 |
+
+- **Tulos 2:** ratkesi 5/5 → 3/5 niistä siemenistä, jotka ajettiin molemmilla. h4-f0 ei ratkennut 60 minuutissa, vaikka unohtaminen otettiin pois.
+
+Kolmas mittaus, pohja 2d1a3a2, raja 60 min. Siemeniä ei ollut käytetty aiemmin. Siemenet ja sääntö päätettiin ennen ajoja: haara menee mainiin, jos se ratkaisee enintään 2 ottelua vähemmän kuin main.
+
+| Siemen | Main | Uudet säännöt |
+|---|---|---|
+| h4-f30 | ratkaisematta | ratkaisematta |
+| h4-f31 | p2, 53,3 | p0, 58,3 |
+| h4-f32 | p0, 41,9 | p0, 40,6 |
+| h4-f33 | ratkaisematta | p0, 33,3 |
+| h4-f34 | p0, 32,4 | p0, 28,4 |
+| h4-f35 | ratkaisematta | p0, 42,9 |
+| h4-f36 | p0, 46,4 | p0, 46,4 |
+| h4-f37 | ratkaisematta | ratkaisematta |
+| h4-f38 | p0, 36,7 | p0, 23,8 |
+| h4-f39 | p0, 40,2 | p0, 45,5 |
+| h4-f40 | ratkaisematta | p2, 41,0 |
+| h4-f41 | p1, 34,7 | p1, 30,2 |
+
+- **Tulos 3:** ratkesi 7/12 → 10/12, ja keskikesto oli 48,8 → 42,5 min (ratkeamaton = 60 min).
+- **Yhteenveto:** mittaukset osoittavat eri suuntiin, ja yksittäisen siemenen tulos vaihtuu lähes mistä tahansa muutoksesta. Uudet säännöt eivät näytä huonontavan otteluiden ratkeamista, mutta pieni ero suuntaan tai toiseen jää kohinaan.
+- **Tekoälyn tahti** (`deceit.ts`, `SKETCH`): sääntö on kaikille ilmainen, mutta tekoäly väärentää kuin ennen, eli velholla on oltava 20 manaa ja väliä on vähintään 40 s. Tahti ei palauttanut h4-f1:n (45,0 min) eikä h4-f2:n kestoa. Se jätettiin varovaisena oletuksena.
+- **Jumi h4-f0:ssa:** kaikilta loppui kulta, eikä kukaan hyökännyt 69. minuutin jälkeen. Se on kirjattu omana vikanaan avointen asioiden listaan (kohta T).
 - **Rajoitus:** tekoäly ei unohda vihollista, jonka se näki omin silmin (`FoeBuilding.sketch` on silloin epätosi).
+- **`tests/ai-ffa-end.test.ts`:** siemen h4-f0 → h4-f35. h4-f0 jumittuu eri vikaan (kohta T). h4-f35:ssä p0 etsii viimeisen vihollisen kuningasta raunioilta 33,7–42,9 minuutissa, ja testi vaatii nyt, että etsintä alkoi raunioilta.
 - **`tests/ai-ffa-home.test.ts`:** siemen on sama, mutta tarkistus kattaa nyt koko ottelun. h4-f1:ssä p0 tuhoaa p1:n kodin 31. minuutilla, eikä vanha loppuehto (p2 pudonnut 32 minuutissa) enää täyttynyt. Alkuperäisen vian (liian aikainen karsinta) kattaa uusi testi `tests/ai.test.ts`:ssä.
 
 ## Saaristoon lisää saaria (23.12.2026)

@@ -9,6 +9,7 @@
 // Bugijahdin yhdistämisen jälkeen (22.12.) h4-f0..f5 ratkesi 60 minuutissa 5/6 (ennen 3/6), mutta juuri h4-f0 ei. h4-f1 ratkeaa 22
 // minuutissa (ennen 69), joten testi käyttää sitä.
 import { expect, it } from 'vitest';
+import { fledFrom, type Mind } from '../src/ai/mind';
 import { playAis } from './ai-match';
 
 it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
@@ -21,7 +22,19 @@ it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
 // 60. minuuttiin asti. Korjaus (ai/mind.ts fledFrom): FFA:ssa viimeisen vihollisen tuhottu kotipesä on vihollisen tukikohta, josta etsintä
 // alkaa. Korjauksen jälkeen h4-f0 ratkesi 47,7 minuutissa. Mainin karttakorjauksen (29a318e) jälkeen p1:n kuningas kaatuu 51. minuutilla,
 // ja viimeisen vihollisen p0:n kuningas löytyy sen omien raunioiden läheltä: 53,6 min. Raja on siksi 60 min (docs/VAIHE6.md).
-it('FFA h4-f0: viimeisen vihollisen paennut kuningas löytyy, ja ottelu ratkeaa 60 minuutissa', () => {
-  const r = playAis('h4-f0', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, { ffa: true, mapSize: 166 });
+// Ilmaisen väärennyksen ja unohtamisen (23.12.) jälkeen h4-f0 ei ratkennut enää 80 minuutissakaan: kaikilta loppui kulta eikä kukaan
+// hyökännyt. Se on eri vika (docs/KORJAUSOHJEET.txt, kohta T). 12 uudella siemenellä ratkesi mainissa 7 ja uusilla säännöillä 10
+// (docs/VAIHE6.md), joten siemen vaihtui: h4-f35:ssä p0 etsii viimeisen vihollisen kuningasta raunioilta 33,7 minuutista alkaen ja
+// löytää sen 42,9 minuutissa. Testi vaatii myös, että etsintä alkoi raunioilta.
+it('FFA h4-f35: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
+  let searched = 0;
+  const r = playAis('h4-f35', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
+    ffa: true, mapSize: 166,
+    each: (views, ais) => ais.forEach((ai, i) => {
+      const m = (ai.memory as { brain?: { m: Mind } }).brain?.m;
+      if (m && views[i].result === null && fledFrom(m)) searched++;
+    }),
+  });
   expect(r.winner).not.toBeNull();
+  expect(searched).toBeGreaterThan(60); // sekunteja
 }, 1_200_000);
