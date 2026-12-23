@@ -1019,7 +1019,9 @@ Kaksintaistelut, ostava vastaan main 73c4331, sama rotu ja taso, puolet vaihdeta
 
 Ennalta sovittu raja (enintään 2 tappiota enemmän kuin voittoja 14 ottelussa) täyttyi tasan: 6–8. Saaristossa tulos oli duelli0:lla 2–6 ja sen takia lisätyllä duelli1:llä 3–4–1, yhteensä 5–10–1. Ero voi olla sattumaa, mutta se on väärään suuntaan, ja Brutella selvempi (jako rodun mukaan katsottiin vasta tulosten jälkeen). Mantereen kaksi vaikean Bruten ottelua päättyivät 12. minuutilla ennen yhtäkään kehitystä. Ehdotus: kehitykset vain mantereella, kunnes Saaristoon löytyy sääntö, joka ei heikennä.
 
-**Kesken, ei mainissa.** Punaisia testejä pohjalla 73c4331: `ai-air` (mitta6, ei maihinlaskua), `ai-ffa-end` (h4-f1 ratkeaa 52,3 minuutissa, raja 50; h4-f35 ratkeaa, mutta kuningasta etsitään raunioilta vain 7 s) ja `ai-naval` (saari7, tavallinen–tavallinen, ei ratkea 60 minuutissa). Vertailut mainiin ovat kesken.
+Maihinlaskut mantereella, vaikea, siemenet mitta0–11 kummallakin aloittajalla, 24 min: mainissa 7 ottelussa 24:stä ja kehitysten kanssa 6. Ennalta sovittu raja oli enintään 2 vähemmän, joten `ai-air`-testin siemen vaihtui: mitta6 (Noble aloittaa) → mitta5 (Brute aloittaa), jossa Brute laskee maihin molemmilla.
+
+**Kesken, ei mainissa.** Punaisia testejä pohjalla 73c4331: `ai-ffa-end` (h4-f1 ratkeaa 52,3 minuutissa, raja 50; h4-f35 ratkeaa, mutta kuningasta etsitään raunioilta vain 7 s) ja `ai-naval` (saari7, tavallinen–tavallinen, ei ratkea 60 minuutissa). Vertailut mainiin ovat kesken.
 
 ## Laajentuminen Saaristossa (23.12.2026)
 
