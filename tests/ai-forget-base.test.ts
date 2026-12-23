@@ -57,8 +57,8 @@ function capture(a: Arena, s: Unit): Unit {
   return m;
 }
 /** Tiedustelija otetaan hallintaan tukikohdassa, tukikohta pyyhitään sen piirroksesta, ja se palaa kotiin. */
-function wipe(f: Field, terrain: boolean, at: Vec = FOE): void {
-  const { a } = f, s = visit(f);
+function wipe(f: Field, terrain: boolean, at: Vec = FOE, s: Unit = visit(f)): void {
+  const { a } = f;
   s.x = 58.5; s.y = 58.5; // kaapataan kotimatkalla: hallittu ei näe hallitsijan tukikohtaa, joten sen vieressä merkinnät katoaisivat jo itsestään
   const m = capture(a, s);
   const sketch = openSketch(a.w, 1, s.id)!, near = (p: Vec): boolean => gap(p, at) < 25;
@@ -111,6 +111,36 @@ describe('kartalta pyyhitty vihollistukikohta', () => {
     expect(f.m.foeHomes.length).toBeGreaterThan(1);
     expect(isFoe(foeBase(f.m))).toBe(false);
     expect(foeLost(f.m)).toBe(false);
+  });
+
+  it('omat joukot näkivät koko tukikohdan ja kaapattu tiedustelija piirsi siitä vain osan: osan pyyhkiminen riittää', () => {
+    const f = field('classic');
+    seeOthers(f); byEyes(f);
+    expect(f.m.foeBuildings.size).toBe(4);
+    const s = f.a.put(0, 'scout', 68.5, 74.5);
+    f.look(1);
+    const drawn = s.sketch!.buildings.size;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(4);
+    wipe(f, false, FOE, s);
+    expect(f.m.foeBuildings.size).toBe(0);
+    expect(f.m.foeHomes.length).toBeGreaterThan(1);
+    expect(isFoe(foeBase(f.m))).toBe(false);
+  });
+
+  it('ilman väärennöstä tukikohta ei unohdu: tiedustelija näkee siitä vain osan, tai yksi rakennus on oikeasti tuhoutunut', () => {
+    for (const learn of [byScout, byEyes]) {
+      const f = field('classic');
+      seeOthers(f); learn(f);
+      goHome(f, visit(f, { x: 66.5, y: 72.5 }));
+      expect(f.m.foeBuildings.size).toBe(4);
+      const farm = f.a.w.buildings.find((b) => b.owner === 1 && b.kind === 'farm')!;
+      f.a.w.buildings = f.a.w.buildings.filter((b) => b !== farm);
+      goHome(f, visit(f));
+      f.look(2);
+      expect([...f.m.foeBuildings.values()].map((b) => b.kind).sort()).toEqual(['archerTower', 'barracks', 'main']);
+      expect([f.m.forgotAt, isFoe(foeBase(f.m))]).toEqual([-1, true]);
+    }
   });
 
   it('FFA: kahden viimeisen pelaajan ottelussa pyyhittyä tukikohtaa ei luulla raunioiksi', () => {

@@ -310,7 +310,7 @@ function seeFoes(m: Mind): void {
     noteHome(m, b);
     foeBuildings.set(b.id, { id: b.id, kind: b.kind, x: b.x, y: b.y, size: b.size, tick: m.tick, hp: b.hp, ready: b.progress === 1, owner: b.owner, sketch: false, charted: foeBuildings.get(b.id)?.charted ?? -1 });
   }
-  const blanks: Vec[] = []; // pyyhityt rakennukset, joiden paikalla ei ole kartan mukaan käyty
+  const blanks: Vec[] = []; // rakennukset, joiden ympäristössä ei kartan mukaan ole vihollista
   const forgot: Vec[] = []; // kartalta kadonneet päärakennukset
   for (const b of foeBuildings.values()) {
     if (now.has(b.id)) continue;
@@ -322,7 +322,8 @@ function seeFoes(m: Mind): void {
       if (!blank && at <= b.tick + SECOND) continue; // kartta ei kerro paikasta mitään uutta
       foeBuildings.delete(b.id);
       forgetHome(m, b.id);
-      if (blank) blanks.push(c);
+      // Kun kartalla ei ole lähellä muitakaan rakennuksia, koko paikka on kartan mukaan tyhjä, eikä yksi rakennus vain ole tuhoutunut.
+      if (blank || !chartedNear(m, c)) blanks.push(c);
       if (isMain(b.kind)) forgot.push(c);
       continue;
     }
@@ -345,7 +346,7 @@ function seeFoes(m: Mind): void {
       }
     }
   }
-  // Jos kartalta on pyyhitty osa tukikohdasta, sen vieressä itse nähty unohtuu samalla: kartan mukaan siellä ei ole mitään.
+  // Silloin myös vieressä itse nähty unohtuu, vaikka tiedustelija olisi piirtänyt tukikohdasta vain osan ja se osa on pyyhitty.
   if (blanks.length > 0) {
     const by = (p: Vec): boolean => blanks.some((c) => gap(c, p) < WIPED_NEAR);
     for (const b of foeBuildings.values()) if (!now.has(b.id) && !v.chart.buildings.has(b.id) && by(centreOf(b))) { foeBuildings.delete(b.id); forgetHome(m, b.id); if (isMain(b.kind)) forgot.push(centreOf(b)); }
@@ -369,6 +370,11 @@ function seeFoes(m: Mind): void {
 }
 
 const WIPED_NEAR = 16;
+/** Onko kartalla vihollisen rakennuksia paikan lähellä. */
+function chartedNear(m: Mind, c: Vec): boolean {
+  for (const b of m.v.chart.buildings.values()) if (gap(centreOf(b), c) < WIPED_NEAR) return true;
+  return false;
+}
 /** Pyyhitty päärakennus ei enää kerro, kenen kotipesä aloituspaikalla on. */
 function forgetHome(m: Mind, id: number): void {
   for (const [i, main] of m.homeIds) if (main === id) { m.homeIds.delete(i); m.homeOwners.delete(i); }
