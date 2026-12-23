@@ -133,7 +133,10 @@ function nearSketch(w: World, me: PlayerId, sketch: Chart, limit: Vec): Chart {
 export function openSketch(w: World, me: PlayerId, unitId: number): Chart | null {
   const u = heldBy(w, me, unitId);
   if (!u?.sketch || editionOf(w, u)?.what !== 'sketch') return null;
-  return u.thrall!.limit ? nearSketch(w, me, u.sketch, u.thrall!.limit) : copyOf(u.sketch);
+  if (u.thrall!.limit) return nearSketch(w, me, u.sketch, u.thrall!.limit);
+  const out = copyOf(u.sketch);
+  for (const [id, { by, tiles }] of forgeryOf(w, u.sketch)?.beneath ?? []) { const b = out.buildings.get(id); if (b && by === me) b.under = tiles.slice(); }
+  return out;
 }
 
 const PAINTS: readonly number[] = [T.GRASS, T.FOREST, T.MOUNTAIN, T.WATER, T.BRIDGE, T.UNKNOWN];
@@ -339,6 +342,9 @@ export function forgeLetter(w: World, me: PlayerId, unitId: number, letter: Lett
   if (todo.length === 0) return 'notPossible';
   if (sorcerer.mana < FORGE.letterMana) return 'mana';
   sorcerer.mana -= FORGE.letterMana;
+  // Joku sai jo aiemman väärennöksen: se jää omaksi merkinnäkseen, jotta lopussa kerrotaan molemmat.
+  const told = forgeryOf(w, c);
+  if (told?.delivered) told.thing = { ...c, added: new Set(c.added), dropped: c.dropped.slice() };
   u.pen = null; // yksi keskeytys, yksi väärennös
   const reached = [...c.added].filter((id) => !c.todo.some((t) => t.id === id)); // lisätyt, jotka saivat jo aiemman väärennöksen
   c.added = new Set([...reached, ...todo.filter((t) => !originals.includes(t)).map((t) => t.id)]);

@@ -181,7 +181,8 @@ export type UnitState = 'idle' | 'moving' | 'fighting' | 'blocked';
 // ---- Kartta, jonka joku uskoo todeksi ----
 export interface Mark { id: number; kind: UnitKind; x: number; y: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number }
 /** Vihollisen rakennus sellaisena kuin scout sen piirsi. */
-export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number; wet?: number }
+/** under = itse lisätyn alla ollut maasto. Se on vain väärentäjälle avatussa piirroksessa (openSketch), jotta luonnos näyttää poiston samoin kuin peli tekee sen. */
+export interface BuildingMark { id: number; kind: BuildingKind; x: number; y: number; size: number; tick: number; owner?: PlayerId; faction?: Faction; color?: number; wet?: number; under?: number[] }
 /** Kultakaivoksen tila sellaisena kuin se piirrettiin kartalle. tile = vasemman yläruudun indeksi. */
 export interface MineMark { tile: number; x: number; y: number; gold: number; workers: number; tick: number }
 /** Kartalle piirretty vihollisen merimiina. */

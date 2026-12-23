@@ -77,7 +77,8 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
     }
     case 'removeBuilding': {
       const b = out.buildings.get(a.id);
-      if (b && out.buildings.delete(a.id) && a.id >= 0) ground(b); // luonnoksessa lisätyn alla maasto on ennallaan
+      if (!b || !out.buildings.delete(a.id) || a.id < 0) break; // luonnoksessa lisätyn alla maasto on ennallaan
+      if (b.under) footprint(b, size).forEach((i, n) => { out.terrain[i] = b.under![n]!; }); else ground(b);
       break;
     }
     case 'addMine': out.seaMines.set(a.id, { id: a.id, x: a.x, y: a.y }); break;
@@ -88,7 +89,7 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
 
 /** Muutokset lähetettäviksi: maastosta vain lopputulos, ja luonnoksessa lisätty ja taas pyyhitty jää kokonaan pois. */
 export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
-  const { marks, buildings, seaMines } = applyDraft(base, actions, 0), tiles = new Map<number, number>(), things: MapEdit[] = [];
+  const { marks, buildings, seaMines } = applyDraft(base, actions, 0), { terrain: bare } = applyDraft(base, actions.filter((a) => a.type === 'removeBuilding'), 0), tiles = new Map<number, number>(), things: MapEdit[] = [];
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) tiles.set(i, a.value); break;
     case 'addMark': if (marks.has(a.id)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
@@ -100,8 +101,25 @@ export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
   for (const id of base.seaMines.keys()) if (!seaMines.has(id)) things.push({ type: 'removeMine', id });
   // Poistot ennen lisäyksiä, jotta uuden rakennuksen paikka on vapaa.
   const order = (e: MapEdit): number => (e.type === 'removeMark' || e.type === 'removeBuilding' || e.type === 'removeMine' ? 0 : e.type === 'terrain' ? 1 : 2);
-  const terrain = [...tiles].filter(([i, v]) => base.terrain[i] !== v).map(([tile, value]): MapEdit => ({ type: 'terrain', tile, value }));
+  const terrain = [...tiles].filter(([i, v]) => bare[i] !== v).map(([tile, value]): MapEdit => ({ type: 'terrain', tile, value }));
   return [...things, ...terrain].sort((a, b) => order(a) - order(b));
+}
+
+/** Näkyvätkö lähetetyt muutokset piirroksessa: vastaus voi kadota katkoksessa, vaikka väärennös meni läpi. before = piirros lähetettäessä. */
+export function landed(before: Chart, now: Chart, edits: readonly MapEdit[]): boolean {
+  const fresh = <M extends { id: number; x: number; y: number }>(old: Map<number, M>, all: Map<number, M>, e: Vec, kind?: string): boolean =>
+    [...all.values()].some((m) => !old.has(m.id) && m.x === e.x && m.y === e.y && (kind === undefined || (m as { kind?: string }).kind === kind));
+  return edits.length > 0 && edits.every((e) => {
+    switch (e.type) {
+      case 'terrain': return now.terrain[e.tile] === e.value;
+      case 'addMark': return fresh(before.marks, now.marks, e, e.kind);
+      case 'addBuilding': return fresh(before.buildings, now.buildings, e, e.kind);
+      case 'addMine': return fresh(before.seaMines, now.seaMines, e);
+      case 'removeMark': return !now.marks.has(e.id);
+      case 'removeBuilding': return !now.buildings.has(e.id);
+      case 'removeMine': return !now.seaMines.has(e.id);
+    }
+  });
 }
 
 // ---- Mitä saa tehdä ----
