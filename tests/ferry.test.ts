@@ -548,6 +548,22 @@ describe('autolautta', () => {
     expect(a.b.log.some((l) => l.msg?.k === 'pathBlocked')).toBe(true); // kullalle ei ole siellä varastoa
   }, 240_000);
 
+  it('sekavalinta: kaksi nopeaa klikkausta, joiden käskyt tulevat eri askelilla, vie kaikki kotiin', () => {
+    const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, us = [0, 1, 2, 3].map((i) => a.put(0, 'worker', 58.5 + i, 18.5)), before = a.me.gold;
+    const [full, empty] = [us.slice(0, 2).map((u) => u.id), us.slice(2).map((u) => u.id)];
+    a.put(0, 'transportShip', 33.5, 16.5);
+    a.put(0, 'minicommander', 52.5, 18.5);
+    us[0].carrying = us[1].carrying = 'gold';
+    a.run(1);
+    for (let i = 0; i < 2; i++) {
+      a.command({ unitIds: full, kind: 'deliver', buildingId: main.id, points: [centreOf(main)], ferry: true, party: empty });
+      a.run(2);
+      a.command({ unitIds: empty, kind: 'move', points: [centreOf(main)], ferry: true, party: full });
+      a.run(2);
+    }
+    a.until(() => a.me.gold >= before + 20 && us.every((u) => u.x < 31 && u.aboard === 0), 240 * TPS);
+  }, 240_000);
+
   it('lautta ei lähde liittyneiden luota, kun vain sen kutsuja lähetetään toiselle saarelle', () => {
     const a = setup(), main = a.w.buildings.find((b) => b.owner === 0 && isMain(b.kind))!, mill = a.raise('lumberMill', 70, 66);
     const [full, empty] = [0, 1].map((i) => a.put(0, 'worker', 58.5 + i, 18.5));
