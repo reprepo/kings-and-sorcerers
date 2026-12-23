@@ -415,6 +415,12 @@ export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kin
   return nearestBuilding(w, at, (b) => b.owner === owner && takes(b, what) && sameIsland(w.regions, at, centreOf(b)));
 }
 
+/** Saako kantava työläinen kuormansa perille omalta saareltaan pelaajan kartan map mukaan: varastoon tai sukkulalle (u = työläinen, jos siihen on yhteys). */
+export function dropsHere(w: World, map: Uint8Array, u: Unit | undefined, owner: PlayerId, at: Vec, what: Gather['kind']): boolean {
+  const r = regionsOf(map), isle = shoreAt(r, at);
+  return w.buildings.some((b) => b.owner === owner && takes(b, what) && shoreAt(r, centreOf(b)) === isle) || (!!u && shuttleOf(w, u) !== null);
+}
+
 /** Mitä työläinen kerää tai on menossa keräämään: keruu voi olla vasta jonossa (siirto ensin) tai alue, josta puuta ei ole
  *  vielä valittu. undefined = ei kerää. Tuntematon laji on kultaa: sille kelpaa vain päärakennus. */
 function gatherAhead(p: Unit): Gather['kind'] | undefined {

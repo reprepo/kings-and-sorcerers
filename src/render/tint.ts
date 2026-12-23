@@ -88,3 +88,7 @@ export function activeColor(side: TeamSide): number | null {
   used = true;
   return active.color;
 }
+
+/** Liittolaisen "kummittelevissa" kuvissa värit siirtyvät näin paljon kohti valkoista (atlas.ts, paleOf). */
+export const PALE = 0.4;
+export const paleTint = (rgb: number): number => [16, 8, 0].reduce((n, s) => { const v = (rgb >> s) & 255; return n | (Math.round(v + (255 - v) * PALE) << s); }, 0);
