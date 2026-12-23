@@ -131,7 +131,6 @@ export function unreserved(r: Resources, steps: readonly Step[]): Resources {
   return left;
 }
 
-
 const planOverlaps = (p: { kind: BuildingKind; x: number; y: number }, kind: BuildingKind, at: Vec): boolean =>
   overlaps({ x: at.x, y: at.y, size: BUILDINGS[kind].size }, { x: p.x, y: p.y, size: BUILDINGS[p.kind].size });
 

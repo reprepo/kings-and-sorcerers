@@ -86,17 +86,16 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
 
 /** Muutokset lähetettäviksi: maastosta vain lopputulos, ja luonnoksessa lisätty ja taas pyyhitty jää kokonaan pois. */
 export function toEdits(base: Chart, actions: readonly Action[]): MapEdit[] {
-  const gone = new Set(actions.flatMap((a) => (a.type === 'removeMark' || a.type === 'removeBuilding' ? [`${a.type}${a.id}`] : [])));
-  const mines = applyDraft(base, actions, 0).seaMines, tiles = new Map<number, number>(), things: MapEdit[] = [];
+  const { marks, buildings, seaMines } = applyDraft(base, actions, 0), tiles = new Map<number, number>(), things: MapEdit[] = [];
   for (const a of actions) switch (a.type) {
     case 'paint': for (const i of a.tiles) tiles.set(i, a.value); break;
-    case 'addMark': if (!gone.has(`removeMark${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
-    case 'addBuilding': if (!gone.has(`removeBuilding${a.id}`)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
-    case 'addMine': if (mines.has(a.id)) things.push({ type: a.type, x: a.x, y: a.y }); break;
+    case 'addMark': if (marks.has(a.id)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
+    case 'addBuilding': if (buildings.has(a.id)) things.push({ type: a.type, kind: a.kind, x: a.x, y: a.y }); break;
+    case 'addMine': if (seaMines.has(a.id)) things.push({ type: a.type, x: a.x, y: a.y }); break;
     case 'removeMine': break; // alla: myös maalattu ruutu ja rakennus poistavat miinan
     default: if (a.id >= 0) things.push({ type: a.type, id: a.id });
   }
-  for (const id of base.seaMines.keys()) if (!mines.has(id)) things.push({ type: 'removeMine', id });
+  for (const id of base.seaMines.keys()) if (!seaMines.has(id)) things.push({ type: 'removeMine', id });
   // Poistot ennen lisäyksiä, jotta uuden rakennuksen paikka on vapaa.
   const order = (e: MapEdit): number => (e.type === 'removeMark' || e.type === 'removeBuilding' || e.type === 'removeMine' ? 0 : e.type === 'terrain' ? 1 : 2);
   const terrain = [...tiles].filter(([i, v]) => base.terrain[i] !== v).map(([tile, value]): MapEdit => ({ type: 'terrain', tile, value }));

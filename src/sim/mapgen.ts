@@ -1086,6 +1086,75 @@ function rasterizeWater(
   return { riverDist, terrain };
 }
 
+// ---- Joen vähimmäisleveys ----
+
+const BANK_WINDOW = 5; // rannat ovat samaa rantaa, jos ne yhtyvät maata pitkin näin monen ruudun sisällä
+const AROUND: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+
+/**
+ * Liian kapeat kohdat: joukot kahlaavat veteen, joka on kiinni maassa, joten kahden eri rannan rantavedet eivät saa koskettaa
+ * toisiaan edes kulmastaan. Silloin joki on kaikkialla vähintään kolme ruutua leveä ja sen keskellä on aina syvää vettä.
+ * Palauttaa jokaisesta kapeasta kohdasta sen rantojen maaruudut. isWater = mitkä ruudut ovat vettä (silta luetaan vedeksi).
+ */
+export function narrowSpots(isWater: (i: number) => boolean, N: number): number[][] {
+  const out: number[][] = [];
+  const W = BANK_WINDOW * 2 + 1, seen = new Int32Array(W * W);
+  const queue: number[] = [];
+  let mark = 0;
+  /** Lisää maaruudut, jotka ovat kiinni vesiruudussa (x, y). */
+  const banks = (x: number, y: number, to: number[]): void => {
+    for (let k = 1; k <= 4; k++) {
+      const bx = x + AROUND[k]![0], by = y + AROUND[k]![1];
+      if (inMap(bx, by, N) && !isWater(idx(bx, by, N)) && !to.includes(idx(bx, by, N))) to.push(idx(bx, by, N));
+    }
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (!isWater(idx(x, y, N))) continue;
+    const land: number[] = [];
+    banks(x, y, land);
+    if (land.length === 0) continue;
+    for (let k = 1; k < 9; k++) {
+      const wx = x + AROUND[k]![0], wy = y + AROUND[k]![1];
+      if (inMap(wx, wy, N) && isWater(idx(wx, wy, N))) banks(wx, wy, land);
+    }
+    if (land.length === 1) continue;
+    // Mihin ensimmäisestä rantaruudusta pääsee maata pitkin lähistöllä.
+    mark++;
+    const at = (i: number): number => (Math.floor(i / N) - y + BANK_WINDOW) * W + (i % N) - x + BANK_WINDOW;
+    queue.length = 0;
+    queue.push(land[0]!);
+    seen[at(land[0]!)] = mark;
+    for (let q = 0; q < queue.length; q++) {
+      const cx = queue[q]! % N, cy = Math.floor(queue[q]! / N);
+      for (let k = 1; k <= 4; k++) {
+        const nx = cx + AROUND[k]![0], ny = cy + AROUND[k]![1];
+        if (!inMap(nx, ny, N) || Math.abs(nx - x) > BANK_WINDOW || Math.abs(ny - y) > BANK_WINDOW) continue;
+        const i = idx(nx, ny, N);
+        if (seen[at(i)] === mark || isWater(i)) continue;
+        seen[at(i)] = mark;
+        queue.push(i);
+      }
+    }
+    if (land.some((i) => seen[at(i)] !== mark)) out.push(land);
+  }
+  return out;
+}
+
+/** Leventää joen kapeat kohdat: rannasta otetaan joelle aina se ruutu, joka on lähimpänä joen reunaa. Muu kartta ei muutu. */
+function widenRivers(terrain: Uint8Array, riverDist: Float32Array, N: number): void {
+  for (;;) {
+    const spots = narrowSpots((i) => terrain[i] === T.WATER, N);
+    if (spots.length === 0) return;
+    for (const land of spots) {
+      if (land.some((i) => terrain[i] === T.WATER)) continue; // kohta leveni jo
+      let best = land[0]!;
+      for (const i of land) if (riverDist[i]! < riverDist[best]! || (riverDist[i] === riverDist[best] && i < best)) best = i;
+      terrain[best] = T.WATER;
+      riverDist[best] = -0.01;
+    }
+  }
+}
+
 // ---- Pelaajien sijoittelu (Vesistö ensin, pelaajat sitten) ----
 
 function assignBases(
@@ -1414,6 +1483,7 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, co
   if (!network) return null;
 
   const { riverDist, terrain } = rasterizeWater(rng, network, N);
+  widenRivers(terrain, riverDist, N);
 
   if (centerPt) {
     // Keskikaivoksella ja sen viereisellä päärakennuksella pitää olla riittävästi kuivaa maata (tai saarta).
