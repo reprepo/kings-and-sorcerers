@@ -204,6 +204,7 @@ export interface CommandSpec {
   shieldWall?: boolean; // jos annettu, kilpimies nostaa kilpimuurin (true) tai laskee sen (false)
   land?: boolean;       // jos annettu, griippiratsastaja laskeutuu maahan (true) tai nousee ilmaan (false)
   ferry?: boolean;      // true = pelaajan käsky: toisen saaren kohteeseen lähtevät maajoukot hakee vapaa kuljetus (ferry.ts)
+  party?: number[];     // ferry: saman klikkauksen muut joukot, joiden käsky samaan kohteeseen tulee erikseen (kuorman kantajat ja tyhjät työläiset)
   pigeon?: boolean;     // true = kaukaisille käsky lähtee viestikyyhkyllä, jos sellainen on vapaana, muuten viestinviejällä. Yöllä viestinviejä on ensisijainen (ei koske tilannekyselyä)
   trap?: boolean;       // jos annettu, ruutikärry naamioituu seistessään puuksi ja räjähtää, kun vihollinen tulee viereen
   trapAll?: boolean;    // jos annettu, myös viestinviejät ja tiedustelijat laukaisevat ansan (true) tai eivät (false)
