@@ -114,7 +114,10 @@ Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) j
 1. **`iceBreak`:** Terävä jään rasahtelu + syvä veden molskahdus, kun sulava jää hukuttaa joukkoja (tilaäänellä paikasta, kun näkyvissä).
 2. **`iceThaw`:** Matala jään narahdus/varoitusääni kevään sulamisvaroituksen alkaessa.
 3. **`dawn` \& `dusk`:** Hillityt, tunnelmalliset merkkiäänet aamunkoiton ja yön laskeutumisen hetkellä.
-4. **`underAttack`:** **Vakava varoitusääni** (esim. matala torvi-/rumpusointi), kun vihollinen hyökkää omien joukkojen kimppuun näköetäisyydellä — n. 10–12 s jäähdytyksellä, jotta varoitus kuuluu selvästi mutta ei toistu päällekkäin koko taistelun ajan.
+4. **Hyökkäysvaroitukset** (`src/audio/alarms.ts`): **`kingAttacked`**, kun kuningas ottaa vahinkoa, **`baseAttacked`**, kun rakennukseen hyökätään, ja **`underAttack`**, kun joukkoihin hyökätään.
+   * Sama paikka (14 ruudun säde) varoittaa uudestaan aikaisintaan 12 s (kuningas), 20 s (rakennus) tai 30 s (joukot) päästä. Eri paikoissakin varoitusten väli on vähintään 5 s, mutta tärkeämpi kohde ohittaa molemmat rajat.
+   * Ääni tulee hyökkäyksen suunnasta. Joukkojen ja rakennusten varoitus on hiljaisempi, jos taistelu näkyy ruudulla. Musiikki ja muut äänet vaimenevat varoituksen ajaksi.
+5. **`enemySpotted`** ja **`buildingLost`:** lähellä näkyvä vihollinen ja tuhoutunut oma rakennus. Vihollisen näkymisestä ei soi ääntä, jos hyökkäysvaroitus soi alle 5 s sitten.
 
 \---
 
@@ -128,7 +131,7 @@ Lisätään proseduraaliseen Web Audio -syntetisaattoriin (`src/audio/sfx.ts`) j
 |**Verkkopeli**|`src/net/protocol.ts`, `src/net/codec.ts`, `src/server/`|Huoneasetukset (`seasons`, `dayNight`) ja uusien `GameView`-kenttien pakkaus/purku|
 |**Piirto**|`src/render/ground.ts`, `art.ts`, `drawings.ts`, `features.ts`, `renderer.ts`, uusi `src/render/climate.ts`|Vuodenaikapaletti ja yövarjostin, jääpinta, ruska- \& lumipuut, mutaläikät, lumijäljet/taistelumerkit, sade/lumisade|
 |**Käyttöliittymä \& i18n**|`src/ui/hud.ts`, `menus.ts`, `lobby.ts`, `style.css`, `src/i18n.ts`|Yläpalkin aurinko–kuu-pallo + vuodenaikanäyttö (kuvake + nimi + jäljellä oleva aika), asetusvalinnat, lokiviestit (FI \& EN)|
-|**Äänet**|`src/audio/sfx.ts`, `src/audio/world-tracker.ts`|`iceBreak`, `iceThaw`, `dawn`, `dusk`, `underAttack`|
+|**Äänet**|`src/audio/sfx.ts`, `src/audio/world-tracker.ts`, `src/audio/alarms.ts`|`iceBreak`, `iceThaw`, `dawn`, `dusk`, hyökkäysvaroitukset|
 |**Testit**|Uusi `tests/climate.test.ts` + olemassa olevien testien ajo|Kattavat yksikkö- ja integraatiotestit kausille, päivä–yö-näkyvyydelle, jäälle, lumijäljille, mudalle, vakoojalle ja koodekille|
 
 
