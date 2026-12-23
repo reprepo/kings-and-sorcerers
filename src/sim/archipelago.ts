@@ -6,8 +6,9 @@
 // aloitussaaret ovat täsmälleen yhtä hyviä (sama kulta, puu ja rakennustila). Aloitussaaret ovat kehällä kartan
 // keskipisteen ympärillä tasavälein. Keskelle tulee keskussaari (hyvin suurella ja massiivisella kaksi), sitten
 // jokaiselle pelaajalle samassa asennossa oleva lähisaari ("satelliitti"), jos sellaiset mahtuvat, sitten
-// muut saaret satunnaisesti kauemmas ja lopuksi pienet ja keskikokoiset lisäsaaret vapaaseen mereen. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös vinottain),
-// joten saaret eivät koskaan kosketa toisiaan, eivät edes talven jääreunuksen kautta.
+// muut saaret satunnaisesti kauemmas ja lopuksi pienet ja keskikokoiset lisäsaaret vapaaseen mereen niin, että jokaisella on
+// kodin lähellä suunnilleen yhtä monta vapaata saarta. Jokaisen saaren ympärille varataan STRAIT_MIN ruutua vettä (myös
+// vinottain), joten saaret eivät koskaan kosketa toisiaan, eivät edes talven jääreunuksen kautta.
 import { BIG_MINE_GOLD, BIG_MINE_SIZE, BIG_MINE_WORKERS, HOME_MINE_GOLD, MINE_SIZE, STRAIT_MIN } from './data';
 import { layered, gradientNoise, type Noise } from './mapgen';
 import { computeRegions, seaSideOf, type SeaSide } from './regions';
@@ -61,6 +62,10 @@ const OTHERS: Record<'large' | 'huge' | 'massive', readonly [number, number]> = 
 const EXTRA_SHARE = 0.5;
 /** Lisäsaaren säde: ensin arvottu koko, ja ahtaassa paikassa pienempi. Keskikokoinen on kaivoksiltaan kuin pieni saari. */
 const EXTRA_MEDIUM_R = [10, 12] as const, EXTRA_MEDIUM_SHARE = 0.4;
+/** Kodin lähellä on vapaa saari, jonka lähin ruutu (tai keskipiste) on enintään näin kaukana aloituspaikasta. */
+const NEAR_HOME = 45;
+/** Lähellä olevien vapaiden saarten määrä saa erota pelaajien välillä näin paljon: tavoite ja ehdoton raja. */
+const NEAR_GOAL = 1, NEAR_LIMIT = 2;
 const BIG_SHARE = 0.35;     // muista kuin keskussaarista noin näin moni on iso, loput pieniä
 const RICH_SHARE = 0.25;    // pienistä saarista noin neljäsosa on rikkaita
 const CORE = 0.55;          // tätä lähempänä keskustaa (säteen osuutena) on aina maata
@@ -545,8 +550,21 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
   if (Math.max(...near) > guard * FAIRNESS) return null;
 
   // Lisäsaaret vapaaseen mereen. Ne arvotaan viimeisenä, joten muut saaret ovat samat kuin ilman niitä, eikä yksikään tule
-  // kenellekään lähemmäs kuin lähin vapaa saari: aloitukset pysyvät yhtä hyvinä.
+  // kenellekään lähemmäs kuin lähin vapaa saari: aloitukset pysyvät yhtä hyvinä. Lisäsaaret myös tasaavat kodin lähellä olevien
+  // vapaiden saarten määrän: ensin ne tulevat niille, joilla niitä on vähiten, ja sitten vain paikkoihin, jotka eivät riko tasausta.
+  // Ero 2 sallitaan vasta, kun muualle ei enää mahdu.
+  let close = [new Array<number>(n).fill(0), new Array<number>(n).fill(0)]; // lähimmän ruudun ja keskipisteen mukaan
+  const withIsland = (cx: number, cy: number, tiles: number[]): number[][] => [
+    close[0].map((c, i) => c + (nearest(bases[i], tiles, N) <= NEAR_HOME ? 1 : 0)),
+    close[1].map((c, i) => c + (dist(bases[i].x, bases[i].y, cx + 0.5, cy + 0.5) <= NEAR_HOME ? 1 : 0)),
+  ];
+  const spread = (counts: number[][]): number => Math.max(...counts.map((c) => Math.max(...c) - Math.min(...c)));
+  /** Montako saarta puuttuu siitä, että kaikilla olisi yhtä monta kuin eniten saaneella. */
+  const missing = (counts: number[][]): number => counts.reduce((sum, c) => { const most = Math.max(...c); return c.reduce((q, v) => q + most - v, sum); }, 0);
+  for (const p of placed) if (p.player === null) close = withIsland(p.cx, p.cy, p.tiles);
+  let filling = true; // false = vajaan pelaajan lähelle ei enää mahdu
   for (let left = Math.round(placed.length * EXTRA_SHARE), misses = 0; left > 0 && misses < 3; ) {
+    const uneven = spread(close) > NEAR_GOAL, before = missing(close);
     const medium = rng.next() < EXTRA_MEDIUM_SHARE, kind = !medium && rng.next() < RICH_SHARE ? 'rich' : 'small';
     const [rlo, rhi] = medium ? EXTRA_MEDIUM_R : RADIUS[kind];
     let done = false;
@@ -559,13 +577,17 @@ function build(rng: Rng, N: number, teams: boolean, teamSpawn: TeamSpawnMode, n:
       for (let k = 0; k < 250 && room.length > 0 && !done; k++) {
         const c = rng.pick(room), cx = c % N, cy = (c - cx) / N, tiles = footprint(patch, cx, cy, 0, N);
         if (!tiles || !free(claim, tiles) || bases.some((b) => nearest(b, tiles, N) < guard)) continue;
+        const after = withIsland(cx, cy, tiles), gain = before - missing(after);
+        if (uneven ? gain < (filling ? 1 : 0) : spread(after) > (misses < 2 ? NEAR_GOAL : NEAR_LIMIT)) continue;
         claimAround(claim, tiles, N);
         placed.push({ patch, cx, cy, t: 0, player: null, tiles });
+        close = after;
         done = true;
       }
     }
-    if (done) left--; else misses++; // kolmas huti: meri on täynnä
+    if (done) left--; else if (uneven && filling) filling = false; else misses++; // kolmas huti: meri on täynnä
   }
+  if (spread(close) > NEAR_LIMIT) return null;
 
   // Kartta.
   const terrain = new Uint8Array(N * N).fill(T.WATER);
