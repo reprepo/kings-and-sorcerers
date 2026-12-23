@@ -4,7 +4,8 @@ import { MAP_SIZE, T, idx } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { train } from '../src/sim/buildings';
 import { RESEARCH } from '../src/sim/data';
-import { FOUR, arena, gap, river, type Arena } from './arena';
+import { castNow } from '../src/sim/magic';
+import { DUEL, FOUR, arena, gap, river, type Arena } from './arena';
 
 const CALM = { seasons: false, dayNight: false };
 /** Kuningas käskyn saajan viereen, jotta käsky menee perille heti eikä viestinviejällä. */
@@ -139,5 +140,26 @@ describe('lähtijän keskeneräinen kehitys', () => {
     gone.left = true; gone.king.hp = 0; gone.king.dead = true;
     a.run(100);
     expect(heir.research.filter((k) => k === kind)).toHaveLength(1);
+  });
+});
+
+describe('kuljetukset', () => {
+  it('kaapattu sukkula pysähtyy eikä jatka omistajansa kuljetuksia', () => {
+    const land = (x: number, y: number): boolean => y >= 4 && y <= 40 && ((x >= 4 && x <= 30) || (x >= 46 && x <= 80));
+    const a = arena('true', (t) => {
+      for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) t[idx(x, y)] = !land(x, y) ? T.WATER : x >= 60 && x <= 64 && y >= 18 && y <= 23 ? T.FOREST : T.GRASS;
+    }, undefined, { ...CALM, mapKind: 'archipelago', seats: DUEL });
+    kingTo(a, 26.5, 16.5);
+    const ship = a.put(0, 'transportShip', 33.5, 16.5), us = [0, 1, 2].map((i) => a.put(0, 'worker', 22 + i, 18));
+    a.command({ unitIds: us.map((u) => u.id), kind: 'gather', points: [{ x: 62.5, y: 20.5 }], ferry: true });
+    a.until(() => !!ship.loads && ship.loads.wood >= 10 && ship.shuttle?.leg === 'dock', 6000);
+    const by = a.put(1, 'sorcerer', 47, 24);
+    by.mana = 999; by.stance = 'dontAttack';
+    castNow(a.w, by, ship, 'mindControl');
+    const from = { x: ship.x, y: ship.y };
+    let moved = 0, ticks = 0;
+    while (ship.thrall && ticks++ < 6000) { a.run(1); if (ship.thrall) moved = Math.max(moved, gap(ship, from)); }
+    expect(ticks).toBeGreaterThan(100);
+    expect(moved).toBeLessThan(2);
   });
 });

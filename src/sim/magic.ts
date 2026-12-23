@@ -162,7 +162,7 @@ export function shadowOf(w: World, u: Unit): Unit {
 function turnTo(w: World, u: Unit, to: Pick<Unit, 'master' | 'team' | 'nav' | 'claimed'>): void {
   drop(u);
   halt(u);
-  u.queue = []; u.gather = null;
+  u.queue = []; u.gather = null; u.shuttle = null; // kaapattu lautta ei jatka omistajan sukkulointia
   u.wantBurrow = u.burrowed; u.wantLand = u.landed; u.autoDig = false; u.turnUntil = 0;
   u.trap = false; u.fakeTree = 0;
   u.master = to.master; u.team = to.team; u.nav = to.nav; u.claimed = to.claimed;
