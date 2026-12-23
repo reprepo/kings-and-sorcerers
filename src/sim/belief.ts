@@ -509,10 +509,12 @@ function berthOf(w: World, b: Belief, carrier: Ghost): Vec {
   return !u && returning(carrier.trip) ? vec(carrier.trip!.dest) : vec(carrier);
 }
 
+/** Joukon viimeisin liikekäsky, joka on vielä viejällä. */
+const lastMove = (b: Belief, id: number): Belief['pending'][number] | undefined => b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order)).at(-1);
+
 /** Onko joukon viimeisin matkalla oleva liikekäsky nousu lauttaan, jonka käskyn numero on seq. */
 function boards(b: Belief, id: number, seq: number): boolean {
-  const last = b.pending.filter((p) => p.unitIds.includes(id) && moves(p.order)).at(-1);
-  return !!last && last.order.steps.some((s) => s.ferry === seq);
+  return lastMove(b, id)?.order.steps.some((s) => s.ferry === seq) ?? false;
 }
 
 /** Lautta, joka palvelee jo vain käskyn saajia: kaikki sen matkustajat ovat ryhmässä. Myös joutilas kuljetus, jonka koko lasti
@@ -623,7 +625,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     if (!isCarrier(g.kind) || g.thrall || g.missing || g.lost) continue;
     const u = g.live ? w.byId.get(g.id) : undefined;
     // Yhteyden ulkopuolella olevan lautan käsky on tämän klikkauksen kirjeessä, joka lähti juuri: liittyvät kirjataan siihen.
-    const letter = g.live ? undefined : b.pending.filter((p) => p.unitIds.includes(g.id) && moves(p.order)).at(-1);
+    const letter = g.live ? undefined : lastMove(b, g.id);
     const leg = letter ? letter.order.steps.find((s) => s.riders?.call) : u && !u.dead && !u.ferry?.left ? [u.current, ...u.queue].find((s) => s?.riders?.call) : undefined, riders = leg?.riders, call = riders?.call;
     if (!leg || !riders || !call || !sameShore(map, call.goal, target) || (letter && w.tick - call.at > JOIN_TICKS)) continue;
     let room = (TRANSPORT_SLOTS[g.kind] ?? 0) - [...new Set([...(u ?? g).cargo, ...riders.ids])].reduce((n, id) => n + (w.byId.has(id) ? cargoSize(w.byId.get(id)!.kind) : 0), 0);
