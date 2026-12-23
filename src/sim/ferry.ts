@@ -22,7 +22,7 @@
 //   ilmakuljetus on varalla, kun sopivaa laivaa ei ole. Ryhmälle, joka ei mahdu yhteen, otetaan useampi.
 // - vain pelaajan käsky (CommandSpec.ferry) ja vain Saaristossa. Tekoälyllä on omat kuljetuksensa (ai/naval.ts, ai/air.ts).
 // - saaret lasketaan pelaajan kartasta: kaukana tunnetusta maasta oleva tuntematon on vettä (kuten ai/isles.ts).
-import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize, isMain } from './data';
+import { TRANSPORT_SLOTS, canBoard, canRow, cargoSize } from './data';
 import { follow, halt, holdPost, plan } from './movement';
 import { centreOf, nearestBuilding, nearestDrop, rectDist, takesLoad } from './places';
 import { findPath } from './path';
@@ -76,6 +76,12 @@ const standable = (t: number): boolean => t === T.GRASS || t === T.BRIDGE;
 const centre = (i: number, N: number): Vec => ({ x: (i % N) + 0.5, y: Math.floor(i / N) + 0.5 });
 const middle = (us: readonly Vec[]): Vec => ({ x: us.reduce((s, u) => s + u.x, 0) / us.length, y: us.reduce((s, u) => s + u.y, 0) / us.length });
 
+/** Ruudun i viereiset saaren island maaruudut, joissa voi seistä. */
+function landsBeside(r: Regions, map: Uint8Array, island: number, i: number): number[] {
+  const N = r.size, x = i % N;
+  return [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N].filter((j) => j >= 0 && j < r.island.length && r.island[j] === island && standable(map[j]));
+}
+
 /** Rannan kohta saarella island merialueen sea puolella lähinnä pistettä near: water = laivan paikka, land = sen viereinen maaruutu.
  *  taken = saman ryhmän muiden lauttojen paikat, joista pysytään erossa. from = mistä tullaan: lähes yhtä läheisistä rannoista
  *  valitaan tulosuunnan puoleinen, ettei saarta kierretä turhaan. null = rantaa ei ole. */
@@ -86,12 +92,8 @@ function beach(r: Regions, map: Uint8Array, island: number, sea: number, near: V
     if (r.sea[i] !== sea) continue;
     const water = centre(i, N), d = dist(water, near) + (from ? dist(water, from) * DETOUR : 0);
     if (d >= bestD || taken.some((t) => dist(t, water) < BERTH_GAP)) continue;
-    const x = i % N;
-    for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
-      if (j < 0 || j >= r.island.length || r.island[j] !== island || !standable(map[j])) continue;
-      best = { water, land: centre(j, N) }; bestD = d;
-      break;
-    }
+    const [land] = landsBeside(r, map, island, i);
+    if (land !== undefined) { best = { water, land: centre(land, N) }; bestD = d; }
   }
   return best;
 }
@@ -182,9 +184,8 @@ function meetAshore(r: Regions, map: Uint8Array, island: number, c: Carrier, rid
     if (r.sea[i] !== sea || sail[i] < 0 || haul[i] < 0) continue;
     const there = ticks(sail[i], c.kind) + (c.delay ?? 0), onward = ticks(haul[i], c.kind);
     if (there * EARLY + onward >= bestT) continue;
-    const x = i % N, water = centre(i, N);
-    for (const j of [x > 0 ? i - 1 : -1, x < N - 1 ? i + 1 : -1, i - N, i + N]) {
-      if (j < 0 || j >= r.island.length || r.island[j] !== island || !standable(map[j])) continue;
+    const water = centre(i, N);
+    for (const j of landsBeside(r, map, island, i)) {
       const t = Math.max(there, walk(j)) * EARLY + onward;
       if (t >= bestT || taken.some((o) => dist(o, water) < BERTH_GAP)) continue;
       best = { water, land: centre(j, N) }; bestT = t;
