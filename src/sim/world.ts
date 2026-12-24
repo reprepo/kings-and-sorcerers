@@ -45,8 +45,8 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
-  riders?: { seq: number; ids: number[]; back?: Step; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
-  //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin
+  riders?: { seq: number; ids: number[]; back?: Step; hold?: number; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
+  //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin, hold = tähän askeleeseen asti odotetaan matkustajia, joilla on vielä jonoa ennen nousua (Shift)
   escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
   ferried?: boolean;       // unload: kyydissä olevien uusi kohde, jonne heidän lauttansa vie heidät. Noutorannassa ei odoteta (ferry.ts)
   mates?: { ship: number; ids: number[]; order: Order; back?: true }[]; // kaukaisten lauttojen matkustajat ja heidän käskynsä. Jos he ehtivät jo maihin, lautta hakee heidät (transport.ts, refetch). back = se on jo palannut purkupaikkaan

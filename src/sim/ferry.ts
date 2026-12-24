@@ -430,7 +430,7 @@ export function ferryHold(w: World, c: Unit): boolean {
   // Tyhjä lautta ei lähde FERRY_WAITin jälkeen, jos joku on yhä tulossa: se lähtisi ilman ketään, ja rantaan ehtivät jäisivät
   // ilman kyytiä. st.until on tyhjällä lautalla yhä saapumisesta laskettu, joten yläraja on EMPTY_WAIT saapumisesta.
   const empty = aboard === 0 && c.cargo.length === 0;
-  if (waiting > 0 && (w.tick < st.until || (empty && w.tick < st.until - FERRY_WAIT + EMPTY_WAIT))) { holdPost(w, c); return true; }
+  if (waiting > 0 && (w.tick < st.until || w.tick < (f.hold ?? 0) || (empty && w.tick < st.until - FERRY_WAIT + EMPTY_WAIT))) { holdPost(w, c); return true; }
   st.left = true;
   if (!empty) return false; // kyydissä voi olla myös edellisen käskyn aikana nousseita
   halt(c);
