@@ -357,7 +357,7 @@ export function planFerry(map: Uint8Array, target: Vec, group: readonly Rider[],
 // ---- Simulaatio ----
 
 /** Step.ferry, kun lautta ei tule: sen käsky katosi viejänsä mukana. */
-const NO_FERRY = -1;
+export const NO_FERRY = -1;
 /** Lautan käskyn viejä ei palannut ajoissa: matkustajat eivät jää rantaan odottamaan vaan jatkavat käskyään ilman lauttaa. */
 export function giveUpFerry(w: World, owner: PlayerId, carrierId: number): void {
   const c = w.byId.get(carrierId);
@@ -533,6 +533,12 @@ export function islandDrop(w: World, owner: PlayerId, at: Vec, what: Gather['kin
 export function sameShore(map: Uint8Array, a: Vec, b: Vec): boolean {
   const r = regionsOf(map), isle = shoreAt(r, a);
   return isle !== 0 && isle === shoreAt(r, b);
+}
+
+/** Rannan ruutu, johon lautta laskee joukot paikasta drop: kohdesaaren viereinen ruutu. */
+export function landingAt(map: Uint8Array, drop: Vec, to: Vec): Vec {
+  const N = mapSizeOf(map), gap = (p: Vec): number => dist(p, to), beside = [[0, -1], [-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => ({ x: drop.x + dx!, y: drop.y + dy! }));
+  return beside.filter((p) => p.x > 0 && p.y > 0 && p.x < N && p.y < N && sameShore(map, p, to)).sort((a, b) => gap(a) - gap(b))[0] ?? drop;
 }
 
 /** Saako kantava työläinen kuormansa perille omalta saareltaan pelaajan kartan map mukaan: varastoon tai sukkulalle (u = työläinen, jos siihen on yhteys). */

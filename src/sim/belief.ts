@@ -16,7 +16,7 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dropsHere, dutyOf, ferryDrop, giveUpFerry, headingOf, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, headingOf, landingAt, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
 import { isSea } from './regions';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
@@ -874,7 +874,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     if (us.length === 0) continue;
     const ride = rideOrder(w, b, given, steps, us, g.id, call.board), board = ride.steps[0];
     if (board?.kind !== 'board') continue;
-    board.ferry = leg.seq; board.ferryBy = call.by;
+    board.ferry = leg.seq; board.ferryBy = call.by; board.over = call.over;
     deliver(w, b, ride, us, !!given.pigeon);
     const got = us.filter((r) => r.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(r.id)));
     left = left.filter((r) => !us.some((o) => o.id === r.id)); // viejän puuttuminen on jo kerrottu
@@ -903,6 +903,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   if (!unload || board?.kind !== 'board') return 'plain';
   escorts(unload, steps[0], goal);
   board.ferry = lift.seq;
+  const over = board.over = { pickup: vec(t.pickup), drop: vec(t.drop), land: t.air ? vec(t.drop) : vec(landingAt(map, t.drop, goal)), air: t.air };
   board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup) + ready;
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
@@ -911,7 +912,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const berth = berthOf(w, b, carrier);
   const back = dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
   if (back) back.id = `${lift.seq}.back`;
-  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
+  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy, over }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';
 }
 

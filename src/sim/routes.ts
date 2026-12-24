@@ -3,12 +3,13 @@
 import { unitOf, type Belief, type Ghost } from './belief';
 import { iceCostOf } from './climate';
 import { ICE_PATH_COST } from './data';
+import { NO_FERRY } from './ferry';
 import { believedMap, roughFor } from './movement';
 import { canDo, orderTargets, withoutBuild } from './orders';
 import { findPath, lineClear, type Way } from './path';
 import { T, mapSizeOf, type BuildingKind, type RouteView, type Unqueue, type Vec } from './types';
 import { wayOf } from './units';
-import { dist, tileOf, vec, type Order, type Player, type Step, type Unit, type World } from './world';
+import { dist, tileOf, vec, type Crossing, type Order, type Player, type Step, type Unit, type World } from './world';
 
 /** Kävelijä kahlaa, kun sen oma paikka on rantavedessä: orderTargets antaa sellaisen vain niille, jotka saavat kahlata. */
 const wayTo = (way: Way, map: Uint8Array, slot: Vec): Way => (way === 'walk' && map[tileOf(slot, mapSizeOf(map))] === T.WATER ? 'wade' : way);
@@ -28,15 +29,16 @@ export interface Trip {
   mined: Uint8Array | null; // laivan kiertämät miinaruudut
   stop: Stop;
   build?: { kind: BuildingKind; tiles: Vec[] }; // kaukaisen rakentajan vielä aloittamattomat paikat tästä vaiheesta
+  over?: Crossing; // nousu lauttaan: matka jatkuu veden yli
   lift?: true; // autolautan purku (ferry.ts): käsin annetun purun lasti ei tottele laivan uutta käskyä
 }
 
 /** Yksi vaihe reitillä sen joukon kannalta, jota viiva edustaa. */
-interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop; mined: Uint8Array | null }
+interface Part { id: string; kind: 'move' | 'attack'; way: Way; map: Uint8Array; points: Vec[]; dest: Vec; stop: Stop; mined: Uint8Array | null; over?: Crossing }
 
 interface Turn { p: Vec; i: number } // i = solmun järjestysnumero polulla
 interface LivePlan { path: number[] | null; length: number; key: string; leg: number; turns: Turn[]; tail: Vec[]; at: number; foe: boolean }
-interface Cluster { key: string; kind: 'move' | 'attack'; confirmed: boolean; rep: number; ids: number[]; stops: Stop[] }
+interface Cluster { key: string; kind: 'move' | 'attack'; confirmed: boolean; rep: number; ids: number[]; stops: Stop[]; sea: NonNullable<RouteView['sea']> }
 
 export interface RouteCache {
   keys: string[]; ids: number[]; live0: boolean[]; // ketkä olivat matkalla viime askeleella ja millä käskyillä
@@ -103,14 +105,25 @@ function legs(map: Uint8Array, way: Way, from: Vec, points: Vec[], dest: Vec, mu
  *  valmistuu, ja satojen vaiheiden jono pysäyttäisi palvelimen joka kerta. */
 const CHAIN_SEARCHES = 60;
 
+/** Lauttamatka nousun p jälkeen. Purjehdusreitti muistetaan, sillä se pysyy samana, vaikka joukon oma polku vaihtuu. */
+function sailed(c: RouteCache, p: Part): Vec[] {
+  const o = p.over;
+  if (!o) return [];
+  const key = `lautta/${p.id}`;
+  let path = c.planned.get(key);
+  if (!path) c.planned.set(key, (path = [vec(o.pickup), ...(o.air ? [vec(o.drop)] : legs(p.map, 'sail', o.pickup, [o.drop], o.drop)), vec(o.land)]));
+  return path;
+}
+
 /** Vaiheet peräkkäin yhtenä viivana ilman lähtöpistettä. */
-function chain(from: Vec, parts: Part[], mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
+function chain(c: RouteCache, from: Vec, parts: Part[], mudMask: Uint8Array | null = null, iceCost = 1): Vec[] {
   const out: Vec[] = [];
   let at = from, searched = 0;
   for (const p of parts) {
-    if (searched >= CHAIN_SEARCHES) { out.push(...p.points.map(vec)); at = out.at(-1) ?? at; continue; }
+    if (searched >= CHAIN_SEARCHES) { out.push(...p.points.map(vec), ...(p.over ? [vec(p.over.pickup), vec(p.over.land)] : [])); at = out.at(-1) ?? at; continue; }
     searched += p.points.length;
     for (const q of legs(p.map, p.way, at, p.points, p.dest, mudMask, iceCost, p.mined)) out.push(q);
+    out.push(...sailed(c, p));
     at = out.at(-1) ?? at;
   }
   return out;
@@ -172,11 +185,16 @@ export const stopOf = (s: Step): Stop => ({
 });
 const lineKind = (s: Step): 'move' | 'attack' => (s.kind === 'attack' ? 'attack' : 'move');
 
+/** Lauttamatka, joka seuraa vaihetta. Lauttaa turhaan odottaneet jatkavat ilman sitä. */
+const overOf = (s: Step | null | undefined): { over?: Crossing } => (s?.over && s.ferry !== NO_FERRY ? { over: s.over } : {});
+/** Vaiheen nimi reitin avaimessa: viiva lasketaan uudestaan, kun lautta jää tulematta. */
+const nameOf = (s: Step): string => (s.over && s.ferry === NO_FERRY ? `${s.id}!` : s.id);
+
 const partOf = (s: Step, g: Ghost): Part => {
   const slot = s.slots.get(g.id) ?? s.points[s.points.length - 1], way = wayOf(g);
   return {
     id: s.id, kind: lineKind(s), way: s.kind === 'move' || s.kind === 'attack' ? wayTo(way, s.chart, slot) : way, map: s.chart, points: [...s.points.slice(0, -1), slot],
-    dest: s.dest, stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null,
+    dest: s.dest, stop: stopOf(s), mined: g.kind === 'minelayer' ? null : s.mined ?? null, ...overOf(s),
   };
 };
 
@@ -198,7 +216,7 @@ export const lifts = (s: Step | null | undefined): boolean => !!s && !!(s.riders
 /** Tallentaa meneillään olevan vaiheen sellaisena kuin se on nyt, kun yhteys katkeaa tai lähetti tapaa joukon. */
 export function tripOf(w: World, u: Unit, from: Vec): Trip | null {
   const a = u.active, s = u.current;
-  const build = buildOf(u), extra = { ...(build ? { build } : {}), ...(lifts(s) ? { lift: true as const } : {}) };
+  const build = buildOf(u), extra = { ...(build ? { build } : {}), ...(lifts(s) ? { lift: true as const } : {}), ...overOf(s) };
   if (a) {
     return {
       id: s?.id ?? `h${a.seq}`, kind: a.kind, way: wayOf(u), map: believedMap(w, u).slice(), from: vec(from), points: a.points.slice(a.leg).map(vec), dest: vec(a.dest),
@@ -293,7 +311,7 @@ function lineOf(w: World, b: Belief, g: Ghost): Line | null {
     const shore = !a && s?.kind === 'board' && s.ferry !== undefined ? s.slots.get(u.id) ?? s.dest : null; // autolautan odotuspaikka rannassa
     const now: Part = {
       id: s?.id ?? `h${a!.seq}`, kind: a?.kind ?? 'move', way: wayOf(u), map: u.active?.home ? u.nav : u.claimed, points: a ? a.points.slice(a.leg) : shore ? [vec(shore)] : [], dest: a?.dest ?? shore ?? u,
-      stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined,
+      stop: s ? stopOf(s) : { at: vec(a!.dest), kind: 'move' }, mined: u.kind === 'minelayer' ? null : u.mined, ...overOf(s),
     };
     return { parts: [now, ...u.queue.map((q) => partOf(q, g))], from: g, confirmed: true };
   }
@@ -317,16 +335,16 @@ function keyOf(w: World, b: Belief, g: Ghost): string | null {
     if (known && known.trip === trip && known.steps === steps && known.length === steps.length && known.confirmed === confirmed && known.way === way) return known.key;
     let key = (confirmed ? '' : '?') + way;
     if (trip) key += ' ' + trip.id;
-    for (const s of steps) key += ' ' + s.id;
+    for (const s of steps) key += ' ' + nameOf(s);
     b.routeCache.far.set(g.id, { trip, steps, length: steps.length, confirmed, way, key });
     return key;
   }
   const u = unitOf(w, b, g.id);
   if (!u || (!u.active && !(u.current && u.queue.length > 0))) return null;
-  const first = u.current?.id ?? `h${u.active!.seq}`, names = b.routeCache.names;
+  const first = u.current ? nameOf(u.current) : `h${u.active!.seq}`, names = b.routeCache.names;
   const old = names.get(g.id);
   if (old && old.way === way && old.first === first && old.queue === u.queue && old.length === u.queue.length) return old.key;
-  const key = [way, first, ...u.queue.map((q) => q.id)].join(' ');
+  const key = [way, first, ...u.queue.map(nameOf)].join(' ');
   names.set(g.id, { way, first, queue: u.queue, length: u.queue.length, key }); // jonoon vain lisätään tai siitä otetaan, joten pituus riittää
   return key;
 }
@@ -362,7 +380,7 @@ export function updateRoutes(w: World, b: Belief): void {
         const line = lineOf(w, b, rep)!;
         // Aseeton hyökkäyskäskyn saaja liikkuu samaa viivaa kuin muut.
         const kind = members.some((m) => firstKind(w, b, m) === 'attack') ? 'attack' : 'move';
-        c.clusters.push({ key, kind, confirmed: line.confirmed, rep: rep.id, ids: same ? same.ids : ids, stops: same ? same.stops : line.parts.map((p) => p.stop) });
+        c.clusters.push({ key, kind, confirmed: line.confirmed, rep: rep.id, ids: same ? same.ids : ids, stops: same ? same.stops : line.parts.map((p) => p.stop), sea: line.parts.flatMap((p) => (p.over ? [{ from: p.over.pickup, to: p.over.land }] : [])) });
       }
     }
     c.keys = keys; c.ids = ids; c.live0 = live0;
@@ -382,7 +400,7 @@ export function updateRoutes(w: World, b: Belief): void {
     if (path.length < 2) continue;
     // Muuttumaton reitti säilyy samana oliona, jotta piirto voi ohittaa sen.
     const old = b.routes.find((r) => r.path === path && r.unitIds === x.ids);
-    routes.push(old ?? { kind: x.kind, path, unitIds: x.ids, stops: x.stops, confirmed: x.confirmed });
+    routes.push(old ?? { kind: x.kind, path, unitIds: x.ids, stops: x.stops, confirmed: x.confirmed, ...(x.sea.length > 0 ? { sea: x.sea } : {}) });
   }
   b.routes = routes;
 }
@@ -403,7 +421,7 @@ function stillPath(w: World, c: RouteCache, x: Cluster, line: Line): Vec[] {
   const key = `${x.key}/${x.rep}/${line.from.x}/${line.from.y}`;
   let path = c.planned.get(key);
   const mudMask = w.climate.mudActive ? w.climate.mudMask : null;
-  if (!path) c.planned.set(key, (path = withStart(line.from, chain(line.from, line.parts, mudMask, c.iceCost))));
+  if (!path) c.planned.set(key, (path = withStart(line.from, chain(c, line.from, line.parts, mudMask, c.iceCost))));
   return path;
 }
 
@@ -438,7 +456,8 @@ function livePath(w: World, c: RouteCache, u: Unit, key: string, line: Line): Ve
         if (out.length > turns.length) tail = [out[turns.length]];
       }
       const rest = line.parts.slice(1).map((p) => (p.map === u.claimed ? { ...p, map } : p));
-      tail = tail.concat(chain(tail.at(-1) ?? turns.at(-1)?.p ?? u, rest, mudMask, c.iceCost));
+      if (!foe) tail = tail.concat(sailed(c, line.parts[0]));
+      tail = tail.concat(chain(c, tail.at(-1) ?? turns.at(-1)?.p ?? u, rest, mudMask, c.iceCost));
     }
     plan = { path: onWay ? u.path : null, length: tiles.length, leg: a.leg, key, turns, tail, at: 0, foe: foe !== null };
     c.live.set(u.id, plan);

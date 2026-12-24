@@ -2,7 +2,7 @@
 // Lautan valinta ja rannat tulevat samasta suunnittelusta kuin itse käskyssä (sim/ferry.ts, planFerry), ja lähtötietoina ovat vain pelaajan
 // oma kartta ja omat joukot. Jos lauttaa ei saa, viiva päättyy oman saaren rantaan, vaikka saarten välissä olisi tutkimatonta.
 import { isCarrier } from '../sim/data';
-import { ferryDrop, planFerry, sameShore, type Carrier, type FerryPlan, type Fields, type Rider } from '../sim/ferry';
+import { ferryDrop, landingAt, planFerry, sameShore, type Carrier, type FerryPlan, type Fields, type Rider } from '../sim/ferry';
 import { isSea } from '../sim/regions';
 import { mapSizeOf, T, type GameView, type OwnView, type Vec } from '../sim/types';
 import { STATS } from '../sim/units';
@@ -27,6 +27,7 @@ export class FerryPlanner {
   stale = false; // viimeisin viiva käytti edellisen suunnitelman rantoja: se pitää laskea kohta uudestaan
   private fields: Fields = new Map();
   private plans = new Map<string, FerryPlan | null>();
+  private coasts: Vec[][] = []; // saarten tunnetut rannat: koko karttaa ei käydä läpi joka kerta, kun hiiri liikkuu
   private recent: { who: string; to: Vec; plan: FerryPlan; until: number } | null = null;
   /** before = edellisen kartan suunnittelija: tutkimattoman paljastuminen matkan varrella ei laske rantoja uudestaan joka kerta. */
   constructor(readonly map: Uint8Array, private now: () => number = () => performance.now(), before?: FerryPlanner) { this.recent = before?.recent ?? null; }
@@ -43,6 +44,13 @@ export class FerryPlanner {
     if (plan) this.recent = { who, to: spot(to), plan, until: end + Math.max(HOLD, (end - start) * SHARE) };
     return plan;
   }
+
+  /** Kohdetta to lähin tunnettu rantaruutu sillä saarella, jolla from on. */
+  coastToward(from: Vec, to: Vec): Vec | null {
+    let coast = this.coasts.find((c) => sameShore(this.map, c[0]!, from));
+    if (!coast) { coast = coastOf(this.map, from); if (coast.length > 0) this.coasts.push(coast); }
+    return coast.reduce<Vec | null>((best, p) => (best && gap(best, to) <= gap(p, to) ? best : p), null);
+  }
 }
 
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -53,12 +61,6 @@ export const withRiders = (units: readonly OwnView[], own: readonly OwnView[]): 
   const full = new Set(units.filter((u) => Array.isArray(u.lift) && u.cargo?.length).map((u) => u.id));
   return full.size ? [...units.filter((u) => !full.has(u.id) && !full.has(u.aboard ?? 0)), ...own.filter((u) => full.has(u.aboard ?? 0))] : [...units];
 };
-
-/** Rannan ruutu, jolle lautta laskee joukot paikasta drop: kohdesaaren viereinen ruutu. */
-function ashore(map: Uint8Array, drop: Vec, to: Vec): Vec {
-  const N = mapSizeOf(map), beside = [[0, -1], [-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => ({ x: drop.x + dx!, y: drop.y + dy! }));
-  return beside.filter((p) => p.x > 0 && p.y > 0 && p.x < N && p.y < N && sameShore(map, p, to)).sort((a, b) => gap(a, to) - gap(b, to))[0] ?? drop;
-}
 
 const groundAt = (map: Uint8Array, p: Vec): number => map[Math.floor(p.y) * mapSizeOf(map) + Math.floor(p.x)] ?? T.UNKNOWN;
 
@@ -82,17 +84,16 @@ function untilShore(map: Uint8Array, path: readonly Vec[]): { path: Vec[]; dark:
   return { path: known, dark };
 }
 
-/** Kohdetta to lähin tunnettu rantaruutu sillä saarella, jolla from on. */
-function coastToward(map: Uint8Array, from: Vec, to: Vec): Vec | null {
-  const N = mapSizeOf(map);
-  let best: Vec | null = null, least = Infinity;
+/** Tunnetut rantaruudut sillä saarella, jolla from on. */
+function coastOf(map: Uint8Array, from: Vec): Vec[] {
+  const N = mapSizeOf(map), out: Vec[] = [];
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-    const t = y * N + x, p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, to);
-    if (d >= least || map[t] === T.UNKNOWN || isSea(map[t]!)) continue;
-    if (![t - 1, t + 1, t - N, t + N].some((o) => isSea(map[o]!)) || !sameShore(map, from, p)) continue;
-    best = p; least = d;
+    const t = y * N + x;
+    if (map[t] === T.UNKNOWN || isSea(map[t]!) || !(isSea(map[t - 1]!) || isSea(map[t + 1]!) || isSea(map[t - N]!) || isSea(map[t + N]!))) continue;
+    const p = { x: x + 0.5, y: y + 0.5 };
+    if (sameShore(map, from, p)) out.push(p);
   }
-  return best;
+  return out;
 }
 
 /** Missä joukon tai laivan tiedetyt käskyt päättyvät. */
@@ -135,7 +136,7 @@ export function ferryParts(v: CrossingView, units: readonly OwnView[], start: Ve
   };
   const stranded = (to: Vec): RoutePart[] => { // lauttaa ei tule: joukot jäävät oman saaren rantaan
     const reach = (p: Vec): { path: Vec[]; dark: boolean } => untilShore(v.map, v.route(group.map((u) => u.id), [p], at));
-    const straight = reach(to), coast = straight.dark ? coastToward(v.map, at ?? spot(group[0]!), to) : null;
+    const straight = reach(to), coast = straight.dark ? v.planner.coastToward(at ?? spot(group[0]!), to) : null;
     const path = (coast ? reach(coast) : straight).path; // reitti ei jää tutkimattomaan, vaan rasti on tunnetussa rannassa
     return [...parts, { path: path.length ? path : [at ?? spot(group[0]!)], sea: false }];
   };
@@ -145,7 +146,7 @@ export function ferryParts(v: CrossingView, units: readonly OwnView[], start: Ve
     if (ship && takesFerry(group, [], step, v.map)) { // jo kyydissä: lautta kääntyy suoraan kohteeseen
       const drop = ferryDrop(v.map, to, ready(ship));
       if (!drop) return null; // laiva menee itse rantaa kohti lasteineen
-      const land = ship.kind === 'airTransport' ? drop : ashore(v.map, drop, to), sail = v.route([ship.id], [drop]);
+      const land = ship.kind === 'airTransport' ? drop : landingAt(v.map, drop, to), sail = v.route([ship.id], [drop]);
       parts.push({ path: [...(sail.length ? sail : [spot(ship), drop]), land], sea: true });
       at = walk(group, to, land); crossed = true;
       carriers.push({ id: ship.id, kind: ship.kind, ...drop, own: true });
@@ -154,7 +155,7 @@ export function ferryParts(v: CrossingView, units: readonly OwnView[], start: Ve
       const trip = plan?.trips.slice().sort((a, b) => b.riders.length - a.riders.length)[0]; // isoin joukko, kuten tavallinen viiva
       if (!plan || !trip) return stranded(to);
       walk(trip.riders, trip.board, at);
-      const land = trip.air ? trip.drop : ashore(v.map, trip.drop, to), sail = trip.air ? [trip.pickup, trip.drop] : v.route([trip.carrier.id], [trip.drop], trip.pickup);
+      const land = trip.air ? trip.drop : landingAt(v.map, trip.drop, to), sail = trip.air ? [trip.pickup, trip.drop] : v.route([trip.carrier.id], [trip.drop], trip.pickup);
       parts.push({ path: [trip.board, ...(sail.length ? sail : [trip.pickup, trip.drop]), land], sea: true });
       at = walk(trip.riders, to, land); crossed = true;
       for (const t of plan.trips) { const c = carriers.find((o) => o.id === t.carrier.id)!; c.x = t.drop.x; c.y = t.drop.y; c.own = true; delete c.delay; }

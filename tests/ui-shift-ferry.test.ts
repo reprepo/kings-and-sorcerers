@@ -15,9 +15,11 @@ const on = vi.hoisted(() => {
 });
 import { setLang } from '../src/i18n';
 import { planRoute } from '../src/sim/belief';
+import { bySea } from '../src/render/routes';
 import { forgetCaches } from '../src/sim/dev';
+import { giveUpFerry } from '../src/sim/ferry';
 import { openImage, takeImage } from '../src/sim/image';
-import { T, idx, type CommandSpec, type MineSpec, type OwnView, type Vec } from '../src/sim/types';
+import { T, idx, type CommandSpec, type GameView, type MineSpec, type OwnView, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { knownTile } from '../src/ui/economy';
 import { Input } from '../src/ui/input';
@@ -275,6 +277,38 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
     g.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); g.a.run(2);
     g.m.refresh(); g.m.updatePreview();
     expect(seas(g.m.overlay.preview)).toBe('mm');
+  });
+  it('lähetetyn käskyn viiva kulkee perille: maalla maata, laiturista maihinnousuun vettä, ja jokainen lauttamatka on omansa', () => {
+    for (const [at, trips] of [[[B], 1], [[FAR, B], 1], [[B, C], 2]] as const) {
+      const g = start(); g.hold(...at); g.a.run(3);
+      const mine = (): GameView['routes'][number] | undefined => g.a.view(0).routes.find((r) => r.unitIds.includes(g.us[0]!.id));
+      const r = mine()!, parts = bySea(r.path, r.sea ?? []);
+      expect([r.sea?.length, close(r.path.at(-1)!, at.at(-1)!, 2)]).toEqual([trips, true]);
+      expect(parts.filter((p) => p.sea)).toHaveLength(trips);
+      parts.forEach((p, i) => { if (i) expect(p.path[0]).toEqual(parts[i - 1]!.path.at(-1)); }); // viiva ei katkea
+      for (const p of parts) {
+        if (!p.sea) expect(p.path.some(wet)).toBe(false);
+        else expect([wet(p.path[0]!), wet(p.path.at(-1)!), p.path.slice(1, -1).every(wet)]).toEqual([false, false, true]);
+      }
+      // Rannassa lauttaa odottavan viiva jatkuu yhä perille, ja maihin päässeen viivassa on vain jäljellä olevat lauttamatkat.
+      g.a.until(() => g.us.every((u) => u.aboard), 300 * 20);
+      g.a.until(() => g.us.every((u) => !u.aboard), 300 * 20);
+      const k = g.a.me.king; k.x = k.post.x = 64.5; k.y = k.post.y = 35.5; g.a.run(25); // yhteys maihin päässeisiin
+      expect(mine()?.sea?.length ?? 0).toBe(trips - 1);
+    }
+  });
+  it('lähetetyn käskyn viiva kulkee veden yli myös, kun joukot ovat yhteyden ulkopuolella, ja päättyy rantaan, kun lautta jää tulematta', () => {
+    const g = start(); // joukot ovat saarella C, ja kuningas viestinviejineen kotona
+    g.us.forEach((u, i) => { u.x = u.post.x = C.x; u.y = u.post.y = C.y + i; }); g.a.run(5);
+    const route = (): GameView['routes'][number] | undefined => g.a.view(0).routes.find((r) => r.unitIds.includes(g.us[0]!.id));
+    g.a.command({ unitIds: g.us.map((u) => u.id), points: [B], ferry: true }); g.a.run(3);
+    expect(g.a.b.ghosts.get(g.us[0]!.id)!.live).toBe(false);
+    expect([route()!.confirmed, route()!.sea?.length, close(route()!.path.at(-1)!, B, 2)]).toEqual([false, 1, true]);
+    const h = start(); h.hold(FAR, B); h.a.run(3);
+    const ship = h.a.w.units.find((u) => u.kind === 'transportShip')!, seen = (): GameView['routes'][number] | undefined => h.a.view(0).routes.find((r) => r.unitIds.includes(h.us[0]!.id));
+    expect(seen()!.sea?.length).toBe(1);
+    ship.received.clear(); giveUpFerry(h.a.w, 0, ship.id); h.a.run(25); // lautan käskyn viejä katosi
+    expect(seen()?.sea).toBeUndefined();
   });
   it('jo lähetetyn lauttamatkan perään jatkettaessa sama lautta jatkaa, vaikka se ei ole vapaa', () => {
     const g = start(); g.hold(FAR, B); g.a.run(5);

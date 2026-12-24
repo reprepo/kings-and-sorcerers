@@ -466,6 +466,7 @@ export interface RouteView {
   unitIds: number[];
   stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; patrol?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
+  sea?: { from: Vec; to: Vec }[]; // lauttamatkat järjestyksessä: laituri ja maihinnousuruutu, molemmat ovat polun taitekohtia
 }
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; unitId?: number; tone: 'info' | 'good' | 'bad' } // unitId = hallittu, jonka käskyn tai kartan voi väärentää
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */

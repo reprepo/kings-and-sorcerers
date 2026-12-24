@@ -169,7 +169,7 @@ export function refetch(w: World, c: Unit): void {
     && p.orderSeq <= order.seq && dist(p, c) <= REFETCH_REACH && sameIsland(w.regions, p, c) && !sameIsland(w.regions, p, s.dest));
   for (const p of got) {
     const board: Step = { ...(order.steps[0] ?? s), id: `${order.seq}.nouto`, kind: 'board', points: [vec(p)], dest: vec(p), slots: new Map([[p.id, vec(p)]]), targetId: c.id, ferry: s.seq };
-    for (const k of ['fight', 'patrol', 'ground', 'own', 'spell', 'gather', 'site', 'tiles', 'line', 'area', 'auto'] as const) delete board[k];
+    for (const k of ['fight', 'patrol', 'ground', 'own', 'spell', 'gather', 'site', 'tiles', 'line', 'area', 'auto', 'over'] as const) delete board[k];
     p.received.delete(order.seq); // oma kirje on voinut jo tulla perille: sama käsky alkaa nyt noususta
     receiveOrder(w, p, { ...order, steps: [board, ...order.steps] });
   }
