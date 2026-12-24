@@ -14,11 +14,12 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-/** Paneeli, johon mahtuu 388 pikseliä. need = sisällön korkeus nurkan luokilla. */
-function model(builder: boolean, need: (classes: Set<string>) => number) {
+/** Paneeli, johon mahtuu 388 pikseliä. need = sisällön korkeus nurkan luokilla, fixed = rakentajan paneelin vakiokorkeus niillä. */
+function model(builder: boolean, need: (classes: Set<string>) => number, fixed: (classes: Set<string>) => number = () => 0) {
   const classes = new Set<string>(), state = { hidden: false, text: '5 valittuna', builder };
   const corner = {
-    isConnected: true, offsetHeight: 393, parentElement: null,
+    isConnected: true, offsetHeight: 393, clientHeight: 393, parentElement: null,
+    get scrollHeight() { return Math.max(393, fixed(classes) + 5); },
     classList: { add: (...c: string[]) => { for (const x of c) classes.add(x); }, remove: (...c: string[]) => { for (const x of c) classes.delete(x); }, contains: (c: string) => classes.has(c) },
   };
   const box = {
@@ -45,6 +46,12 @@ it('rakentajan paneeli tiivistyy vain sen verran kuin on pakko', () => {
     p.select();
     expect([...p.classes]).toEqual(want);
   }
+});
+
+it('kuninkaan lyhyt sisältö tiivistyy yhtä paljon kuin työläisten pitkä, kun vakiokorkeus ei mahdu ikkunaan', () => {
+  const p = model(true, () => 300, (c) => (c.has('tiivein-1') ? 380 : 720));
+  p.select();
+  expect([...p.classes]).toEqual(['rakentaja', 'tiivein-1']);
 });
 
 it('sotilaiden paneeli levenee yhä, ja asettelu vaihtuu, kun rakennusvalikko katoaa samasta valinnasta', () => {
