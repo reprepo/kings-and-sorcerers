@@ -362,9 +362,9 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   } else {
     // Joutilas joukko on voinut jo aloittaa myöhemmin annetun käskyn, jonka viejä tuli perille ensin. Se jatkuu vasta tämän jälkeen.
     // Matkaa, jolle laiva on jo ottanut matkustajia, ei keskeytetä.
-    const { rode } = u, late = steps.length > 0 && u.aboard !== 0 && rode !== undefined && rode.seq > order.seq && w.byId.get(u.id) === u; // ei varjo (deceit.ts)
+    const { rode } = u, late = steps.length > 0 && u.aboard !== 0 && rode !== undefined && rode.seq > order.seq;
     const shore = late ? ashoreSpot(w, u, steps[0]!.dest) : null;
-    if (late && !shore) { u.missedOrder = order.seq; return; } // laiva on jo lähtenyt: käsky jää väliin, ja jono jatkuu
+    if (late && !shore) { u.missedOrders = [...(u.missedOrders ?? []), order.seq]; return; } // laiva on jo lähtenyt: käsky jää väliin, ja jono jatkuu
     if (late) u.queue.unshift(rode!);
     else if (steps.length > 0 && u.current && !u.current.once && u.current.seq > order.seq && u.aboard === 0 && !(u.current.riders && u.cargo.length > 0)) {
       const later = resumed(u);
@@ -374,7 +374,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     }
     const i = u.queue.findIndex((s) => s.seq > order.seq && !s.once);
     u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
-    if (shore) { stepAshore(w, u, shore); return; }
+    if (shore) { if (w.byId.get(u.id) === u) stepAshore(w, u, shore); return; } // varjo (magic.ts) ei liiku: siitä luetaan vain, mitä aito käsky olisi tehnyt
     // Itse alkanut kuorman vienti väistyy myös (haulAfter): kuorma pysyy mukana. Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
     if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow' && !u.current.auto)))) return;
     drop(u);

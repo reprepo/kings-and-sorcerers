@@ -122,4 +122,24 @@ describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
     expect(told()).toEqual([3]);
     a.until(() => us.every((u) => !u.aboard && dist(u, C) < 9), 200 * TPS); a.run(100 * TPS); expect(told()).toEqual([3]);
   });
+  // Katselmuksen löydöt 24.12.
+  for (const [what, two] of [['joukko kaatuu viejän käynnin jälkeen: viejä kertoo silti, mitä se tietää, eikä sen vaikeneminen paljasta kuolemaa', false], ['kaksi kohtaa jää väliin: kummastakin kerrotaan kerran', true], ['väärennetty käsky: omistaja kuulee sen, mitä hänen oma käskynsä olisi saanut aikaan', false]] as const) it(what, () => {
+    const { a, us, ship } = afar(docks[0][1]), ps = two ? [B, { x: 72.5, y: 36.5 }, C] : [B, C];
+    const men = sendAll(a, us, ps, ps.length + 1).filter((m) => !forShip(m, ship)), slow = men.slice(0, ps.length - 1), at = slow.map((m) => ({ x: m.x, y: m.y }));
+    const told = (): number[] => a.b.log.flatMap((l) => (l.msg?.k === 'orderMissed' ? [l.msg.count] : []));
+    const jobs = slow.map((m) => m.courier!);
+    a.until(() => { slow.forEach((m, n) => place(m, at[n]!)); return ship.cargo.length === 3 && ship.y > 45; }, 200 * TPS);
+    if (what.startsWith('väärennetty')) {
+      const c = jobs[0]!;
+      c.forged = { ...c.order, append: false, steps: c.order.steps.map((q) => ({ ...q })) };
+      a.w.forgeries.push({ thing: c, delivered: false } as never);
+    }
+    a.until(() => { slow.forEach((m, n) => { if (!jobs[n]!.home) place(m, { x: ship.x + 0.5, y: ship.y }); }); return jobs.every((c) => c.home); }, 20 * TPS);
+    expect(jobs.map((c) => c.reports.map((r) => [r.missed, r.queue.some((q) => q.seq === c.order.seq)]))).toEqual(jobs.map(() => us.map(() => [true, false])));
+    if (what.startsWith('joukko')) for (const u of us) { u.hp = 0; u.dead = true; }
+    a.until(() => slow.every((m) => m.courier === null), 300 * TPS); a.run(5);
+    expect(told()).toEqual(jobs.map(() => 3));
+    const k = a.me.king; k.x = k.post.x = 66.5; k.y = k.post.y = 64.5; a.run(60 * TPS);
+    expect(told()).toEqual(jobs.map(() => 3));
+  });
 });

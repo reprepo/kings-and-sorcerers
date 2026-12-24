@@ -139,6 +139,7 @@ export interface Belief {
   nextLogId: number; nextPending: number;
   away: Set<number>;      // scoutit, jotka ovat käyneet poissa viime luovutuksen jälkeen
   toldBlocked: Set<string>; // vaiheet, joiden katkeamisesta on jo kerrottu
+  toldMissed?: Set<string>; // väliin jääneet jonokäskyt (joukko:käsky), joista on jo kerrottu (tellMissed)
   alarmAt: number; fieldAlarmAt: number; chiefAlarmAt: number; siegeAlarmAt: number; wallAlarmAt: number;
   kingSeen: Map<PlayerId, number>;   // milloin vihollisen kuninkaasta on viimeksi saatu tieto (nähty tai piirroksessa)
   kingsDown: Set<PlayerId>;          // vihollisen kuninkaat, joiden pelaaja tietää kaatuneen
@@ -1655,10 +1656,24 @@ function buryFallen(w: World, b: Belief, contact: Map<number, boolean>): void {
 const leavesShuttle = (o: Order, job: Job | null): boolean =>
   o.kind === 'stop' || (job !== 'gold' && job !== 'wood' && o.steps.some((s) => s.kind !== 'deliver'));
 
+/** Väliin jääneet jonokäskyt. Niistä kertoo palaava viejä tai joukko itse, kumpi ehtii ensin: samasta kerrotaan kerran. Joukon nykyistä
+ *  tilaa ei katsota, sillä viejä ei tiedä, mitä sille on sen jälkeen tapahtunut. */
+function tellMissed(w: World, b: Belief, all: readonly { unitId: number; seq: number; at: Vec }[]): void {
+  if (all.length === 0) return;
+  const told = (b.toldMissed ??= new Set()), bySeq = new Map<number, Vec[]>();
+  for (const { unitId, seq, at } of all) {
+    const key = `${unitId}:${seq}`;
+    if (told.has(key)) continue;
+    told.add(key);
+    bySeq.set(seq, [...(bySeq.get(seq) ?? []), at]);
+  }
+  for (const those of bySeq.values()) say(w, b, { k: 'orderMissed', count: those.length }, 'bad', those[0]);
+}
+
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
   const served = new Map<number, number>(); // työläinen -> sukkula
-  const missed: Unit[] = [];
+  const missed: { unitId: number; seq: number; at: Vec }[] = [];
   for (const c of w.units) if (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null) for (const id of c.shuttle.workers) if (!served.has(id)) served.set(id, c.id);
   for (const u of w.units) {
     const primary = contact.get(u.id);
@@ -1672,7 +1687,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     }
     const o = knownAs(b, u);
     const held = holds(b, u);
-    if (u.missedOrder !== undefined && u.owner === b.me && !u.thrall) { missed.push(u); u.missedOrder = undefined; }
+    if (u.missedOrders && u.owner === b.me && !u.thrall) { for (const seq of u.missedOrders) missed.push({ unitId: u.id, seq, at: vec(u) }); u.missedOrders = undefined; }
     g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py; g.hp = u.hp;
     g.state = stateSeen(u); g.burrowed = u.burrowed; g.landed = u.landed; g.carrying = u.carrying;
     g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
@@ -1695,7 +1710,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
       say(w, b, { k: 'pathBlocked', who: u.kind === 'commander' ? 'commander' : u.kind === 'minicommander' ? 'minicommander' : 'unit' }, 'bad', u);
     }
   }
-  if (missed.length > 0) say(w, b, { k: 'orderMissed', count: missed.length }, 'bad', missed[0]);
+  tellMissed(w, b, missed);
   for (const g of b.ghosts.values()) {
     if (g.thrall && !contact.has(g.id)) {
       b.ghosts.delete(g.id);
@@ -2357,9 +2372,7 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     const left = query && state === 'moving' ? Math.round(Math.max(...those.map((r) => (r.trip ? distanceLeft(r) : 0)))) : 0;
     say(w, b, { k: 'courierReport', state, count: those.length, left }, state === 'blocked' || state === 'fighting' ? 'bad' : 'info', those[0]);
   }
-  const late = reports.filter((r) => r.missed && w.byId.get(r.unitId)?.missedOrder === seq); // joukko on voinut jo kertoa siitä itse
-  if (late.length > 0) say(w, b, { k: 'orderMissed', count: late.length }, 'bad', late[0]);
-  for (const r of late) w.byId.get(r.unitId)!.missedOrder = undefined;
+  tellMissed(w, b, reports.filter((r) => r.missed).map((r) => ({ unitId: r.unitId, seq, at: r })));
   if (lost > 0) say(w, b, { k: 'courierLostUnits', count: lost }, 'bad', lostAt);
 }
 
