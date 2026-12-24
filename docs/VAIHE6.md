@@ -1104,6 +1104,12 @@ Saaristossa uusi tekoäly voitti 2 karttaa molemmilta puolilta eikä hävinnyt y
 
 Ensimmäinen versio hävisi Saaristossa 5–10. Ne ottelut pelattiin ennen saarten tasausta kahdella kartalla, joilla toinen aloituspuoli oli selvästi parempi, joten osa eroista johtui kartasta. Kehityssarjassa (duelli0 ja duelli1, tasatut saaret, 16 ottelua) korjattu versio pelasi 7–7, ja duelli0:lla voitti kaikissa kahdeksassa ottelussa sama puoli kuin mainin tekoälyjen keskinäisessä ottelussa. Armeijan arvossa ja päärakennusten määrässä ei ollut 13–20 minuutin kohdalla mitattavaa eroa verrokkiin.
 
+Mantereella raja täyttyi, mutta sielläkin ero on sattuman rajoissa. Uusi tekoäly osti keskimäärin 3,1 tasoa ottelua kohti.
+
+**Kaikki kaikkia vastaan** (kolme vaikeaa: Noble, Brute, Noble; Classic 166, 60 min, siemenet h4-f80–91). Kaikki kolme pelaavat samalla tekoälyllä, joten mitataan ratkeamista. Raja päätettiin ennen tuloksia: uusi ratkaisee enintään 3 ottelua vähemmän kuin main (5e1d9a1). Uusi ratkaisi 10/12 ja main 8/12, joten raja täyttyi. Uudella ratkeamatta jäivät h4-f81 ja h4-f91, mainilla h4-f82, 86, 87 ja 88.
+
+Kaikki kolme loppumittausta pelattiin ennen kuin vaikean ensimmäisen sota-aluksen sääntö ja 24.12. mainiin tulleet taistelukorjaukset yhdistettiin haaraan. Niiden yhteisvaikutus on tarkistettu vain testeillä.
+
 ### Väärennetyn alun ottelut
 
 `valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
