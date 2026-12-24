@@ -354,12 +354,15 @@ const lieHouses = (marks: Iterable<BuildingMark>, faction: Faction): LieHouse[] 
 /** Pudottaa tyhjät taulukot. */
 const filled = (lie: RevealLie): RevealLie => Object.fromEntries(Object.entries(lie).filter(([, v]) => !(Array.isArray(v) && v.length === 0))) as unknown as RevealLie;
 
+/** Mitä väärennetty käsky käskee: viimeinen vaihe ratkaisee, ja tyhjä käsky pysäyttää. */
+const actionOf = (o: Order): 'stop' | 'attack' | 'move' => { const s = o.steps.at(-1); return !s ? 'stop' : s.kind === 'attack' ? 'attack' : 'move'; };
+
 /** Väärennöksen paikat kartalla. under = ruudut, jotka ovat muutoksessa vain rakennuksen takia. */
-function placesOf(w: World, me: PlayerId, f: Forgery, under: ReadonlySet<number>): RevealLie {
+function placesOf(w: World, me: PlayerId, f: Forgery, under: ReadonlySet<number> = new Set()): RevealLie {
   const by = w.players[f.by], base: RevealLie = { by: by.team === w.players[me].team ? 0 : 1, delivered: f.delivered, ...(w.colored ? { color: by.color } : {}) };
   if ('order' in f.thing) {
-    const { order, forged } = f.thing, end = (o: Order): Vec | null => { const s = o.steps.at(-1); return s ? vec(s.dest) : null; }, to = end(forged!);
-    return { ...base, order: { kind: !to ? 'stop' : forged!.steps.at(-1)!.kind === 'attack' ? 'attack' : 'move', from: vec(order.from), to, was: end(order) } };
+    const { order, forged } = f.thing, end = (o: Order): Vec | null => { const s = o.steps.at(-1); return s ? vec(s.dest) : null; };
+    return { ...base, order: { kind: actionOf(forged!), from: vec(order.from), to: end(forged!), was: end(order) } };
   }
   // Piirroksessa on omistajan vihollisia eli väärentäjän puolen joukkoja.
   return filled({
@@ -369,9 +372,6 @@ function placesOf(w: World, me: PlayerId, f: Forgery, under: ReadonlySet<number>
     mines: [...f.mines.values()].map(vec), goneMines: f.goneMines.map(vec),
   });
 }
-
-/** Kaikkien pelaajien väärennökset jäsenneltyinä katsojan kannalta. */
-export const forgeryLieEntries = (w: World, me: PlayerId): LieMsg[] => forgeryReports(w, me).map((r) => r.entry);
 
 /** Jokainen väärennös viestinä ja kartalla katsojan kannalta. Vain ottelun loppuun: paikat kertovat kaiken. */
 export function forgeryReports(w: World, me: PlayerId): { entry: LieMsg; at: RevealLie }[] {
@@ -383,9 +383,9 @@ export function forgeryReports(w: World, me: PlayerId): { entry: LieMsg; at: Rev
     const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     if ('order' in f.thing) {
       const { order, forged, added, dropped } = f.thing, a = forged!.steps.at(-1), b = order.steps.at(-1);
-      return [{ at: placesOf(w, me, f, new Set()), entry: {
+      return [{ at: placesOf(w, me, f), entry: {
         k: 'forgeryOrder', time, by: role(f.by), owner: role(f.owner), kind: f.kind,
-        action: !a ? 'stop' : a.kind === 'attack' ? 'attack' : 'move',
+        action: actionOf(forged!),
         sameSpot: Boolean(a && b && dist(a.dest, b.dest) < 2),
         delivered: f.delivered, ...(added.size > 0 ? { added: added.size } : {}), ...(dropped.length > 0 ? { dropped: dropped.length } : {}),
       } }];
@@ -409,5 +409,5 @@ export function forgeryReports(w: World, me: PlayerId): { entry: LieMsg; at: Rev
 
 /** Kaikkien pelaajien väärennökset lauseina katsojan kannalta. */
 export function forgeryLies(w: World, me: PlayerId): string[] {
-  return forgeryLieEntries(w, me).map((m) => formatLieMsg(m));
+  return forgeryReports(w, me).map((r) => formatLieMsg(r.entry));
 }
