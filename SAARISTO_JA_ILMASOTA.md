@@ -86,7 +86,7 @@ Eteneminen ottelussa:
 
 Kun pelaaja käskee maajoukkoja toisen saaren kohteeseen (liiku, hyökkää, rakenna, auta, korjaa, pura rakennus, kerää, palauta kuorma tai seuraa omaa joukkoa), vapaa kuljetus hakee ne itse. Säännöt ovat tiedostossa `src/sim/ferry.ts`.
 
-* Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Jos tyhjä kuljetus on itse mukana valinnassa, se kelpaa myös liikkeeltä. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
+* Kuljetus on vapaa, kun sillä ei ole käskyä eikä lastia. Vapaa on myös tyhjä kaukainen kuljetus, jonka matkan arvioidaan jo päättyneen, vaikka siitä ei ole kuultu: viestinviejä etsii sitä matkan varrelta ja määränpäästä. Jos se on uponnut, viejä lähtee turhaan. Jos tyhjä kuljetus on itse mukana valinnassa, se kelpaa myös liikkeeltä. Transport ship valitaan ennen air transportia ja lähin ensin. Isolle ryhmälle tulee useampi.
 * Lautta ja joukot lähtevät heti toisiaan vastaan. Noutopaikka on se rannan kohta, josta ollaan aikaisimmin kohderannassa: hitain ratkaisee, ja kaukaisille lasketaan mukaan myös käskyn vientiaika. Ilmakuljetus voi noutaa joukot myös sisämaasta. Paikka lasketaan pelaajan kartasta ja siitä, missä pelaaja luulee lautan ja joukkojen olevan.
 * Joukot nousevat kyytiin noutopaikassa. Lautta odottaa enintään 20 sekuntia saapumisestaan tai viimeisestä noususta, ja tyhjänä enintään minuutin, jos joku on vielä tulossa. Sitten se vie joukot kohdesaaren rantaan, josta ne jatkavat käskyään.
 * Purun jälkeen lautta jää rantaan. Jos kukaan ei tullut kyytiin, se palaa lähtöpaikkaansa.
