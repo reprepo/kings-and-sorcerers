@@ -76,6 +76,8 @@ export class PanelFit {
     this.corner.classList.add(...this.levels[level]!);
   }
   private overflows(box: HTMLElement): boolean {
+    // Rakentajan paneelin vakiokorkeus ei mahdu ikkunaan: taso vaihtuu, vaikka tämä valinta mahtuisi, jotta koko on kaikilla sama.
+    if (this.levels === BUILDER_LEVELS && this.corner.scrollHeight > this.corner.clientHeight + 1) return true;
     // Kapeissa palstoissa myös leveys voi loppua kesken.
     if (this.corner.classList.contains('kapeat') && [...box.querySelectorAll<HTMLElement>('.vieritys, .tiedot, .toimet, .taistelu, .kaskyt, .osto, .laji > *, button')].some((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)) return true;
     // Rakentamisen ja loitsujen alue voi valua samassa palstassa käytöstilan nappien päälle ilman, että paneeli vierittyy.
