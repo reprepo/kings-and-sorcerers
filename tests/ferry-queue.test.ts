@@ -88,4 +88,12 @@ describe('Shift-käsky toiselle saarelle', () => {
     expect(said(a, 'noFreeCarrier')).toBe(0);
     a.until(() => near(us, C), 600 * TPS);
   });
+  it('yksi klikkaus kahtena käskynä: kaikki pääsevät samalla lautalla, eikä puuttuvasta lautasta ilmoiteta', () => {
+    const { a, us, ids } = stage(), [one, ...rest] = ids as [number, ...number[]];
+    a.command({ unitIds: ids, points: [FAR], ferry: true });
+    a.command({ unitIds: [one], points: [B], append: true, ferry: true });
+    a.command({ unitIds: rest, points: [B], append: true, ferry: true });
+    expect([said(a, 'ferryComing'), said(a, 'noFreeCarrier')]).toEqual([1, 0]);
+    a.until(() => near(us, FAR), 90 * TPS); a.until(() => near(us, B), 300 * TPS);
+  });
 });
