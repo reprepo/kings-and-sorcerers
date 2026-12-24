@@ -1,14 +1,13 @@
 // Taistelu: milloin yksikkö tarttuu viholliseen, kenen kimppuun se käy ja miten lyönti osuu.
 import { continueAreaCombat } from './area';
 import { buildingLight, iceRisky, lightTo, sightTo, unitSight } from './climate';
-import { BUILDINGS, RAISED, canAimTower, isBuildingUpgrade } from './data';
+import { BUILDINGS, RAISED, canAimTower, isBuildingUpgrade, isShip } from './data';
 import { followLeader } from './follow';
 import { diveOf, snatches } from './griffins';
 import { findPath, footing, lineClear, strikeSpot, walkable, type Way } from './path';
 import { ATTACK_AREA_RADIUS, T, TPS, idx, inMap, mapSizeOf, type PlayerId, type Team, type Vec } from './types';
 import { STATS, TOWERS, SPOT_SLACK, canKite, flies, groundGun, hitsBuildings, layerOf, shootsRunning, strikeRange, strikesOnOrder, wayOf, type Weapon } from './units';
 import { auraOf, explode } from './naval';
-import { isShip } from './data';
 import { follow, halt, mayWade, plan, roughFor, steer } from './movement';
 import { isSea } from './regions';
 import { centreOf, rectDist, ringSpot, seaSpot, type Rect } from './places';
@@ -427,6 +426,8 @@ function reachable(w: World, u: Unit, t: Unit): boolean {
 }
 /** Kulkutapa kohteen luo: laivan luo saa kahlata. */
 const chaseWay = (u: Unit, t: Unit): Way => (layerOf(t) === 'sea' && wayOf(u) === 'walk' && mayWade(u) ? 'wade' : wayOf(u));
+/** Kartan sisällä olevat viereiset ruudut: oikea, vasen, alempi ja ylempi. */
+const besides = (t: number, N: number): number[] => [t + 1, t - 1, t + N, t - N].filter((n) => n >= 0 && n < N * N && Math.abs((n % N) - (t % N)) <= 1);
 const tileCentre = (t: number, N: number): Vec => ({ x: (t % N) + 0.5, y: Math.floor(t / N) + 0.5 });
 
 function approachAndStrike(w: World, u: Unit, t: Unit): void {
@@ -455,7 +456,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
     if (at && (!u.goal || dist(u.goal, t) > range)) plan(w, u, at);
     else if (!u.goal) plan(w, u, vec(t));
   } else {
-    const aiming = u.goal !== null && u.goal === u.spot && dist(u.spot, t) <= range; // kävelee jo ampumapaikalle
+    const aiming = headsToSpot(u) && dist(u.spot, t) <= range; // kävelee jo ampumapaikalle
     if (!aiming && (!u.goal || dist(u.goal, t) > 1.5)) {
       u.spot = null;
       plan(w, u, vec(t));
@@ -465,7 +466,7 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
       if (overIce(w, u)) { awaitThaw(w, u); u.rejected.set(t.id, w.tick + REJECT_TICKS); u.target = 0; u.spot = null; halt(u); return; }
     }
   }
-  const toSpot = u.goal !== null && u.goal === u.spot;
+  const toSpot: boolean = headsToSpot(u);
   if (follow(w, u)) { // polku loppui, mutta kohde ei ole kantamalla
     if (toSpot) {
       if (inch(w, u)) return;
@@ -483,9 +484,13 @@ function approachAndStrike(w: World, u: Unit, t: Unit): void {
 const ROUNDABOUT = 8;   // näin monta ruutua suoraa matkaa pidempi reitti on kierto
 const SHOT_SEARCH = 9;  // näin monen askeleen päästä ampumapaikkaa etsitään
 const SPOT_TRIES = 40;  // näin monen turhan yrityksen jälkeen kohde hylätään hetkeksi
+/** Onko yksikkö matkalla omalle paikalleen (u.spot), josta se ampuu tai lyö. */
+const headsToSpot = (u: Unit): u is Unit & { goal: Vec; spot: Vec } => u.goal !== null && u.goal === u.spot;
+/** Kulkeeko yksikkö jalan ja voiko se liikkua nyt. */
+const onFoot = (u: Unit): boolean => !u.rooted && !u.landed && wayOf(u) === 'walk';
 /** Matka päättyy jo 0,2 ruudun päähän paikasta, ja kantama voi jäädä siitä kiinni: ampuja astuu vielä paikan keskelle. */
 function inch(w: World, u: Unit): boolean {
-  if (!u.spot || u.goal !== u.spot || dist(u, u.spot) < 0.03 || dist(u, u.spot) > 0.25 || ++u.misses % 12 === 0) return false;
+  if (!headsToSpot(u) || dist(u, u.spot) < 0.03 || dist(u, u.spot) > 0.25 || ++u.misses % 12 === 0) return false;
   steer(w, u, u.spot);
   return true;
 }
@@ -505,7 +510,7 @@ function banked(a: ActiveOrder, spot: Vec | null, far: boolean): void {
 const crosses = (u: Unit): boolean => u.active?.bank === 'left';
 /** Lähteekö käskyn reitti kiertämään, vaikka läheltä löytyisi ampumapaikka. Paikalle jo kävelevä jatkaa sinne. */
 function aimsAcross(w: World, u: Unit, t: Unit, gap: number, range: number): boolean {
-  if (u.goal && u.goal === u.spot && dist(u.spot, t) <= range) return true;
+  if (headsToSpot(u) && dist(u.spot, t) <= range) return true;
   if ((w.tick + u.id) % THINK_EVERY !== 0 || !u.goal || wayOf(u) !== 'walk' || pathLeft(u) <= gap + ROUNDABOUT || crosses(u)) return false;
   if (!shotSpot(w, u, (p) => dist(p, t), range)) return false;
   u.goal = null; // käskyn maali on kohteen vieressä: approachAndStrike suunnittelee uudestaan eikä jatka sinne kiertotietä
@@ -519,7 +524,7 @@ function shotSpot(w: World, u: Unit, gapFrom: (p: Vec) => number, range: number,
   const taken = new Set<number>(), close = (p: Vec): boolean => Math.abs(p.x - from.x) <= search + 1 && Math.abs(p.y - from.y) <= search + 1;
   for (const o of w.units) {
     if (o === u || o.dead || o.team !== u.team || layerOf(o) === 'air') continue;
-    const heading = o.goal !== null && o.goal === o.spot ? o.goal : null;
+    const heading = headsToSpot(o) ? o.goal : null;
     if (heading ? close(heading) : close(o)) taken.add(tileOf(heading ?? o, N));
   }
   for (const [t, d] of steps) {
@@ -565,7 +570,7 @@ function farSpot(w: World, u: Unit, at: Vec, size: number, gapFrom: (p: Vec) => 
   const N = w.mapSize, steps = shotSteps(w, u, at, size, gapFrom, range);
   let t = tileOf(u, N), d = steps[t]!;
   if (d < 0 || d > most) return null;
-  while (d > 0) t = [t + 1, t - 1, t + N, t - N].find((n) => steps[n] === d - 1 && (Math.abs((n % N) - (t % N)) <= 1))!, d--;
+  while (d > 0) t = besides(t, N).find((n) => steps[n] === d - 1)!, d--;
   return shotSpot(w, u, gapFrom, range, most - steps[tileOf(u, N)]!, tileCentre(t, N));
 }
 /** Alueen keskelle ei yllä omalta rannalta, mutta sen reunalle yltää: kuljetaan kohti keskustaa rannan reunaan asti ja haetaan siitä vapaa ruutu. */
@@ -575,7 +580,7 @@ function edgeSpot(w: World, u: Unit, at: Vec, radius: number, range: number, mos
   let t = tileOf(from, N);
   for (let i = 0; i < range + radius; i++) {
     const here = dist(tileCentre(t, N), at);
-    const next = [t + 1, t - 1, t + N, t - N].filter((n) => n >= 0 && n < N * N && Math.abs((n % N) - (t % N)) <= 1 && footing(u.nav[n]!) && dist(tileCentre(n, N), at) < here)
+    const next = besides(t, N).filter((n) => footing(u.nav[n]!) && dist(tileCentre(n, N), at) < here)
       .sort((x, y) => dist(tileCentre(x, N), at) - dist(tileCentre(y, N), at))[0];
     if (next === undefined) break;
     t = next;
@@ -593,8 +598,8 @@ function edgeSpot(w: World, u: Unit, at: Vec, radius: number, range: number, mos
  * omalla kartalla. Kohteen paikka on käskyn tieto (`gapFrom`), ei todellinen paikka. Jos kohdetta ei paikalla näy, matka jatkuu reittiä pitkin.
  */
 function goesToShoot(w: World, u: Unit, a: ActiveOrder, gapFrom: (p: Vec) => number, range: number, at: Vec = a.center, size = 0, radius = 0): boolean {
-  if (a.aimed || crosses(u) || u.rooted || u.landed || wayOf(u) !== 'walk') return false;
-  if (!u.goal || u.goal !== u.spot || gapFrom(u.spot) > range + radius + SHOT_SEARCH) {
+  if (a.aimed || crosses(u) || !onFoot(u)) return false;
+  if (!headsToSpot(u) || gapFrom(u.spot) > range + radius + SHOT_SEARCH) {
     if ((w.tick + u.id) % THINK_EVERY !== 0) return false; // iso ryhmä ei hae ja suunnittele samalla askeleella
     const own = a.points[a.points.length - 1], gap = gapFrom(u), left = pathLeft(u);
     if (u.goal !== own || !(u.partial || left > gap + ROUNDABOUT)) return false;
@@ -646,9 +651,9 @@ const foesAt = (w: World, u: Unit, at: Vec, radius: number): boolean =>
 const ICE_SEARCH = 40; // näin monen askeleen päästä rantaa etsitään
 /** Pysähtyykö ampuja sulavalle jäälle ampumaan tai jouten: silloin se menee ensin lähimpään rantaan. Käskyä kulkeva jatkaa matkaansa. */
 function leavesIce(w: World, u: Unit, weapon: Weapon): boolean {
-  if (!iceRisky(w) || weapon.look === 'melee' || u.rooted || u.landed || wayOf(u) !== 'walk' || !onIce(w, u, u)) return false;
+  if (!iceRisky(w) || weapon.look === 'melee' || !onFoot(u) || !onIce(w, u, u)) return false;
   if (u.target === 0 && u.siege === 0 && (u.active !== null || (u.goal !== null && u.goal !== u.spot))) return false;
-  if (!u.goal || u.goal !== u.spot || onIce(w, u, u.goal)) {
+  if (!headsToSpot(u) || onIce(w, u, u.goal)) {
     const shore = shotSpot(w, u, (p) => (onIce(w, u, p) ? 1.5 : 0), 1, ICE_SEARCH);
     if (!shore) return false;
     plan(w, u, shore);
@@ -664,7 +669,7 @@ function leavesIce(w: World, u: Unit, weapon: Weapon): boolean {
  */
 function waitsAtIce(w: World, u: Unit): boolean {
   const a = u.active;
-  if (!iceRisky(w) || a?.kind !== 'attack' || a.targetId === 0 || u.rooted || u.landed || wayOf(u) !== 'walk' || onIce(w, u, u)) return false;
+  if (!iceRisky(w) || a?.kind !== 'attack' || a.targetId === 0 || !onFoot(u) || onIce(w, u, u)) return false;
   const weapon = weaponOf(w, u);
   if (!weapon || weapon.look === 'melee') return false;
   const until = u.rejected.get(-a.targetId); // miinusmerkkinen tunnus = odotus jään reunalla
