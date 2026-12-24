@@ -45,7 +45,7 @@ Piirto ja käyttöliittymä eivät koskaan näe totuutta, vain `GameView`n. Siks
 
 - Käsky kaukaiselle joukolle synnyttää lähetin lähimmän komentajan luo. Yksi lähetti kiertää kaikki käskyn kaukaiset joukot. Lähettejä on rajattomasti. *(oletus)*
 - Lähetti etsii joukkoa viimeisestä tiedetystä paikasta ja sen jälkeen niistä määränpäistä, joihin joukko on käsketty.
-- Perille päästyään lähetti palaa komentajan luo ja kertoo joukon paikan, kunnon ja tilan. Jos joukkoa ei löydy, se merkitään kateissa olevaksi.
+- Perille päästyään lähetti palaa komentajan luo ja kertoo joukon paikan, kunnon ja tilan. Jos joukkoa ei löydy, se merkitään kateissa olevaksi. Jos joukosta on kuultu muualta lähetin lähdön jälkeen, sitä ei merkitä, mutta pelaaja saa silti ilmoituksen, ettei lähetti löytänyt sitä, ellei uudempi käsky ole jo korvannut vietyä. Laivan matkustajien säännöt ovat `SAARISTO_JA_ILMASOTA.md`:ssä.
 - Vihollinen voi tappaa lähetin. Kuolemasta ei kerrota heti. Vasta kun lähetin olisi pitänyt palata jo aikaa sitten, loki kertoo, ettei sitä ole kuulunut. Myöhästymisraja lasketaan vain siitä, mitä pelaaja tietää (matkan pituus edestakaisin ja reilu vara), joten myös elossa oleva mutta myöhässä oleva lähetti aiheuttaa saman ilmoituksen.
 - Käskyillä on järjestysnumero. Joukko ei tottele vanhempaa käskyä uudemman jälkeen.
 
@@ -80,6 +80,8 @@ Miekkamies ja jousimies ovat väliaikaisia, koska joukkotyypit ovat vielä pää
 Takaa-ajo katkeaa noin 9 ruudun jälkeen, ja joukko jatkaa käskyään tai palaa paikalleen.
 
 **Esteen yli ampuminen:** kun maata kulkevan ampujan reitti kohteen luo kiertäisi kaukaa (yli 8 ruutua suoraa matkaa pidempi) tai perille ei pääse, se ampuu lähimmästä vapaasta paikasta, josta ase yltää. Jousimies ampuu siis joen yli omalta rannaltaan. Lähitaistelija kiertää. Sama koskee aluehyökkäystä ja Taistele-käskyä: ampuja menee ensin oman rantansa reunaan alueen kohdalle ja ampuu sieltä niin kauan kuin kantamalla on vihollisia. Kun niitä ei enää ole, se jatkaa sillan kautta eikä enää käänny takaisin rantaan. Taistele-käskyllä rantaan mennään vain, jos alueella tiedetään olevan vihollisia, jotta vetäytyminen ei tee mutkaa. (`src/sim/combat.ts`, `shotSpot`, `aimsAtArea`, `banked`)
+
+Klikatun kohteen hyökkäyskäskyssä kohde voi olla kaukanakin joen takana: ampuja menee silti ensin omalle rannalleen, ja paikka haetaan sen omalta kartalta. Jos kohde siirtyy pois kantamalta, ampuja kiertää sen luo eikä enää käänny takaisin rantaan. Kun kohde kaatuu, ampuja jää omalle puolelleen, ja jonon seuraava käsky alkaa. Jos rannalla ei ole kaikille ampumapaikkaa, loput kiertävät. (`src/sim/combat.ts`, `goesToShoot`, `stayAcross`)
 
 ## Asetelma
 

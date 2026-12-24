@@ -1042,9 +1042,9 @@ Mittaukset (vaikeat botit, vanha → uusi, rajat kirjattu ennen ajoja, siemeniä
 - **Kumituksen jälkeen:** 58 ottelua, joissa tukikohta kumitettiin botin kartalta, vihollinen pysäytettiin ja useimmista poistettiin tiedustelijat. Armeija lähti etsimään 26 kertaa, ja ensimmäinen kohde oli oikea koti kerran (satunnainen arvaus osuisi 7,7 kertaa). Kertaakaan se ei ollut oikea koti, kun muita paikkoja oli käymättä. Ensimmäisessä versiossa näin kävi kerran (p13-c6): kaikkien paikkojen palatessa kumitettu koti oli järjestyksessä keskellä. Nyt se on aina viimeinen (`searchAgain`).
 - **Kodin puolustus:** marssiva armeija jätti kodin puolustamatta, kun se oli lähellä pelkkää arvausta (`recall`). Nyt vain tiedetty tukikohta, rauniot tai kuningas pitävät sen matkalla.
 
-Mittauksissa löytyi kaksi vikaa, jotka ovat myös ennen tätä muutosta ja jäivät auki (`docs/KORJAUSOHJEET.txt`, AA ja AB):
+Mittauksissa löytyi kaksi vikaa, jotka ovat myös ennen tätä muutosta ja jäivät silloin auki (jälkimmäinen: `docs/KORJAUSOHJEET.txt`, AB):
 
-- **Sota-alukset puuttuvat:** 26 minuutissa ilman yhtään sota-alusta jäi uudella saarikartalla 8/26 vaikeaa bottia ja vanhalla 5/26 (siemenet t13-s1…8 ja laivasto1…5). Raja erän 5 korjaukselle oli 4 botin ero. `tests/ai-fleet.test.ts`: siemen laivasto1 → laivasto5, koska laivasto1…4 ovat uudella kartalla punaisia.
+- **Sota-alukset puuttuvat** *(korjattu 24.12.2026: Vaikean ensimmäinen sota-alus)*: 26 minuutissa ilman yhtään sota-alusta jäi uudella saarikartalla 8/26 vaikeaa bottia ja vanhalla 5/26 (siemenet t13-s1…8 ja laivasto1…5). Raja erän 5 korjaukselle oli 4 botin ero. `tests/ai-fleet.test.ts`: siemen laivasto1 → laivasto5, koska laivasto1…4 ovat uudella kartalla punaisia.
 - **Yksin jäävä työläinen:** kun työläistä hakeva lähetti kaatuu, työläinen voi seistä jouten yli 5 minuuttia. Siemenillä h1-hard-1…16 näin kävi ennen 2/32 pelaajalla ja nyt 5/32 (raja, enintään yksi enemmän, ei täyttynyt), siemenillä 17…32 6/32 ja 3/32 (täyttyi), yhteensä 8/64 ja 8/64. Uudelleen kysyminen 90 sekunnin kuluttua ei auttanut (8/64) ja hylättiin. `tests/ai-stranded-workers.test.ts`: siemen h1-hard-3 → h1-hard-8.
 
 ## Saaristoon lisää saaria (23.12.2026)

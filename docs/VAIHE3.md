@@ -70,7 +70,7 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 ## Käskyn väärentäminen
 
 - Kun hallittu lähetti on enintään 6 ruudun päässä hallitsijan sorcererista, sen käskyn voi avata ja muuttaa sorcererin taialla. Yksi väärennös maksaa 15 manaa. *(oletus)*
-- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis) ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)*
+- Käsky näkyy kartalla nuolena. Määränpäätä siirretään hiirellä, ja paneelissa vaihdetaan komento (liiku, hyökkää, seis) ja käytöstila. Väärennetyssä käskyssä on yksi vaihe. *(oletus)* Alkuperäisen käskyn muut asetukset, kuten paikan pitäminen ja paluu kotiin, säilyvät, jottei omistaja huomaa muutosta.
 - Hallitsija valitsee, mitkä joukot saavat käskyn. Alkuperäiset saajat ovat valmiina. Klikkaus lisää tai poistaa lähetin omistajan joukon, jonka hallitsija näkee tai joka on piirretty hänen kartalleen. Muut alkuperäiset saajat näkyvät paneelissa lajeittain. Saajia on oltava ainakin yksi.
 - Lähetti menee lisätyn joukon luo kävellen ja etsii sitä hallitsijan kartan kohdasta. Joukkoa, joka ei ole enää siellä, se ei välttämättä löydä.
 - Poistettu saaja ei saa mitään käskyä, mutta lähetti väittää omistajalleen vieneensä sille alkuperäisen. Lisätyistä saajista lähetti ei kerro mitään.
@@ -87,7 +87,7 @@ Loitsu on käsky sorcererille. Jos kohde on kauempana kuin kantama, sorcerer kä
 ## Paljastuminen
 
 - Peli ei kerro väärennöksestä, hallinnasta eikä näkymättömyydestä uhrille missään muodossa: ei lokissa, äänessä, merkinnöissä, virheilmoituksissa eikä ajoituksissa.
-- Ottelun lopuksi `reveal()` kertoo kaikkien pelaajien väärennökset lauseina: mitä muutettiin, kenen karttaan tai käskyyn ja milloin.
+- Ottelun lopuksi `reveal()` kertoo kaikkien pelaajien väärennökset lauseina: mitä muutettiin, kenen karttaan tai käskyyn ja milloin. Jos usea pelaaja on väärentänyt samaa piirrosta, jokaisen omat muutokset kerrotaan erikseen, ja ruutu kuuluu sille, joka muutti sitä viimeksi. Käskyn tekijä on viimeisin väärentäjä.
 - Samat väärennökset näkyvät lopun oikealla kartalla (`RevealView.fakes`, samassa järjestyksessä kuin lauseet; `src/render/lies.ts`). Ennen ottelun loppua `reveal()` heittää virheen, joten paikat eivät vuoda.
   - Lisätyt joukot, rakennukset ja miinat ovat mustepiirroksia oikealla lajillaan, ja väärä maasto on punainen kummitus, jonka läpi oikea maasto näkyy.
   - Kumitetut ovat haaleita, ja niiden päällä on punainen rasti.
