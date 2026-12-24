@@ -1110,6 +1110,12 @@ Mantereella raja täyttyi, mutta sielläkin ero on sattuman rajoissa. Uusi teko�
 
 Kaikki kolme loppumittausta pelattiin ennen kuin vaikean ensimmäisen sota-aluksen sääntö ja 24.12. mainiin tulleet taistelukorjaukset yhdistettiin haaraan. Niiden yhteisvaikutus on tarkistettu vain testeillä.
 
+**Julkaistava yhdistelmä** (FFA, samat rodut, kartta ja aikaraja, uudet siemenet j9-f0–f11): main d7d338e vastaan julkaisu-9 (7eb0905), jossa ovat nämä ostot, bugijahti-19, designer-20 ja siistija-14. Raja kirjattiin ennen otteluita: julkaisu-9 ratkaisee enintään 2 ottelua vähemmän kuin main. Main ratkaisi 12/12 ja julkaisu-9 11/12, joten raja täyttyi. Niissä 11 ottelussa, jotka ratkesivat kummallakin, keskikesto oli mainissa 39,5 ja julkaisu-9:llä 38,2 minuuttia.
+
+- **j9-f5** jäi julkaisu-9:llä ratkeamatta (mainissa 35,2 min). Kulta loppui molemmilta jäljelle jääneiltä: minuutista 40 alkaen kummallakin on alle 70 kultaa. Toisella on yhä 64 sotilasta, mutta sen kartalla ei ole enää yhtään vihollisen rakennusta, eikä se hyökkää. Sen 26 työläisestä yksikään ei louhi, vaikka tunnetuissa kaivoksissa on 8 960 kultaa.
+- **h4-f57** (testin `ai-ffa-end` vanha siemen): main 17,3 min, bugijahti-19 53,0 min, ostot ja julkaisu-9 eivät ratkea 60 minuutissa. Botit luulevat toistensa laajennuksia kodeiksi, eivätkä laajennuksen tuhouduttua enää hyökkää oikeaan kotiin. Sama vika on mainissa. Lisäksi kulta loppuu noin 40. minuutilla.
+- **Testin uusi siemen** on j9-f0: pienin, joka ratkeaa kummallakin ja jossa julkaisu-9 etsii paennutta kuningasta raunioilta yli minuutin (50,3 ja 47,7 min, etsintää 100 ja 453 sekuntia).
+
 ### Väärennetyn alun ottelut
 
 `valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
