@@ -405,7 +405,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-2 .rakenna .osto .kuvake svg { width: 11px; height: 11px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto > small:not(.kuva, .varat) { grid-area: 2 / 1 / 3 / 3; align-self: start; width: 0; min-width: 100%; max-height: 21px; font-size: 11px; line-height: 10.5px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto:has(> small:not(:empty, .varat)) > .kuva { display: none; }
-.kulma.tiivein-2 > .paneeli { gap: 3px; padding-block: 5px 4px; }
+.kulma.tiivein-2 > .paneeli { gap: 3px; padding-block: 5px 4px;
+  min-height: min(var(--korkeus), calc(100vh - var(--pk) - 82px)); } /* alle 650 pikselin ikkunassa paneeli vierittyy, ja pikavalinnat (46 px) näkyvät */
 .kulma.tiivein-2 .rakenna { gap: 3px; padding-top: 5px; }
 .kulma.tiivein-2 .otsikkorivi { height: 25px; }
 .kulma.tiivein-2 .rakenna .valittu { font-size: 12px; }
