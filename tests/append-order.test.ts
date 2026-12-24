@@ -56,7 +56,8 @@ const overNet = (a: Arena): ((spec: CommandSpec) => void) => {
   return (spec) => g.command(spec);
 };
 describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
-  const docks = [['vieraan saaren rannassa', { x: 58.5, y: 33.5 }], ['kotirannassa', { x: 31.5, y: 18.5 }]] as const;
+  // Viimeinen luku = montako viejää jono vaatii: kotirannassa laiva saa käskynsä suoraan.
+  const docks = [['vieraan saaren rannassa', { x: 58.5, y: 33.5 }, 5], ['kotirannassa', { x: 31.5, y: 18.5 }, 3]] as const;
   // Käskyt samalla askeleella = Shift pohjassa. Eri askeleilla = Shift nousee klikkausten välissä, tai verkko jakaa viestit eri askelille.
   for (const [name, dock] of docks) for (const wait of [0, 1, 3]) for (const net of [false, true]) it(`laiva on ${name}, käskyjen väli ${wait} askelta${net ? ', verkkopeli' : ''}: joukko pysyy koossa ja käy B:n kohdan, saaren C ja kodin järjestyksessä`, () => {
     const { a, us } = afar(dock);
@@ -68,13 +69,13 @@ describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
   /** Kaikki järjestykset, joissa n viejää voi tulla perille. */
   const orders = (n: number): number[][] => (n === 0 ? [[]] : orders(n - 1).flatMap((o) => Array.from({ length: n }, (_, i) => [...o.slice(0, i), n - 1, ...o.slice(i)])));
   // Testaajan löytö 24.12.: laiva joukon rannassa otti miehen kyytiin samalla askeleella, ja aiemmin annettu käsky tuli vasta sitten.
-  for (const [name, dock] of docks) for (const wait of [1, 10]) it(`laiva on ${name}, viejien väli ${wait} askelta: jono toimii kaikilla saapumisjärjestyksillä`, () => {
+  for (const [name, dock, count] of docks) for (const wait of [1, 10]) it(`laiva on ${name}, viejien väli ${wait} askelta: jono toimii kaikilla saapumisjärjestyksillä`, () => {
     const bad: string[] = [];
-    for (const order of orders(5)) {
+    for (const order of orders(count)) {
       const { a, us, ship } = afar(dock);
       for (const p of [B, C, HOME]) a.command({ unitIds: us.map((u) => u.id), points: [p], append: true, ferry: true });
       const couriers = (): Unit[] => a.w.units.filter((u) => !u.dead && u.courier !== null && u.courier.sentAt >= 0 && !u.courier.home);
-      a.until(() => couriers().length === 5, 20 * TPS);
+      a.until(() => couriers().length === count, 20 * TPS);
       const sent = couriers().sort((p, q) => p.courier!.order.seq - q.courier!.order.seq);
       for (const n of order) { // viejä siirretään saajansa luo
         const m = sent[n]!, to = a.w.byId.get(m.courier!.todo[0]!.id)!; m.x = to.x + 0.4; m.y = to.y; m.goal = null; a.run(wait);
