@@ -1400,3 +1400,24 @@ Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ott
 Yhteensä ennen ratkesi 12/12 ja jälkeen 11/12. Kummassakin ratkenneiden 11 parin keskikesto on 39,6 → 38,2 minuuttia, joten raja täyttyi.
 
 **Väärennetty alku** (`valhe0`–`valhe23`: kaksi tavallisen tason Brutea, alun tiedustelijan kartta väärennetty, aikaraja 40 minuuttia, main 1896b90). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi vähemmän kuin main. Main ratkaisi 20/24 ja haara 19/24. Samat neljä (0, 1, 4 ja 16) jäivät ratkeamatta kummassakin, ja haarassa lisäksi `valhe23`.
+
+**Joukot pois sulavalta jäältä ja aluehyökkäys joen yli** (haaran `feat/bugijahti-19` versio, vertailu edelliseen eli joen yli ampumiseen). Sama vapaa ottelu kuin yllä, aikaraja 60 minuuttia. Raja päätettiin ennen otteluita: enintään yksi ratkennut vähemmän, ja jumissa (`blocked`) keskimäärin enintään 1 joukko ottelua kohden.
+
+| Siemen | Ennen (min) | Jälkeen (min) | Jumissa ennen | Jumissa jälkeen |
+|---|---|---|---|---|
+| h4-f50 | 45,4 | 34,5 | 0 | 16 |
+| h4-f51 | 46,6 | 59,6 | 0 | 0 |
+| h4-f52 | ei ratkennut (60) | 54,2 | 0 | 0 |
+| h4-f53 | 37,2 | 37,2 | 0 | 0 |
+| h4-f54 | 23,0 | 22,2 | 0 | 0 |
+| h4-f55 | 32,9 | 31,6 | 0 | 0 |
+| h4-f80 | 57,3 | 40,3 | 0 | 0 |
+| h4-f81 | 46,9 | 38,6 | 0 | 0 |
+| h4-f82 | 51,8 | 23,3 | 0 | 0 |
+| h4-f83 | 36,5 | 48,5 | 0 | 0 |
+| h4-f84 | 23,5 | 19,9 | 0 | 0 |
+| h4-f85 | 32,8 | 28,0 | 0 | 0 |
+
+Ensimmäisissä kuudessa (h4-f50–f55) ratkesi ennen 5/6 ja jälkeen 6/6, mutta jumissa oloa oli keskimäärin 2,7, joten se raja ylittyi. Kaikki tuli yhdestä katapultista ottelussa h4-f50: se syntyi botin oman verstaan ja metsän väliseen umpinaiseen taskuun eikä päässyt sieltä pois. Siksi pelattiin kuusi uutta siementä (h4-f80–f85) samoilla, etukäteen kirjatuilla rajoilla: kumpikin ratkaisi 6/6, eikä yksikään joukko jäänyt jumiin. Kummassakin ratkenneiden 11 parin keskikesto on 39,4 → 34,9 minuuttia, mutta yksittäiset ottelut heittelevät niin paljon, ettei tästä voi päätellä otteluiden lyhenevän.
+
+Väärennetty alku (`valhe0`–`valhe23`): main ratkaisi 20/24 ja tämä versio 23/24.
