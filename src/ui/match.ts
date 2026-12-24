@@ -681,10 +681,13 @@ export class Match {
         this.renderer.showReveal(r);
         return (r.lieEntries ? r.lieEntries.map((m) => formatLieMsg(m)) : r.lies).map((text, i) => {
           const lie = r.fakes?.[i], color = lie ? lieColor(lie) : null;
-          return { text, color: color === null ? null : PLAYER_COLOR_HEX[color] ?? null, onMap: !!lie && lieBounds(lie, mapSizeOf(r.terrain)) !== null };
+          return { text, late: lie?.delivered === false, color: color === null ? null : PLAYER_COLOR_HEX[color] ?? null, onMap: !!lie && lieBounds(lie, mapSizeOf(r.terrain)) !== null };
         });
       },
-      pick: (i, cover) => this.renderer.showLie(i, cover),
+      pick: (i) => {
+        const card = end.el.getBoundingClientRect(), bar = this.hud.top.getBoundingClientRect(), log = this.hud.logBox.getBoundingClientRect();
+        this.renderer.showLie(i, { left: Math.max(0, card.right), top: Math.max(0, bar.bottom), right: log.width ? innerWidth - log.left : 0 });
+      },
       first: retryButton(this.tutorialState, text.tone, (step) => this.act.retryStep?.(step)),
       actions: this.net?.rematch?.parts ?? (this.tutorial
         ? [

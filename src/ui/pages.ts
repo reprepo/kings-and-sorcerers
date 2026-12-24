@@ -72,6 +72,7 @@ export class PagedList {
   private nav: HTMLElement;
   private starts: number[] = [0];
   private now = 0;
+  private open: number | null = null;
 
   constructor(label: string, private items: readonly HTMLLIElement[]) {
     this.list = h('ol', { 'aria-label': label }, ...items);
@@ -100,10 +101,16 @@ export class PagedList {
     this.nav.hidden = starts.length < 2;
     this.show(starts.filter((s) => s <= first).length - 1);
   }
+  /** Avattu kohta (style.css näyttää sen kokonaan) saa tilan muilta saman sivun kohdilta: kauimmaiset väistyvät, kunnes avattu suljetaan. */
+  expand(i: number | null): void { this.open = i; this.show(this.now); }
   private show(page: number): void {
     this.now = Math.max(0, Math.min(this.starts.length - 1, page));
-    const from = this.starts[this.now]!, to = this.starts[this.now + 1] ?? this.items.length;
+    let from = this.starts[this.now]!, to = this.starts[this.now + 1] ?? this.items.length;
     this.items.forEach((li, i) => { li.hidden = i < from || i >= to; });
+    const i = this.open;
+    if (i !== null && i >= from && i < to) {
+      while (to - from > 1 && this.list.scrollHeight > this.list.clientHeight + 1) this.items[to - 1 - i >= i - from ? --to : from++]!.hidden = true;
+    }
     this.list.start = from + 1;
     this.at.textContent = `${this.now + 1} / ${this.starts.length}`;
     setAttr(this.back, 'aria-disabled', String(this.now === 0));

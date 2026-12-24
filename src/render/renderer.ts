@@ -13,7 +13,6 @@ import { Ground, groundProgram, InkProgress, MARGIN, TerrainField, U, type Torch
 import { LetterLayer, type LetterSketch } from './letter';
 import { LightField, type Area } from './light';
 import { lieBounds } from './lie-places';
-import type { LieGround } from './lies';
 import { MineLayer } from './mines';
 import { CorpseLayer } from './corpses';
 import { OrderLayer, type SpellAim } from './orders';
@@ -70,6 +69,10 @@ const AREA_MARGIN = 8;    // ruutuja näkymän ympärillä: suurinkin kuva ulott
 const LIE_ZOOM = 30;      // näin läheltä yksittäinen väärennös korkeintaan näytetään
 const SLACK = 320;        // pikseleitä, jotka kartan reunan yli voi siirtyä, jotta paneelit ja leveä tutoriaalikortti eivät peitä kulmia
 
+/** Kuinka monta pikseliä paneelit peittävät näkymän reunoista. */
+export interface Cover { left: number; top: number; right: number }
+const NO_COVER: Cover = { left: 0, top: 0, right: 0 };
+
 export class Renderer {
   private stage = new Container();
   private world = new Container();
@@ -106,7 +109,7 @@ export class Renderer {
   private inkRaw: Uint8Array | null = null;  // kartta sellaisenaan (ink.tiles on telakoiden alta vettä)
   private liveRaw: Uint8Array | null = null; // valossa näkyvä maasto sellaisenaan
   private revealView: RevealView | null = null;
-  private cover = 0;         // lopun kortin peittämä leveys pikseleinä näkymän vasemmassa reunassa
+  private cover: Cover = NO_COVER; // lopun kortin, yläpalkin ja lokin peittämät reunat
   private revealDirty = false;
   private fullLight = false;
   private watcher: ResizeObserver;
@@ -212,7 +215,9 @@ export class Renderer {
   // ---- Kamera ----
 
   private minZoom(): number {
-    return Math.min(MAX_ZOOM, Math.min(this.size.w, this.size.h) / (this.mapSize + 2 * MARGIN));
+    const { left, top, right } = this.cover, n = this.mapSize + 2 * MARGIN;
+    // Lopun koko kartta mahtuu paneelien väliin. Ilman niitä riittää, että kartta mahtuu ikkunaan.
+    return Math.min(MAX_ZOOM, Math.max(1, Math.min(this.size.w - left - right, this.size.h - top)) / n);
   }
 
   /** Alue, jolle valot sekä puut ja vuoret lasketaan: näkymä ja sen ympäriltä sen verran, ettei kameran liike uusi sitä joka kuvassa. */
@@ -230,11 +235,11 @@ export class Renderer {
     c.zoom = Math.max(this.minZoom(), Math.min(MAX_ZOOM, c.zoom));
     // Koko kartan näkymässä kartta pysyy keskellä, lähempänä reunan yli pääsee hieman.
     const slack = (SLACK / c.zoom) * Math.min(1, c.zoom / this.minZoom() - 1);
-    const axis = (v: number, px: number, cover = 0): number => {
-      const half = px / 2 / c.zoom, lo = half - MARGIN - slack - cover / c.zoom, hi = this.mapSize + MARGIN - half + slack;
-      return lo + cover / c.zoom > hi ? this.mapSize / 2 - cover / 2 / c.zoom : Math.max(lo, Math.min(hi, v));
+    const axis = (v: number, px: number, before = 0, after = 0): number => { // before ja after = reunoista peitetyt pikselit
+      const half = px / 2 / c.zoom, lo = half - MARGIN - slack - before / c.zoom, hi = this.mapSize + MARGIN - half + slack + after / c.zoom;
+      return lo > hi ? this.mapSize / 2 - (before - after) / 2 / c.zoom : Math.max(lo, Math.min(hi, v));
     };
-    c.x = axis(c.x, this.size.w, this.cover); c.y = axis(c.y, this.size.h);
+    c.x = axis(c.x, this.size.w, this.cover.left, this.cover.right); c.y = axis(c.y, this.size.h, this.cover.top);
   }
 
   screenToTile(sx: number, sy: number): Vec {
@@ -307,7 +312,7 @@ export class Renderer {
     this.chartVersion = this.liveVersion = -1;
     this.spectateKey = '';
     this.emptyMineKey = '';
-    this.revealView = null; this.revealDirty = false; this.cover = 0; this.fullLight = false; this.placed = false;
+    this.revealView = null; this.revealDirty = false; this.cover = NO_COVER; this.fullLight = false; this.placed = false;
     this.sketch.show(null, null); this.letter.show(null);
     this.cam.zoom = START_ZOOM;
     if (mapSize) this.resizeMap(mapSize); // muuten kamera rajattaisiin edellisen kartan (esim. valikon taustapelin) reunoihin
@@ -322,19 +327,16 @@ export class Renderer {
     this.units.reset(); this.buildings.reset(); this.mines.reset();
   }
 
-  /** Kehityssivulle: väärän maaston esitystapa. */
-  setLieGround(g: LieGround): void { this.orders.lies.ground = g; }
-
   /** Näyttää lopun kartalla vain yhden väärennöksen läheltä. null = kaikki väärennökset ja koko kartta.
-   *  cover = kuinka monta pikseliä kortti peittää näkymän vasemmasta reunasta. */
-  showLie(i: number | null, cover: number): void {
+   *  Kumpikin mahtuu alueelle, jota paneelit eivät peitä. */
+  showLie(i: number | null, cover: Cover): void {
     this.cover = cover;
     this.orders.lies.pick(i);
     const lie = i === null ? undefined : this.revealView?.fakes?.[i], b = lie && lieBounds(lie, this.mapSize);
     if (!b) { this.setCamera(this.mapSize / 2, this.mapSize / 2, 0); return; }
-    const free = this.size.w - cover, room = 0.72; // reunoille jää tilaa kehälle ja leimalle
-    this.cam.zoom = Math.max(this.minZoom(), Math.min(LIE_ZOOM, (free * room) / (b.x1 - b.x0), (this.size.h * room) / (b.y1 - b.y0)));
-    this.centerOn({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, { x: cover + free / 2, y: this.size.h / 2 });
+    const w = this.size.w - cover.left - cover.right, h = this.size.h - cover.top, room = 0.72; // reunoille jää tilaa kehälle ja leimalle
+    this.cam.zoom = Math.max(this.minZoom(), Math.min(LIE_ZOOM, (w * room) / (b.x1 - b.x0), (h * room) / (b.y1 - b.y0)));
+    this.centerOn({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, { x: cover.left + w / 2, y: cover.top + h / 2 });
   }
 
   // ---- Väärentäminen ja loitsut ---- Jokainen tila pysyy, kunnes se annetaan uudelleen tai suljetaan arvolla null.

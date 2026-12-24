@@ -405,7 +405,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-2 .rakenna .osto .kuvake svg { width: 11px; height: 11px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto > small:not(.kuva, .varat) { grid-area: 2 / 1 / 3 / 3; align-self: start; width: 0; min-width: 100%; max-height: 21px; font-size: 11px; line-height: 10.5px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto:has(> small:not(:empty, .varat)) > .kuva { display: none; }
-.kulma.tiivein-2 > .paneeli { gap: 3px; padding-block: 5px 4px; }
+.kulma.tiivein-2 > .paneeli { gap: 3px; padding-block: 5px 4px;
+  min-height: min(var(--korkeus), calc(100vh - var(--pk) - 82px)); } /* alle 650 pikselin ikkunassa paneeli vierittyy, ja pikavalinnat (46 px) näkyvät */
 .kulma.tiivein-2 .rakenna { gap: 3px; padding-top: 5px; }
 .kulma.tiivein-2 .otsikkorivi { height: 25px; }
 .kulma.tiivein-2 .rakenna .valittu { font-size: 12px; }
@@ -1467,15 +1468,19 @@ input::placeholder { color: #75603f; }
 
 /* Pitkäkin lista väärennöksistä pysyy omassa laatikossaan, ja napit jäävät näkyviin. Korkeuden laskee PagedList.fill. */
 .valheet ol { box-sizing: content-box; margin: 6px 0 8px; padding: 2px 6px 2px 2.1em; overflow: hidden auto; border: 1px solid #3b2a1a66; background: #f3e8cc80; scrollbar-width: thin; scrollbar-color: var(--muste-haalea) transparent; font-size: 14px; }
-.valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.valheet .selaus { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
 .valheet .selaus[hidden] { display: none; }
 .valheet .selaus button { min-height: 30px; padding: 3px 12px; font-size: 14px; }
 .valheet .selaus button[aria-disabled='true'] { opacity: .45; cursor: default; }
-.valheet ol li { margin: 0; padding: 4px 0; }
+.valheet ol li { margin: 0; padding: 2px 0; }
 .valheet ol li + li { border-top: 1px solid #3b2a1a33; }
 /* Rivi on nappi, joka näyttää kartalla vain sen väärennöksen. Pallo on tekijän väri, sama kuin kehä kartalla. */
-.valherivi { display: grid; grid-template-columns: 11px 1fr; gap: 8px; width: 100%; min-height: 0; padding: 2px 4px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: left; }
+.valherivi { display: grid; grid-template-columns: 11px 1fr auto; gap: 8px; width: 100%; min-height: 0; padding: 2px 4px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: left; }
 .valherivi .tekija { width: 11px; height: 11px; margin-top: .3em; box-sizing: border-box; border: 1.5px solid var(--muste); border-radius: 50%; }
+/* Rivistä näkyy kaksi riviä tekstiä, valitusta kaikki */
+.valherivi .teksti { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.valherivi[aria-pressed='true'] .teksti { display: block; }
+.valherivi small { max-width: 4.2em; align-self: center; font-size: 12px; font-style: italic; line-height: 1.15; text-align: right; }
 button.valherivi:hover { background: #3b2a1a1f; }
 button.valherivi[aria-pressed='true'] { background: var(--muste); color: var(--pergamentti-vaalea); }
 
