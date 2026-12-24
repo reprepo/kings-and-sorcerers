@@ -11,7 +11,7 @@ import { Stamps } from './stamps';
 
 const INK = 0x33200f, RED = 0xa3200f, CREAM = 0xfbf1d2;
 const PREVIEW = { move: 0xfffbe6, attack: 0xffb7a3, fight: 0xffdf7d } as const;
-const SEA = 0xa6e3ff;       // lauttamatka esikatselussa: sininen aaltoviiva, jotta sen erottaa maamatkasta myös muodosta
+const SEA = 0xc4efff;       // lauttamatka esikatselussa: sininen aaltoviiva, jotta sen erottaa maamatkasta myös muodosta
 const CORNER = 1;        // mutkan pyöristys ruutuina
 
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -289,11 +289,15 @@ export class RouteLayer {
         const path = i === 0 && whole.length > 1 && from ? startAt(whole, from) : whole;
         if (path.length < 2) return;
         this.draw(path, {
-          color: sea ? SEA : PREVIEW[pre.kind], halo: INK, haloAlpha: 0.8, alpha: 1, width: Math.max(0.12, 2.7 * px), core: 2.1, join: 0.7, on: sea ? on * 0.75 : on, off: sea ? off * 0.7 : off,
+          color: sea ? SEA : PREVIEW[pre.kind], halo: INK, haloAlpha: 0.8, alpha: 1, width: Math.max(0.12, 2.7 * px), core: 2.1, join: 0.7, on: sea ? on * 0.8 : on, off: sea ? off * 0.35 : off,
           shift: 1 - (now / 620) % 1, // vedot kulkevat kohti määränpäätä
-          ...(sea ? { wave: Math.max(0.24, 4.5 * px) } : {}),
+          ...(sea ? { wave: Math.max(0.24, 5 * px) } : {}),
         }, 0.3, i === parts.length - 1 ? tail : 0);
       });
+      for (const { path, sea } of parts) if (sea) { // laivan kuva matkan puolivälissä
+        const pts = trace(path), half = pts[pts.length - 1].s / 2, n = Math.max(1, pts.findIndex((q) => q.s >= half)), a = pts[n - 1], b = pts[n] ?? a, t = b.s > a.s ? (half - a.s) / (b.s - a.s) : 0;
+        if (half > 1.2 * mark) this.ends.put('ferry.preview', a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, mark * 1.1, 1);
+      }
       // Kun hiiri ei osoita uutta kohtaa, viiva päättyy viimeiseen kerättyyn vaiheeseen.
       const tip = o.queued[o.queued.length - 1];
       if (!tip || gap(tip.at, e) > 0.6) this.ends.put(`goal.preview.${pre.kind}`, e.x, e.y, mark * (1 + 0.07 * Math.sin(now / 170)), 1);
