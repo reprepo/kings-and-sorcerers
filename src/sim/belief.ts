@@ -16,7 +16,7 @@ import { LitGrid } from './litgrid';
 import { HANDOFF_RADIUS, cancelAllDispatches, cancelDispatch, cancelErrand, startCourier } from './messengers';
 import { chartMines, dropGone, minedTiles, recallMines, shareMines } from './mines';
 import { halt } from './movement';
-import { dropsHere, dutyOf, ferryDrop, giveUpFerry, headingOf, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
+import { dropsHere, dutyOf, ferryDrop, giveUpFerry, headingOf, landingAt, planFerry, returning, sameShore, shuttleOf, type Carrier, type FerryPlan, type Rider, type Trip as FerryTrip } from './ferry';
 import { isSea } from './regions';
 import { ROW_WATER_COST, SAIL_ICE_COST, findPath, lineClear, slotsAround, type Way } from './path';
 import { RING_TRIP, dawnComes, isLoft, roosting } from './pigeons';
@@ -661,24 +661,49 @@ function escorts(unload: Step, first: QueueStep | undefined, at: Vec): void {
  * Määränpää, johon tyhjän kaukaisen kuljetuksen arvioidaan jo ehtineen, tai null. Siitä ei ole kuultu, mutta sen voi kutsua lautaksi:
  * viejä etsii sitä matkan varrelta ja määränpäästä. Vain pelkkä siirto kelpaa, sillä muu tehtävä (nouto, purku, partio) voi olla kesken.
  */
-function berthed(w: World, b: Belief, g: Ghost): Vec | null {
+function berthed(w: World, b: Belief, g: Ghost, ticks = estimateReturnTicks): Vec | null {
   if (g.live || g.lost || g.route.length === 0 || !g.trip) return null;
   if (g.trip.stop.kind !== 'move' || g.trip.stop.patrol || g.trip.lift || g.queue.some((s) => s.kind !== 'move' || s.patrol)) return null;
-  if (w.tick < heardOf(g) + estimateReturnTicks(w, b, g)) return null;
+  if (w.tick < heardOf(g) + ticks(w, b, g)) return null;
   return g.route.at(-1)!.points.at(-1) ?? null;
+}
+
+const SAIL_RECHECK = 5 * TPS; // näin usein muistettu matka-aika lasketaan uudestaan (sää ja matkatoverit voivat muuttua)
+let sailTimes = new WeakMap<Ghost, { key: string; leg: RouteLeg | undefined; ticks: number }>();
+/** Unohtaa näkymän muistamat matka-ajat, kun maailmaa on muutettu tai ottelua jatketaan kuvasta (dev.ts). */
+export function forgetSailTimes(): void { sailTimes = new WeakMap(); }
+/** Kuljetuksen matka-aika näkymää varten: reittiä ei haeta joka askeleella. Käskyt eivät saa käyttää tätä, sillä muuten simulaation
+ *  tulos riippuisi siitä, milloin näkymä on rakennettu. Ennen kuin laiva olisi ehtinyt perille edes linnuntietä, reittiä ei haeta
+ *  lainkaan: yhtä aikaa yhteydestä katoavan laivaston haut eivät siksi osu samaan askeleeseen. */
+function sailTicks(w: World, b: Belief, g: Ghost): number {
+  let at: Vec = g, straight = 0;
+  for (const l of g.route) for (const p of l.points) { straight += dist(at, p); at = p; }
+  const least = Math.ceil((straight / speedOf(walking(g))) * LATE_FACTOR) + LATE_EXTRA; // arvio on aina vähintään tämä
+  if (w.tick < heardOf(g) + least) return least;
+  const leg = g.route.at(-1), key = `${heardOf(g)}|${g.trip?.id}|${g.queue.length}|${g.route.length}|${leg?.points.length}|${Math.floor((w.tick + g.id) / SAIL_RECHECK)}`;
+  let known = sailTimes.get(g);
+  if (known?.key !== key || known.leg !== leg) sailTimes.set(g, known = { key, leg, ticks: estimateReturnTicks(w, b, g) });
+  return known.ticks;
 }
 
 /** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
  *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas.
  *  picked = kuljetus on itse valittuna: klikkaus korvaa sen oman käskyn joka tapauksessa, joten tyhjä laiva kelpaa liikkeeltäkin. */
-function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
+function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean, ticks = estimateReturnTicks): boolean {
   if (!ownCarrier(g) || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
   if (picked) return cargoOf(w, b, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
   if (movesTo(b, g.id).length > 0) return false;
-  if (!g.live) return (g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0) || berthed(w, b, g) !== null;
+  if (!g.live) return (g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0) || berthed(w, b, g, ticks) !== null;
   const u = w.byId.get(g.id);
   if (!u || u.dead || u.cargo.length > 0 || u.queue.length > 0 || u.followId !== 0 || u.shuttle) return false;
   return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
+}
+
+/** Kuljetuksen saatavuus lautaksi esikatselua varten (OwnView.lift): samat säännöt kuin käskyllä. */
+export function liftOf(w: World, b: Belief, g: Ghost): 'free' | number[] | null {
+  if (w.mapKind !== 'archipelago' || !ownCarrier(g)) return null;
+  const last = legsOf(w, b, g).at(-1), riders = !last && lifting(b, g) ? cargoOf(w, b, g) : last?.riders?.ids;
+  return riders ? [...riders] : freeCarrier(w, b, g, false, sailTicks) ? 'free' : null;
 }
 
 /** Onko kuljetuksella omistajan tiedon mukaan jäljellä vain tavallisia liikekäskyjä (ei partiota, seuraamista eikä muuta työtä). */
@@ -850,7 +875,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
     if (us.length === 0) continue;
     const ride = rideOrder(w, b, given, steps, us, g.id, call.board), board = ride.steps[0];
     if (board?.kind !== 'board') continue;
-    board.ferry = leg.seq; board.ferryBy = call.by;
+    board.ferry = leg.seq; board.ferryBy = call.by; board.over = call.over;
     deliver(w, b, ride, us, !!given.pigeon);
     const got = us.filter((r) => r.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(r.id)));
     left = left.filter((r) => !us.some((o) => o.id === r.id)); // viejän puuttuminen on jo kerrottu
@@ -881,6 +906,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const earlier = on && !carrier.live ? Math.max(0, ...b.pending.filter((p) => p.unitIds.includes(carrier.id)).map((p) => p.order.seq)) : 0;
   if (earlier > 0) lift.steps[0]!.after = earlier;
   board.ferry = lift.seq;
+  const over = board.over = { pickup: vec(t.pickup), drop: vec(t.drop), land: t.air ? vec(t.drop) : vec(landingAt(map, t.drop, goal)), air: t.air };
   board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup) + ready;
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
@@ -889,7 +915,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const berth = berthOf(w, b, carrier);
   const back = dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
   if (back) back.id = `${lift.seq}.back`;
-  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
+  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy, over }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';
 }
 
@@ -1286,9 +1312,9 @@ export function planningMap(b: Belief): Uint8Array {
   return (b.planning = map);
 }
 
-/** Reitin esikatselu ennen käskyä. */
-export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false): Vec[] =>
-  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask, thaw, minedTiles(b.chart));
+/** Reitin esikatselu ennen käskyä. from = lähtöpaikka, kun se ei ole joukon oma paikka (lauttamatkan jälkeen). */
+export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false, from?: Vec): Vec[] =>
+  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask, thaw, minedTiles(b.chart), from);
 
 /** Muodostelmaviivan paikkojen esikatselu pelaajan kartan mukaan. */
 export function planFormation(b: Belief, unitIds: number[], line: Vec[], from?: Vec): Vec[] {

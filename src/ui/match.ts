@@ -1,5 +1,5 @@
 // Yksi ottelu: pelisilmukka, valinta ja käskyjen antaminen.
-import { formatLieMsg, getLang, localizedRecord, tr, type Lang } from '../i18n';
+import { formatLieMsg, getLang, grouped, localizedRecord, tr, type Lang } from '../i18n';
 import type { AudioEngine, AudioSettings } from '../audio/engine';
 import type { SfxName } from '../audio/sfx';
 import { WorldAudioTracker } from '../audio/world-tracker';
@@ -50,6 +50,7 @@ import type { LobbyState } from '../net/client';
 import { localRules } from '../net/local';
 import type { EliminatedNotice } from '../net/protocol';
 import { ChatBox, type LogTabs } from './chat';
+import { FerryPlanner, ferryParts, withRiders } from './crossing';
 import type { LocalSession } from './local';
 import { LocalControls, type Carry } from './local-controls';
 import { KingNames } from './king-names';
@@ -200,7 +201,7 @@ export class Match {
   private line: LinePlan | null = null;         // sijoitettavat ruudut hiiren kohdalla
   private planned = new Map<string, BuildingKind>(); // käsketyt rakennukset keskikohdan mukaan, paneelin nimiä varten
   private unreachable = false;
-  private shores?: { version: number; map: Uint8Array }; // pelaajan kartan kopio vihjettä varten (ferryComes)
+  private shores?: { version: number; map: Uint8Array; planner: FerryPlanner }; // pelaajan kartan kopio (shoreMap)
   private acc = 0;
   private last = performance.now();
   private raf = 0;
@@ -2523,23 +2524,30 @@ export class Match {
     const to = last.type === 'attack' && last.ground ? recipients(this.units(), 'ground') : recipients(this.units(), last.type, last.type === 'build' ? last.building : undefined);
     const from = middle(to); // joukon oma liike vaihtaa reitin alkua
     const key = [last.type, this.view.chartVersion, Math.floor(from.x), Math.floor(from.y), to.map((u) => u.id).join(), before.length,
-      points.map((p) => `${p.x},${p.y}`).join(';')].join('|');
+      points.map((p) => `${p.x},${p.y}`).join(';'), this.view.own.flatMap((u) => (u.lift ? [`${u.id}${u.lift}`] : [])).join()].join('|'); // vapaat lautat
     if (key === this.previewKey) return;
     this.previewKey = key;
     const whole = this.game.planRoute(to.map((u) => u.id), points);
+    const isles = this.view.mapKind === 'archipelago', group = isles ? this.ferried(to, last) : to;
     this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to))
-      && !(this.view.mapKind === 'archipelago' && this.ferryComes(to, points.slice(0, -1), last));
+      && !(isles && takesFerry(group, points.slice(0, -1), last, this.shoreMap().map));
     const path = before.length ? pathFrom(whole, before[before.length - 1]!) : whole;
-    this.overlay.preview = path.length ? { path, kind: last.type === 'attack' || last.type === 'fight' ? last.type : 'move' } : null;
+    const parts = isles ? ferryParts({ own: this.view.own, routes: this.view.routes, ...this.shoreMap(), route: (ids, pts, at) => this.game.planRoute(ids, pts, at) }, group, before.at(-1) ?? null, steps, shift || this.collected.length > 0) : null;
+    if (parts && this.shores?.planner.stale) this.previewKey = ''; // rannat tarkentuvat, kun hiiri pysähtyy
+    this.overlay.preview = parts || path.length ? { path: parts ? parts.flatMap((p) => p.path) : path, kind: last.type === 'attack' || last.type === 'fight' ? last.type : 'move', ...(parts ? { parts } : {}) } : null;
   }
 
-  /** Kutsuisiko klikkaus tässä lautan. Omaan varastoon kantavat vievät kuormansa, eikä se kutsu lauttaa jonossa: vain muut siirtyvät. */
-  private ferryComes(units: OwnView[], stops: Vec[], last: StepIntent): boolean {
+  /** Pelaajan kartta saarten laskentaan. Saaret lasketaan uudestaan vain, kun kartta muuttuu. */
+  private shoreMap(): { map: Uint8Array; planner: FerryPlanner } {
     const { chartVersion: version, chart } = this.view;
-    if (this.shores?.version !== version) this.shores = { version, map: chart.terrain.slice() }; // saaret lasketaan uudestaan vain, kun kartta muuttuu
+    if (this.shores?.version !== version) { const map = chart.terrain.slice(); this.shores = { version, map, planner: new FerryPlanner(map, undefined, this.shores?.planner) }; }
+    return this.shores;
+  }
+  /** Ne, jotka klikkaus tässä veisi lautalle. Omaan varastoon kantavat vievät kuormansa, eikä se kutsu lauttaa jonossa: vain muut siirtyvät. */
+  private ferried(units: OwnView[], last: StepIntent): OwnView[] {
     const job = this.aimMode || last.type !== 'move' ? null : this.jobAt(this.renderer.screenToTile(this.input.x, this.input.y));
     const laden = new Set(job && 'drop' in job ? recipients(units, 'deliver') : []);
-    return takesFerry(units.filter((u) => !laden.has(u)), stops, last, this.shores.map);
+    return withRiders(units.filter((u) => !laden.has(u)), this.view.own);
   }
 
   /** Työ, jonka oikea klikkaus tässä antaisi valituille rakentajille. */
@@ -3011,8 +3019,8 @@ export class Match {
         const prefix = shapeLabel ? `${shapeLabel} · ` : '';
         lines.push({
           text: fi
-            ? `${prefix}${n} kpl: ${n * cost.gold} kultaa ja ${n * cost.wood} puuta`
-            : `${prefix}${n} ×: ${n * cost.gold} gold and ${n * cost.wood} wood`,
+            ? `${prefix}${n} kpl: ${grouped(n * cost.gold)} kultaa ja ${grouped(n * cost.wood)} puuta`
+            : `${prefix}${n} ×: ${grouped(n * cost.gold)} gold and ${grouped(n * cost.wood)} wood`,
           cls: 'rakennus',
         });
         if (this.spacing > 0) lines.push({ text: fi ? `Väli: ${this.spacing}` : `Spacing: ${this.spacing}`, cls: 'rakennus' });

@@ -1,8 +1,8 @@
 // Valitun kultakaivoksen paneeli: jäljellä oleva kulta, työläiset (enintään 5) ja tiedon tuoreus.
-import { getLang, tr } from '../i18n';
+import { getLang, grouped, tr } from '../i18n';
 import type { MineView } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
-import { grouped, percent } from './names';
+import { percent } from './names';
 
 export class MinePanel {
   readonly el: HTMLElement;
@@ -39,7 +39,7 @@ export class MinePanel {
       ? tr('The mine is visible: information updates in real time.', 'Kaivos on valossa: tiedot näkyvät reaaliajassa.')
       : tr('The mine is not currently visible: showing last observed info.', 'Kaivos ei ole nyt näkyvissä: tiedot ovat viimeisimmästä havainnosta.'));
 
-    setText(this.goldText, `${grouped(m.gold, true)} / ${grouped(m.maxGold, true)}`);
+    setText(this.goldText, `${grouped(m.gold)} / ${grouped(m.maxGold)}`);
     setAttr(this.goldBar, 'style', `width:${percent(m.gold, m.maxGold)}%`);
     this.el.classList.toggle('heikko', m.gold / m.maxGold <= 0.2);
     this.el.classList.toggle('taynna', full);

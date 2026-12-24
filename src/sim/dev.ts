@@ -1,6 +1,6 @@
 // Yksinpelin devmode: maailman muokkaus askelten välissä ja koko totuuden näyttäminen.
 // Verkkopelin palvelin ei luo tätä rajapintaa, joten sääntöjä ei voi kytkeä siellä.
-import { addGhost, linkAllies, observeOwn, outsideOf, planningMap, seeWorld } from './belief';
+import { addGhost, forgetSailTimes, linkAllies, observeOwn, outsideOf, planningMap, seeWorld } from './belief';
 import { addBuilding, canPlaceOn, clearSite, finishBuilding } from './buildings';
 import { emptyChart } from './chart';
 import { setDevClimate } from './climate';
@@ -71,7 +71,7 @@ function inform(w: World): void {
 }
 
 /** Kaikki simulaation välitulokset uusiksi: maailma on muuttunut askelten välissä. */
-export function forgetCaches(): void { forgetCombatCaches(); forgetMarchCache(); forgetNavalCaches(); }
+export function forgetCaches(): void { forgetCombatCaches(); forgetMarchCache(); forgetNavalCaches(); forgetSailTimes(); }
 
 /** Poistaa yksikön ilman kuolemaa: kukaan ei kuule siitä mitään. */
 function erase(w: World, u: Unit): void {

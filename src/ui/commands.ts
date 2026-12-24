@@ -1,5 +1,5 @@
 // Yksinpelin chat-komennot. Ei DOMia: ottelu antaa toiminnot ja lukee vastaukset.
-import { dayPhaseLabel, getLang, seasonName, tr, weatherLabel, type Lang } from '../i18n';
+import { dayPhaseLabel, getLang, grouped, seasonName, tr, weatherLabel, type Lang } from '../i18n';
 import { BUILDINGS, TRAINING } from '../sim/data';
 import type { BuildingKind, GameView, UnitKind } from '../sim/types';
 import { STATS, isTrainable, hasMainGun } from '../sim/units';
@@ -100,8 +100,8 @@ function stats(v: GameView): string {
   const own = v.own.filter((u) => !u.thrall && !u.lost), r = v.resources;
   const workers = own.filter((u) => u.kind === 'worker').length, soldiers = own.filter((u) => hasMainGun(u.kind) && u.kind !== 'commander').length;
   return tr(
-    `Units ${own.length} (workers ${workers}, soldiers ${soldiers}), buildings ${v.buildings.length}. Gold ${Math.floor(r.gold)}, wood ${Math.floor(r.wood)}, food ${r.foodUsed} / ${r.foodCap}.`,
-    `Joukkoja ${own.length} (työläisiä ${workers}, sotilaita ${soldiers}), rakennuksia ${v.buildings.length}. Kultaa ${Math.floor(r.gold)}, puuta ${Math.floor(r.wood)}, ruokaa ${r.foodUsed} / ${r.foodCap}.`,
+    `Units ${own.length} (workers ${workers}, soldiers ${soldiers}), buildings ${v.buildings.length}. Gold ${grouped(Math.floor(r.gold))}, wood ${grouped(Math.floor(r.wood))}, food ${r.foodUsed} / ${r.foodCap}.`,
+    `Joukkoja ${own.length} (työläisiä ${workers}, sotilaita ${soldiers}), rakennuksia ${v.buildings.length}. Kultaa ${grouped(Math.floor(r.gold))}, puuta ${grouped(Math.floor(r.wood))}, ruokaa ${r.foodUsed} / ${r.foodCap}.`,
   );
 }
 function time(v: GameView, speed: string): string {

@@ -27,6 +27,8 @@ export function onLangChange(fn: (lang: Lang) => void): () => void {
 
 /** Valitsee arvon nykyisen (tai annetun) kielen mukaan. */
 export const tr = <V>(en: V, fi: V, lang: Lang = currentLang): V => (lang === 'fi' ? fi : en);
+/** Suuri luku ryhmiteltynä pelin kielen mukaan: 2 000 tai 2,000. Väli on sitova, jotta luku ei katkea riville. */
+export const grouped = (n: number, lang: Lang = currentLang): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, lang === 'fi' ? '\u00a0' : ',');
 
 /** Dynaaminen sanakirja, joka palauttaa nykyisen kielen arvon. Säilyttää yhteensopivuuden suorien vakioiden kanssa. */
 export function localizedRecord<K extends string | number, V>(en: Record<K, V>, fi: Record<K, V>): Record<K, V> {
