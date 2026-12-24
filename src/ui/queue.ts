@@ -1,6 +1,8 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
-import { BUILDINGS, isPointSpell } from '../sim/data';
+import { BUILDINGS, isPointSpell, isShip } from '../sim/data';
+import { sameShore } from '../sim/ferry';
+import { flies } from '../sim/units';
 import { MAP_SIZE, overlaps, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
 import { footprintCenter, type Resource } from './economy';
 import { clampToMap, isArmed, isCommandable, recipients, type StepIntent } from './logic';
@@ -99,6 +101,21 @@ export function buildSpecs(units: readonly OwnView[], steps: readonly Step[], wh
     });
     return { unitIds: g.units.map((u) => u.id), ...first!, ...(then.length ? { then } : {}), ...(where === 'first' ? { first: true } : where ? { append: true } : {}) };
   });
+}
+
+/**
+ * Jonon vaiheet saarittain. Lautta kutsutaan käskyn ensimmäiseen kohteeseen (belief.ts, queueFerries), joten jokainen uusi saari
+ * aloittaa oman käskynsä. Tyhjät laivat ja lentävät kulkevat itse: niiden jono pysyy yhtenä käskynä. map = pelaajan tuntema maasto.
+ */
+export function shoreLegs(units: readonly OwnView[], steps: readonly Step[], map: Uint8Array): Step[][] {
+  if (!units.some((u) => u.cargo?.length || !(isShip(u.kind) || flies(u.kind)))) return [[...steps]];
+  const legs: Step[][] = [];
+  steps.forEach((s, n) => {
+    const at = stepPlace(s.intent), land = sameShore(map, at, at); // vesi ja tuntematon eivät ole minkään saaren rantaa
+    if (n > 0 && (!land || sameShore(map, stepPlace(steps[n - 1]!.intent), at))) legs.at(-1)!.push(s);
+    else legs.push([s]);
+  });
+  return legs;
 }
 
 /**
