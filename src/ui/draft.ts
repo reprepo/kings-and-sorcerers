@@ -1,5 +1,6 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
+import { LIMITS } from '../net/protocol';
 import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
 import { bared, wetIn } from '../sim/forge';
 import { tilesOf } from '../sim/places';
@@ -150,11 +151,24 @@ export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & 
   return b && { type: 'removeBuilding', id: b.id };
 }
 
+/** Suuri luku ryhmiteltynä: 2 000 tai 2,000. Väli on sitova, jotta luku ei katkea riville. */
+const grouped = (n: number, fi: boolean): string => String(n).replace(/\B(?=(\d{3})+$)/g, fi ? '\u00a0' : ',');
+/** Verkkopelissä yhteen väärennökseen mahtuu LIMITS.edits muutosta: jokainen maalattu ruutu, joukko ja rakennus on yksi. */
+export function editCount(n: number): { text: string; over: boolean } {
+  const max = LIMITS.edits, fi = getLang() === 'fi', share = `${grouped(n, fi)}\u00a0/\u00a0${grouped(max, fi)}`;
+  if (n <= max) return { text: tr(`${share} changes pending.`, `${share} muutosta odottaa.`), over: false };
+  const extra = grouped(n - max, fi), one = n - max === 1;
+  return {
+    text: tr(`${share} changes. Undo at least ${extra} ${one ? 'change' : 'changes'}, or nothing will be sent.`, `${share} muutosta. Kumoa vähintään ${extra} ${one ? 'muutos' : 'muutosta'}, muuten mitään ei lähetetä.`),
+    over: true,
+  };
+}
+
 export const FORGE_FAIL: Record<Exclude<ForgeResult, 'ok'>, string> = localizedRecord(
   {
-    far: 'Sorcerer is no longer close enough', limit: 'Too many changes', mana: 'Sorcerer does not have enough mana', notPossible: 'Cannot apply this change',
+    far: 'Sorcerer is no longer close enough', limit: `Too many changes: one forgery holds at most ${grouped(LIMITS.edits, false)}`, mana: 'Sorcerer does not have enough mana', notPossible: 'Cannot apply this change',
   },
   {
-    far: 'Velho ei ole enää tarpeeksi lähellä', limit: 'Muutoksia on liikaa', mana: 'Velhon mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
+    far: 'Velho ei ole enää tarpeeksi lähellä', limit: `Muutoksia on liikaa: yhteen väärennökseen mahtuu enintään ${grouped(LIMITS.edits, true)}`, mana: 'Velhon mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
   },
 );

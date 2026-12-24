@@ -340,12 +340,14 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.leveys-3 > .paneeli > .vieritys:not(:has(> .toimet > :not([hidden]))) ~ .kaskyt { grid-area: 3 / 2 / 5 / 3; }
 .kulma.leveys-3 .vieritys:not(:has(> .toimet > :not([hidden]))) .lajit.tiivis { grid-template-columns: repeat(3, 1fr); }
 /* Rakentajan paneeli on aina yksi palsta: rakennusvalikko pysyy käskyjen yläpuolella. Paneelin korkeus (--korkeus) on aina sama, oli valittuna
-   kuka tahansa rakentaja, mikä välilehti tai rakennus tahansa: se on suurimman sisällön eli työläisten Kehitys-välilehden korkeus. Osat ovat
-   peräkkäin ilman välejä, ja pienemmän sisällön ylijäämä on paneelin alareunassa. Tietojen ja selityksen tila on aina varattu (--tiedot,
+   kuka tahansa rakentaja, mikä välilehti tai rakennus tahansa: se on suurimman sisällön eli työläisten Kehitys-välilehden korkeus. Rakenna-kohta
+   on aina samassa paikassa ylhäällä, ja käytöstila ja käskyt aina alareunassa. Pienemmän sisällön ylijäämä jää rakennusten alle. Tietojen ja selityksen tila on aina varattu (--tiedot,
    --selitys), jottei käsky tai osoitettu rakennus siirrä nappeja. Nappi on samankorkuinen koko pelin ajan: puuttuva vaatimus näkyy hinnan
    paikalla, ja vajaa hinta punaisena. */
-.kulma.rakentaja { width: 440px; --korkeus: 720px; --tiedot: 102px; --rivi: 64px; --rako: 5px; --selitys: 35px; }
+.kulma.rakentaja { width: 440px; --korkeus: 720px; --tiedot: 102px; --rivi: 64px; --rako: 5px; --selitys: 35px; --kasky: 40px; --kasky-2: 46px; }
 .kulma.rakentaja > .paneeli { min-height: var(--korkeus); }
+.kulma.rakentaja .vieritys { flex: 1 1 auto; }
+.kulma.rakentaja .taistelu { margin-top: auto; }
 .kulma.rakentaja > .paneeli > header { align-items: center; height: 28px; }
 .kulma.rakentaja > .paneeli > header h2 { white-space: nowrap; }
 .kulma.rakentaja .tiedot { height: var(--tiedot); overflow: hidden; }
@@ -365,6 +367,11 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.rakentaja > .paneeli > .kaskyt > div:not([hidden]) { display: contents; }
 .kulma.rakentaja > .paneeli > .kaskyt .koti:not(.toisto) { flex-direction: row; gap: 6px; }
 .kulma.rakentaja .jonolista li:not(:last-child)::after { white-space: nowrap; }
+/* Käskyillä on kiinteät paikat (command-grid.ts): 206 saraketta, ja napin reunukset tekevät välit */
+.kulma.rakentaja > .paneeli > .kaskyt.vakio { display: grid; grid-template: var(--kasky) var(--kasky-2) var(--kasky) var(--kasky) / repeat(206, minmax(0, 1fr)); column-gap: 0; margin-inline: -2px; }
+.kulma.rakentaja > .paneeli > .kaskyt.vakio button { min-width: 0; min-height: 0; margin-inline: 2px; padding-inline: 2px; }
+.kulma.rakentaja > .paneeli > .kaskyt.vakio .toisto { font-size: 11.5px; line-height: 1.05; letter-spacing: -.2px; }
+.kulma.rakentaja > .paneeli > .kaskyt.vakio .toisto .arvo { font-size: 11.5px; }
 /* Kuningas ja työläiset yhdessä: vierekkäin samalla rivillä */
 .kulma.rakentaja .lajit:has(.lajirivi:not([hidden]) ~ .lajirivi:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .kulma.rakentaja .lajit:has(.lajirivi:not([hidden]) ~ .lajirivi:not([hidden])) :is(.statsit, .solut) { display: none; }
@@ -378,6 +385,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 #ui .rakenna .osto .vajaa { color: var(--punainen); font-weight: 700; }
 .rakenna .osto[aria-disabled='true']:has(.vajaa) > .ostohinta { opacity: 1; }
 .valilehdet button { white-space: nowrap; }
+#ui .valilehdet .pelimuste[aria-pressed='true'] { font-weight: 400; -webkit-text-stroke: .45px currentColor; } /* lihavointi, joka ei levennä nappia eikä siirrä muita välilehtiä */
 .kulma.rakentaja > .paneeli > .kaskyt .toisto { flex-basis: 112px; }
 .rakenna .ostot { grid-auto-rows: var(--rivi); gap: var(--rako); }
 .rakenna .osto { min-height: 0; }
@@ -386,7 +394,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .rakenna .valittu .hinta { display: inline-flex; vertical-align: top; height: calc(var(--selitys) / 2); font-size: inherit; }
 .rakenna .valittu .kuvake svg { width: 14px; height: 14px; }
 /* Matalampi ikkuna: kolme saraketta ja matalammat käskyt */
-.kulma.tiivein-1 { --korkeus: 598px; --tiedot: 100px; --rivi: 59px; --rako: 4px; --selitys: 30px; }
+.kulma.tiivein-1 { --korkeus: 598px; --tiedot: 100px; --rivi: 59px; --rako: 4px; --selitys: 30px; --kasky: 34px; --kasky-2: 38px; }
 .kulma.tiivein-1 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kulma.tiivein-1 .rakenna:not(.yksi) .osto { padding: 2px 3px 4px; gap: 0 3px; line-height: 1.05; }
 .kulma.tiivein-1 .rakenna:not(.yksi) .osto > .kuva { width: 28px; height: 29px; }
@@ -395,7 +403,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-1 > .paneeli > .kaskyt { gap: 4px; }
 .kulma.tiivein-1 > .paneeli > .kaskyt button { min-height: 34px; padding: 3px 4px 7px; font-size: 13px; }
 /* Matalin ikkuna: neljä saraketta, nimi koko napin levyisenä, ja arvot otsikon rivillä */
-.kulma.tiivein-2 { --korkeus: 397px; --tiedot: 43px; --rivi: 51px; --selitys: 26px; }
+.kulma.tiivein-2 { --korkeus: 397px; --tiedot: 43px; --rivi: 51px; --selitys: 26px; --kasky: 29px; --kasky-2: 37px; }
 .kulma.tiivein-2 .rakenna .ostot:not(.yksin) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto { grid-template: 24px 19px / minmax(0, 16px) minmax(max-content, 1fr); padding: 1px 3px 3px; gap: 0 2px; }
 .kulma.tiivein-2 .rakenna:not(.yksi) .osto > .nimi { grid-area: 1 / 1 / 2 / 3; width: 0; min-width: 100%; align-self: center; font-size: 11.5px; line-height: 12px; }

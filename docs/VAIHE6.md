@@ -1112,7 +1112,7 @@ Kaikki kolme loppumittausta pelattiin ennen kuin vaikean ensimmäisen sota-aluks
 
 **Julkaistava yhdistelmä** (FFA, samat rodut, kartta ja aikaraja, uudet siemenet j9-f0–f11): main d7d338e vastaan julkaisu-9 (7eb0905), jossa ovat nämä ostot, bugijahti-19, designer-20 ja siistija-14. Raja kirjattiin ennen otteluita: julkaisu-9 ratkaisee enintään 2 ottelua vähemmän kuin main. Main ratkaisi 12/12 ja julkaisu-9 11/12, joten raja täyttyi. Niissä 11 ottelussa, jotka ratkesivat kummallakin, keskikesto oli mainissa 39,5 ja julkaisu-9:llä 38,2 minuuttia.
 
-- **j9-f5** jäi julkaisu-9:llä ratkeamatta (mainissa 35,2 min). Kulta loppui molemmilta jäljelle jääneiltä: minuutista 40 alkaen kummallakin on alle 70 kultaa. Toisen botin kartalla ei ole minuutista 40 alkaen yhtään vihollisen rakennusta, eikä se enää lähde hyökkäykseen. Sen oma laskuri näyttää 64 sotilasta minuutilla 45 ja 25 lopussa, mutta oikeasti elossa on 70 minuutilla 39 ja 55 lopussa. Ero syntyy, koska peli poistaa pelaajan tiedoista myöhässä olevan joukon, johon ei ole yhteyttä. Kulta jää 8:aan minuutista 36 loppuun, ja puuta kertyy 14 757. Botin 26 työläisestä yksikään ei louhi: kaivoksen 23,53 vasen yläruutu on sen kartalla tuntematon, joten se laskee kaivoksen paikan ruudun sivuun, ja keräyskäsky osuu nurmikolle ja raukeaa. Kaivos oli lisäksi ollut tyhjä jo minuutista 34, vaikka botin tiedoissa siinä oli yhä 6 500 kultaa.
+- **j9-f5** jäi julkaisu-9:llä ratkeamatta (mainissa 35,2 min). Kulta loppui molemmilta jäljelle jääneiltä: minuutista 40 alkaen kummallakin on alle 70 kultaa. Toisen botin kartalla ei ole minuutista 40 alkaen yhtään vihollisen rakennusta, eikä se enää lähde hyökkäykseen. Sen oma laskuri näyttää 64 sotilasta minuutilla 45 ja 25 lopussa, mutta oikeasti elossa on 70 minuutilla 39 ja 55 lopussa. Ero syntyy, koska peli poistaa pelaajan tiedoista myöhässä olevan joukon, johon ei ole yhteyttä. Kulta jää 8:aan minuutista 36 loppuun, ja puuta kertyy 14 757. Botin 26 työläisestä yksikään ei louhi: kaivoksen 23,53 vasen yläruutu on sen kartalla tuntematon, joten se laskee kaivoksen paikan ruudun sivuun, ja keräyskäsky osuu nurmikolle ja raukeaa. Kaivos oli lisäksi ollut tyhjä jo minuutista 34, vaikka botin tiedoissa siinä oli yhä 6 500 kultaa. Kaivoksen paikan virhe on korjattu (alla: Kaivos, josta on nähty vain osa).
 - **h4-f57** (testin `ai-ffa-end` vanha siemen): main 17,3 min, bugijahti-19 53,0 min, ostot ja julkaisu-9 eivät ratkea 60 minuutissa. Botit luulevat toistensa laajennuksia kodeiksi, eivätkä laajennuksen tuhouduttua enää hyökkää oikeaan kotiin. Sama vika on mainissa. Lisäksi kulta loppuu noin 40. minuutilla.
 - **Testin uusi siemen** on j9-f0: pienin, joka ratkeaa kummallakin ja jossa julkaisu-9 etsii paennutta kuningasta raunioilta yli minuutin (50,3 ja 47,7 min, etsintää 100 ja 453 sekuntia).
 
@@ -1549,3 +1549,53 @@ Kaikki rajat täyttyvät. Ensimmäinen maihinnousu ja ensimmäinen uusi saari tu
 
 - t13-s1–s8: ilman alusta pohja 4/16, korjaus 0/16. Ratkenneita 8/8 ja 7/8: t13-s2 päättyi pohjalla minuutilla 22,8 ja jäi korjauksella ratkeamatta. Syytä ei selvitetty.
 - laivasto1: noble laajensi tiheään (7 päärakennusta minuutilla 26), ja ensimmäinen alus tuli vasta minuutilla 34,3. Siksi `tests/ai-fleet.test.ts`:n oikea ottelu pelataan siemenellä laivasto5.
+
+## Kaivos, josta on nähty vain osa (24.12.2026)
+
+FFA-ottelussa j9-f5 (main d223279) botilta loppui kulta, ja 13 työläistä seisoi jouten yli 20 minuuttia, vaikka tunnetuissa kaivoksissa oli kultaa. Kaivoksen 23,53 vasen yläruutu oli botin kartalla tuntematon. Tekoäly piti ensimmäistä nähtyä kaivosruutua kulmana, joten se laski keskipisteen ruudun sivuun eikä löytänyt kaivoksen tietoja. Keräyskäsky osui kaivoksen viereen, ja sellainen käsky raukeaa ilman ilmoitusta. Botti antoi saman käskyn noin 325 kertaa minuutissa eikä kokeillut toista kaivosta (94,109), jossa oli vielä 2 100 kultaa.
+
+**Korjaus** (`src/ai/mines.ts`, `economy.ts`, `naval.ts`):
+
+- Kaivoksen paikka, koko ja kulta luetaan näkymän tiedoista, kun jokin kartan kaivosruutu kuuluu tunnettuun kaivokseen. Jos tietoja ei ole, vierekkäiset kaivosruudut ovat sama kaivos.
+- Keräyskäsky annetaan aina ruutuun, joka on omalla kartalla kaivosta. Etäisyydet ja rakennuspaikat lasketaan yhä keskipisteestä.
+- Jos työläinen seisoo paikallaan kuuden peräkkäisen keräyskäskyn jälkeen, se ei yritä samaan kaivokseen kahteen minuuttiin vaan kokeilee muuta. Laskuri on työläiskohtainen, joten yhden jumi ei sulje kaivosta muilta.
+- Sama päättely koskee kultaa etsiviä työläisiä, laajennuksen paikkaa ja laivaston saarikartoitusta.
+
+Testi `tests/ai-mine-corner.test.ts` toistaa tilanteen: kaikki kahdeksan kohtaa olivat punaisia ennen korjausta.
+
+**Mittaus** mainia daf44e9 vastaan (korjaus c0e9357, rajat kirjattu ennen otteluita, siemenet uusia):
+
+| Mittari | main | korjaus | raja |
+|---|---|---|---|
+| FFA, kolme vaikeaa, k9-f0–f11: ratkesi 60 minuutissa | 11/12 | 11/12 | enintään 1 vähemmän |
+| Samat ottelut: kultajumeja (kulta alle 100, kukaan ei louhi, tunnetuissa kaivoksissa yli 1 000, vähintään kaksi 5 minuutin välein otettua näytettä) | 1 | 1 | ei enempää |
+| Uusi vanhaa vastaan, vaikea, k9-m0–m7 ja k9-s0–s7 | 9 voittoa | 6 voittoa | uusi vähintään 40 % ratkenneista |
+| Päärakennuksia 14 minuutissa, Manner, k9-l0–l11 | 3,33 | 3,33 | enintään 0,25 vähemmän |
+
+Kaikki rajat täyttyvät, mutta vastakkaisottelut täsmälleen rajalla: 6/15 on 40,0 %, ja yksi ottelu jäi ratkeamatta. Viidessätoista ottelussa ero on kohinan rajoissa, joten mittaus ei osoita korjauksen parantavan eikä huonontavan voittoja. FFA:ssa main jätti ratkeamatta k9-f1:n ja korjaus k9-f7:n. Kymmenen ottelua ratkesi kummallakin: ne kestivät mainissa keskimäärin 40,9 ja korjauksella 44,5 minuuttia (+9 %). Viisi kesti yhtä kauan, kolme pidempään ja kaksi lyhyemmän ajan. Kestolle ei ollut rajaa, eikä näin pieni otos todista hidastumista.
+
+**32 vastakkaisottelua lisää** (k9-m8–m23 ja k9-s8–s23, sama raja kirjattu ennen ajoa): korjattu voitti 14, vanha 17 ja yksi jäi ratkeamatta, eli 45,2 % (raja 40 %). Kaikista 48 ottelusta korjattu voitti 20 ratkenneesta 46:sta (43,5 %). Rinnalla pelattiin sama ottelu niin, että kumpikin puoli oli vanha botti:
+
+- Korjaus muutti ottelun kulkua 5 ottelussa 32:sta (m9, m16, s17, s20 ja s21). Muut 27 olivat joka sekunnilla samat ilman korjausta, joten niiden voitot eivät kerro korjauksesta mitään.
+- Noissa viidessä voitti sama puoli myös ilman korjausta. Korjaus ei siis vaihtanut yhdenkään 32 ottelun voittajaa, ja alle 50 %:n osuus johtuu siemenistä ja puolista.
+- Kaivos, jonka vasen yläruutu oli näkemättä, oli korjatun botin tiedossa 10 ottelussa, mutta työläinen lähetettiin sellaiseen vain yhdessä. Kaivoksen vaihto turhien käskyjen jälkeen tapahtui yhdessä. Vika on siis kaksintaisteluissa harvinainen.
+
+**j9-f5 korjauksella** (09d0174 haaran 34 välivaiheen päällä) ratkesi 29,5 minuutissa. Se ei todista korjausta, koska ottelu kulki alusta asti eri tavalla eikä samaa tilannetta syntynyt.
+
+**Testin siemen:** `ai-ffa-end`in j9-f0 ei ratkea korjauksella 60 minuutissa. Pelaajan 2 kulta ja tunnetut kaivokset ovat lopussa minuutilla 35. Pelaajan 1 kulta loppuu minuuttien 40 ja 45 välillä, ja sen tuntemat kaivokset ovat tyhjiä minuutilla 50. Jumi ei siis ole sama vika. Uusi siemen on k9-f2. Siinä raunioilta etsitään korjauksella 186 sekuntia mutta mainissa ei lainkaan, eikä etsintä ylitä minuuttia kummallakin versiolla yhdelläkään näistä 12 siemenestä.
+
+**Jäljelle jäänyt kultajumi** (k9-f5, sama mainissa ja korjauksella): Brutelta loppuu kulta minuutilla 34, ja 25 työläistä hakkaa puuta loppuun asti, vaikka kaivoksessa 105,146 on tiedossa 5 760 kultaa. Botin tiedoissa kaivoksella on yhä viisi työläistä eli se on täynnä, eikä botti lähetä sinne ketään. Näkemättömän kaivoksen työläismäärä on viimeisen havainnon luku (`src/sim/belief.ts`), eikä se vanhene. Tämä on eri vika kuin kaivoksen kulma, eikä sitä korjattu tässä.
+
+## Paennut kuningas rakennettuna tilanteena (24.12.2026)
+
+FFA:ssa viimeisen vihollisen etsintä alkaa sen tuhotun kodin raunioilta (`fledFrom`, `src/ai/mind.ts`). Sääntöä vahti kokonainen kolmen vaikean ottelu, jonka piti ratketa ja jossa piti etsiä raunioilta yli minuutti. Ottelun kulku siirtyi melkein jokaisesta tekoälyn muutoksesta, joten siemen vaihtui viidesti (h4-f0 → f35 → f53 → f57 → j9-f0 → k9-f2), vaikka sääntö toimi.
+
+Uusi testi `tests/ai-ffa-fled.test.ts` rakentaa tilanteen oikeaan otteluun (Manner 166): p2 kaadetaan heti, ja p0:n vaikea botti saa valmiin armeijan, löytää p1:n kodin ja tuhoaa sen itse. Kuningas siirretään 16 ruudun päähän raunioista ennen kuin armeija näkee sen, ja kodin tuhon jälkeen armeija siirretään omaan kotiinsa. Armeijan pitää olla raunioilla 5 minuutissa ja voittaa 20 minuutissa.
+
+| Siemen | Raunioilla (min) | Voitto (min) | Ilman sääntöä |
+|---|---|---|---|
+| a1 | 0,7 | 10,9 | ensin tyhjään aloituspaikkaan 83,29, voitto 20,4 |
+| a3 | 1,4 | 10,2 | ei raunioille, kuningas löytyy muuten 10,0 minuutissa |
+| a7 | 2,3 | 6,0 | ei raunioille eikä voittoa 20 minuutissa |
+
+Kaikki kolme ovat punaisia, kun sääntö poistetaan. Siemen a4 jäi pois: armeija kulki raunioiden ohi 2,8 minuutissa myös ilman sääntöä. Vanha ottelu poistettiin tiedostosta `tests/ai-ffa-end.test.ts`. Testi vahtii vain etsinnän suuntaa. Se, ratkeaako FFA, mitataan sarjoilla.

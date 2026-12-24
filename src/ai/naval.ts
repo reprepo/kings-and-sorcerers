@@ -28,6 +28,7 @@ import { anchorage, createFleet, endSweep, escortVoyage, runFleet, shoreGate, sw
 import { MINUTE, SECOND, centreOf, distanceTo, gap, least, middle, openNear, pointOf, reachableNear, reaches, sum, tileAt, toward, trace, explore, type Field } from './geo';
 import { isleAt } from './isles';
 import { fieldFrom, foeBase, foeKing, foePower, foesNear, isGone, minute, order, ownCount, powerOf, ready, towersNear, unitCount, type Mind } from './mind';
+import { lodes } from './mines';
 import { SEA_TOWER, SPEED, flies, foodOf, hitsGround, hitsSea, isArmed, isSoldier, valueOf } from './stats';
 import { homeTroops, landed, waveCap, type SeaHooks, type War } from './war';
 
@@ -60,7 +61,7 @@ export function parted(m: Mind, a: Vec, b: Vec): boolean {
   return ia !== 0 && ia !== isleNear(m, b);
 }
 
-export interface MineSpot { at: Vec; gold: number; big: boolean }
+export interface MineSpot { at: Vec; dig: Vec; gold: number; big: boolean }
 export interface IsleInfo {
   id: number; tiles: number; centre: Vec;
   mines: MineSpot[];      // tunnetut kaivokset, joissa on kultaa (tuntematon määrä = täysi)
@@ -83,8 +84,6 @@ export function survey(m: Mind): IsleInfo[] {
   if (old && old.version === is.version && m.tick - old.tick < 4 * SECOND) return old.list;
   const N = m.mapSize, list: IsleInfo[] = [], sx = new Float64Array(is.count + 1), sy = new Float64Array(is.count + 1);
   for (let i = 1; i <= is.count; i++) list[i] = { id: i, tiles: is.tiles[i], centre: { x: 0, y: 0 }, mines: [], forest: 0, mains: 0, readyMains: 0, foe: 0, foeMain: false, ally: false, beach: [] };
-  const gold = new Map<number, number>();
-  for (const o of m.v.mines) gold.set(o.tile, o.gold);
   const sea = (j: number): boolean => is.walk[j] === T.WATER || is.walk[j] === T.ICE;
   for (let t = 0; t < is.id.length; t++) {
     const id = is.id[t];
@@ -92,11 +91,11 @@ export function survey(m: Mind): IsleInfo[] {
     const x = t % N, y = (t - x) / N, info = list[id], k = m.land[t];
     sx[id] += x + 0.5; sy[id] += y + 0.5;
     if (k === T.FOREST) info.forest++;
-    else if (k === T.MINE) {
-      if ((x > 0 && m.land[t - 1] === T.MINE) || (y > 0 && m.land[t - N] === T.MINE)) continue; // vain vasen yläkulma
-      const size = x + 2 < N && m.land[t + 2] === T.MINE ? 3 : 2, g = gold.get(t) ?? (size === 3 ? 20000 : 5000);
-      if (g > 0) info.mines.push({ at: { x: x + size / 2, y: y + size / 2 }, gold: g, big: size === 3 });
-    } else if (k === T.GRASS && ((x > 0 && sea(t - 1)) || (x < N - 1 && sea(t + 1)) || (y > 0 && sea(t - N)) || (y < N - 1 && sea(t + N)))) info.beach.push(t);
+    else if (k === T.GRASS && ((x > 0 && sea(t - 1)) || (x < N - 1 && sea(t + 1)) || (y > 0 && sea(t - N)) || (y < N - 1 && sea(t + N)))) info.beach.push(t);
+  }
+  for (const o of lodes(m)) {
+    const id = is.id[tileAt(o.dig, N)], big = o.size === 3, g = o.info?.gold ?? (big ? 20000 : 5000);
+    if (id > 0 && g > 0) list[id].mines.push({ at: o.at, dig: o.dig, gold: g, big });
   }
   for (let i = 1; i <= is.count; i++) list[i].centre = { x: sx[i] / Math.max(1, is.tiles[i]), y: sy[i] / Math.max(1, is.tiles[i]) };
   for (const b of m.v.buildings) {
@@ -821,7 +820,7 @@ function relocate(m: Mind, nav: Naval, home: number): boolean {
   if (fleet.length === 0) return true;
   const mine = least(target.mines, (o) => gap(o.at, m.home))!;
   const drop = landings(m, target.id, 1, mine.at, (p) => gap(p, mine.at));
-  if (embark(m, nav, 'settle', spare.slice(0, move), fleet.slice(0, 1), { isle: target.id, goal: mine.at, drop }, () => [{ kind: 'gather', points: [mine.at] }])) nav.stats.settles++;
+  if (embark(m, nav, 'settle', spare.slice(0, move), fleet.slice(0, 1), { isle: target.id, goal: mine.at, drop }, () => [{ kind: 'gather', points: [mine.dig] }])) nav.stats.settles++;
   return true;
 }
 
@@ -832,11 +831,12 @@ function relocate(m: Mind, nav: Naval, home: number): boolean {
  */
 function rehome(m: Mind, nav: Naval): boolean {
   const list = survey(m), own = ownIsles(m), busy = busyIds(nav);
-  const room = (isle: number): { at: Vec; free: number } | null => {
-    let best: { at: Vec; free: number } | null = null;
-    for (const o of m.v.mines) {
-      const at = { x: o.x + (o.size ?? 2) / 2, y: o.y + (o.size ?? 2) / 2 }, free = o.maxWorkers - o.workers;
-      if (o.gold > 0 && free > 0 && isleOf(m, at) === isle && (!best || free > best.free)) best = { at, free };
+  interface Room { at: Vec; dig: Vec; free: number }
+  const room = (isle: number): Room | null => {
+    let best: Room | null = null;
+    for (const { at, dig, info } of lodes(m)) {
+      const free = info ? info.maxWorkers - info.workers : 0;
+      if (info && info.gold > 0 && free > 0 && isleOf(m, at) === isle && (!best || free > best.free)) best = { at, dig, free };
     }
     return best;
   };
@@ -844,7 +844,7 @@ function rehome(m: Mind, nav: Naval): boolean {
     const idle = m.workers.filter((u) => u.live && u.job === null && (u.state === 'idle' || u.state === 'blocked') && !u.aboard && !u.carrying && !busy.has(u.id) && isleOf(m, u) === from);
     if (idle.length < 2) continue;
     const at = middle(idle);
-    let target: { isle: number; mine: { at: Vec; free: number } } | null = null, cost = Infinity;
+    let target: { isle: number; mine: Room } | null = null, cost = Infinity;
     for (const i of list) {
       if (!i || i.id === from || !own.has(i.id) || i.readyMains === 0 || i.foe > 0 || m.idleIsles.includes(i.id)) continue;
       const mine = room(i.id), c = mine ? gap(i.centre, at) : Infinity;
@@ -853,8 +853,8 @@ function rehome(m: Mind, nav: Naval): boolean {
     if (!target) continue;
     const fleet = freeShips(m, nav, at);
     if (fleet.length === 0) return false;
-    const mine = target.mine.at, drop = landings(m, target.isle, 1, mine, (p) => gap(p, mine));
-    return embark(m, nav, 'settle', idle.slice(0, Math.min(CAPACITY, target.mine.free + 2)), fleet.slice(0, 1), { isle: target.isle, goal: mine, drop }, () => [{ kind: 'gather', points: [mine] }]) !== null;
+    const { at: mine, dig } = target.mine, drop = landings(m, target.isle, 1, mine, (p) => gap(p, mine));
+    return embark(m, nav, 'settle', idle.slice(0, Math.min(CAPACITY, target.mine.free + 2)), fleet.slice(0, 1), { isle: target.isle, goal: mine, drop }, () => [{ kind: 'gather', points: [dig] }]) !== null;
   }
   return false;
 }
