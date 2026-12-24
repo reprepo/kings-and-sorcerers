@@ -1392,3 +1392,20 @@ Samalla korjattiin, että sama telakka saattoi saada kaksi tilausta samalla kier
 - päärakennuksia minuutilla 26 keskimäärin enintään 0,5 vähemmän kuin pohjassa.
 
 Alun perin siemeniä oli kahdeksan (sota0–7) ja raja 1/16. Mittaus laajennettiin, kun pohja oli pelattu mutta korjauksella ei vielä yhtään ottelua: pohjassakin vain 1/16 jäi ilman alusta, joten kahdeksan siementä ei olisi näyttänyt korjauksen hyötyä.
+
+**Loppumittaus** (sota0–15, 16 ottelua kummallakin). Pohja on main 080be1a, ja korjaus eroaa siitä vain tällä säännöllä. Pohja pelattiin uudestaan, koska main muutti kesken työn tekoälyn laivoja.
+
+| | Pohja | Korjaus | Raja |
+|---|---|---|---|
+| Ilman sota-alusta minuutilla 26 | 5/32 | 0/32 | enintään 2/32 |
+| Ensimmäinen alus, mediaani (min) | 13,4 | 11,6 | – |
+| Ensimmäinen alus viimeistään minuutilla 15 | 18/32 | 30/32 | – |
+| Ratkenneita 60 minuutissa | 13/16 | 13/16 | vähintään pohjan verran |
+| Päärakennuksia minuutilla 26 | 5,03 | 4,94 | enintään 0,5 vähemmän |
+
+Kaikki rajat täyttyvät. Ensimmäinen maihinnousu ja ensimmäinen uusi saari tulivat kummallakin samalla minuutilla. Siemenillä sota0 ja sota1 ottelu ei ratkennut kummallakaan, sota10 ratkesi vain korjauksella ja sota15 vain pohjalla.
+
+**Kehityssiemenet** pelattiin ennen mainin yhdistämistä ja ennen ruokavarauksen ehtoa.
+
+- t13-s1–s8: ilman alusta pohja 4/16, korjaus 0/16. Ratkenneita 8/8 ja 7/8: t13-s2 päättyi pohjalla minuutilla 22,8 ja jäi korjauksella ratkeamatta. Syytä ei selvitetty.
+- laivasto1: noble laajensi tiheään (7 päärakennusta minuutilla 26), ja ensimmäinen alus tuli vasta minuutilla 34,3. Siksi `tests/ai-fleet.test.ts`:n oikea ottelu pelataan siemenellä laivasto5.
