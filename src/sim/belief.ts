@@ -532,15 +532,21 @@ function queueEnd(w: World, b: Belief, g: Ghost): { at: Vec; ticks: number } {
  * Jonoon lisätty käsky (Shift) toiselle saarelle: lautta kutsutaan sinne, missä joukot ovat aiempien käskyjensä jälkeen, ja se odottaa heitä
  * noutorannassa. Jos sama ryhmä menee jo lautalla, se jatkaa samalla. Palauttaa ne, jotka eivät lauttaa tarvitse tai saaneet.
  */
-function queueFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec, steps: QueueStep[], goal: Vec, group: Ghost[]): Ghost[] {
-  const map = planningMap(b), ends = new Map(group.filter((g) => !g.thrall && !isCarrier(g.kind)).map((g) => [g.id, queueEnd(w, b, g)]));
+function queueFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec, steps: QueueStep[], goal: Vec, chosen: Ghost[]): Ghost[] {
+  const map = planningMap(b);
+  if (isSea(map[tileOf(goal, w.mapSize)]!)) return chosen;
+  // Kyydissä olevien valinta osuu heidän lauttaansa: käsky koskee matkustajia, kuten tavallinen klikkaus maalle.
+  const group = [...new Set(chosen.flatMap((g) => (ferrying(w, b, g) ? cargoOf(w, b, g).flatMap((id) => b.ghosts.get(id) ?? []).filter((p) => steps.some((one) => willDo(p.kind, p.thrall, one))) : [g])))];
+  const ends = new Map(group.filter((g) => !g.thrall && !isCarrier(g.kind)).map((g) => [g.id, queueEnd(w, b, g)]));
   const riders: Rider[] = group.flatMap((g) => { const e = ends.get(g.id); return e ? [{ id: g.id, kind: g.kind, x: e.at.x, y: e.at.y }] : []; });
   const carriers: Carrier[] = [], own = new Set<number>();
   for (const c of b.ghosts.values()) {
     if (!ownCarrier(c)) continue;
-    const last = legsOf(w, b, c).at(-1), mine = last?.riders?.ids.some((id) => ends.has(id));
+    // Kaukaisen lautan meneillään oleva purku on sen matkassa (trip), ei jonossa.
+    const last = legsOf(w, b, c).at(-1), far = !last && lifting(b, c), drop = far ? c.trip!.dest : last?.dest;
+    const mine = far ? cargoOf(w, b, c).some((id) => ends.has(id)) : !!last?.riders?.ids.some((id) => ends.has(id));
     // Keräämään menevien lautta jää heidän sukkulakseen: sitä ei viedä pois.
-    if (mine && !riders.some((r) => legsOf(w, b, b.ghosts.get(r.id)!).some((s) => s.gather))) { own.add(c.id); carriers.push({ id: c.id, kind: c.kind, x: last!.dest.x, y: last!.dest.y, own: true }); }
+    if (mine && !riders.some((r) => legsOf(w, b, b.ghosts.get(r.id)!).some((s) => s.gather))) { own.add(c.id); carriers.push({ id: c.id, kind: c.kind, x: drop!.x, y: drop!.y, own: true }); }
     else if (!mine && freeCarrier(w, b, c, false)) carriers.push(riderOf(w, b, c));
   }
   const plan = planFerry(map, goal, riders, carriers);
@@ -548,7 +554,7 @@ function queueFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec
   const left = plan.noShore ? plan.stranded : joinFerry(w, b, given, steps, goal, plan.stranded);
   if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
   callFerries(w, b, given, spec, steps, plan.trips, goal, { ends, own });
-  const riding = new Set([...plan.trips.flatMap((t) => t.riders), ...plan.stranded.filter((r) => !left.includes(r))].map((r) => r.id));
+  const riding = new Set([...plan.trips.flatMap((t) => [t.carrier, ...t.riders]), ...plan.stranded.filter((r) => !left.includes(r))].map((r) => r.id));
   return group.filter((g) => !riding.has(g.id));
 }
 

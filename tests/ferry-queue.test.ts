@@ -72,4 +72,20 @@ describe('Shift-käsky toiselle saarelle', () => {
     expect(said(a, 'ferryComing')).toBe(0);
     a.until(() => near(us, FAR), 90 * TPS); a.until(() => near(us, NEAR), 90 * TPS);
   });
+  it('laiva on itse mukana valinnassa: se vie joukot saarelta toiselle eikä lähde tyhjänä edeltä', () => {
+    const { a, us, ids } = stage(), ship = a.w.units.find((u) => u.kind === 'transportShip')!, all = [...ids, ship.id];
+    a.command({ unitIds: all, points: [B], append: true, ferry: true });
+    a.command({ unitIds: all, points: [C], append: true, ferry: true });
+    a.command({ unitIds: all, points: [NEAR], append: true, ferry: true });
+    expect(said(a, 'noFreeCarrier')).toBe(0);
+    a.until(() => near(us, B, 9), 200 * TPS); a.until(() => near(us, C, 9), 400 * TPS); a.until(() => near(us, NEAR), 500 * TPS);
+  });
+  for (const pick of ['joukot', 'laiva'] as const) it(`lautta on merellä yhteyden ulkopuolella, ja valittuna on ${pick}: sama lautta jatkaa seuraavalle saarelle`, () => {
+    const { a, us, ids } = stage(), ship = a.w.units.find((u) => u.kind === 'transportShip')!;
+    a.command({ unitIds: ids, points: [B], ferry: true });
+    a.until(() => ship.cargo.length === 3 && !a.b.ghosts.get(ship.id)!.live, 120 * TPS);
+    a.command({ unitIds: pick === 'laiva' ? [ship.id] : ids, points: [C], append: true, ferry: true }); a.run(2);
+    expect(said(a, 'noFreeCarrier')).toBe(0);
+    a.until(() => near(us, C), 600 * TPS);
+  });
 });
