@@ -1585,3 +1585,17 @@ Kaikki rajat täyttyvät, mutta vastakkaisottelut täsmälleen rajalla: 6/15 on 
 **Testin siemen:** `ai-ffa-end`in j9-f0 ei ratkea korjauksella 60 minuutissa. Pelaajan 2 kulta ja tunnetut kaivokset ovat lopussa minuutilla 35. Pelaajan 1 kulta loppuu minuuttien 40 ja 45 välillä, ja sen tuntemat kaivokset ovat tyhjiä minuutilla 50. Jumi ei siis ole sama vika. Uusi siemen on k9-f2. Siinä raunioilta etsitään korjauksella 186 sekuntia mutta mainissa ei lainkaan, eikä etsintä ylitä minuuttia kummallakin versiolla yhdelläkään näistä 12 siemenestä.
 
 **Jäljelle jäänyt kultajumi** (k9-f5, sama mainissa ja korjauksella): Brutelta loppuu kulta minuutilla 34, ja 25 työläistä hakkaa puuta loppuun asti, vaikka kaivoksessa 105,146 on tiedossa 5 760 kultaa. Botin tiedoissa kaivoksella on yhä viisi työläistä eli se on täynnä, eikä botti lähetä sinne ketään. Näkemättömän kaivoksen työläismäärä on viimeisen havainnon luku (`src/sim/belief.ts`), eikä se vanhene. Tämä on eri vika kuin kaivoksen kulma, eikä sitä korjattu tässä.
+
+## Paennut kuningas rakennettuna tilanteena (24.12.2026)
+
+FFA:ssa viimeisen vihollisen etsintä alkaa sen tuhotun kodin raunioilta (`fledFrom`, `src/ai/mind.ts`). Sääntöä vahti kokonainen kolmen vaikean ottelu, jonka piti ratketa ja jossa piti etsiä raunioilta yli minuutti. Ottelun kulku siirtyi melkein jokaisesta tekoälyn muutoksesta, joten siemen vaihtui viidesti (h4-f0 → f35 → f53 → f57 → j9-f0 → k9-f2), vaikka sääntö toimi.
+
+Uusi testi `tests/ai-ffa-fled.test.ts` rakentaa tilanteen oikeaan otteluun (Manner 166): p2 kaadetaan heti, ja p0:n vaikea botti saa valmiin armeijan, löytää p1:n kodin ja tuhoaa sen itse. Kuningas siirretään 16 ruudun päähän raunioista ennen kuin armeija näkee sen, ja kodin tuhon jälkeen armeija siirretään omaan kotiinsa. Armeijan pitää olla raunioilla 5 minuutissa ja voittaa 20 minuutissa.
+
+| Siemen | Raunioilla (min) | Voitto (min) | Ilman sääntöä |
+|---|---|---|---|
+| a1 | 0,7 | 10,9 | ensin tyhjään aloituspaikkaan 83,29, voitto 20,4 |
+| a3 | 1,4 | 10,2 | ei raunioille, kuningas löytyy muuten 10,0 minuutissa |
+| a7 | 2,3 | 6,0 | ei raunioille eikä voittoa 20 minuutissa |
+
+Kaikki kolme ovat punaisia, kun sääntö poistetaan. Siemen a4 jäi pois: armeija kulki raunioiden ohi 2,8 minuutissa myös ilman sääntöä. Vanha ottelu poistettiin tiedostosta `tests/ai-ffa-end.test.ts`. Testi vahtii vain etsinnän suuntaa. Se, ratkeaako FFA, mitataan sarjoilla.
