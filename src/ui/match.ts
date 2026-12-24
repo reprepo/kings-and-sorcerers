@@ -63,7 +63,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, shoreLegs, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, shoreLegs, stepLabel, stepPlace, takesFerry, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -2172,8 +2172,13 @@ export class Match {
     this.cancelAim();
     if (this.tutorial && steps.length >= 2) this.tutorial.notifyTutorial('queue');
     const units = this.units(), N = this.mapSize;
-    const legs = steps.length > 1 && this.view.mapKind === 'archipelago' ? shoreLegs(units, steps, Uint8Array.from({ length: N * N }, (_, i) => this.knownAt(i % N, Math.floor(i / N)))) : [steps];
+    const legs = steps.length > 1 && this.view.mapKind === 'archipelago' ? shoreLegs(units, steps, this.knownMap()) : [steps];
     this.send(legs.flatMap((leg) => buildSpecs(units, leg, true, N)));
+  }
+  /** Pelaajan tuntema maasto ruuduittain saarten vertailuun (queue.ts). */
+  private knownMap(): Uint8Array {
+    const N = this.mapSize;
+    return Uint8Array.from({ length: N * N }, (_, i) => this.knownAt(i % N, Math.floor(i / N)));
   }
   clearQueue(): void { if (this.collected.length) this.cancelAim(); }
 
@@ -2526,7 +2531,8 @@ export class Match {
     if (key === this.previewKey) return;
     this.previewKey = key;
     const whole = this.game.planRoute(to.map((u) => u.id), points);
-    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to));
+    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to))
+      && !(this.view.mapKind === 'archipelago' && takesFerry(to, points.slice(0, -1), last, this.knownMap()));
     const path = before.length ? pathFrom(whole, before[before.length - 1]!) : whole;
     this.overlay.preview = path.length ? { path, kind: last.type === 'attack' || last.type === 'fight' ? last.type : 'move' } : null;
   }

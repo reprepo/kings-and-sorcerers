@@ -1,6 +1,6 @@
 // Käskyjono: Shift pohjassa annetut käskyt kerätään ja lähetetään yhdessä. Puhdas logiikka, ei DOMia.
 import { getLang, tr } from '../i18n';
-import { BUILDINGS, isPointSpell, isShip } from '../sim/data';
+import { BUILDINGS, canBoard, canRow, isPointSpell, isShip } from '../sim/data';
 import { sameShore } from '../sim/ferry';
 import { flies } from '../sim/units';
 import { MAP_SIZE, overlaps, type BuildingKind, type CommandSpec, type OwnView, type PlaceResult, type PlannedBuildView, type QueueStep, type Resources, type RouteView, type Vec } from '../sim/types';
@@ -116,6 +116,19 @@ export function shoreLegs(units: readonly OwnView[], steps: readonly Step[], map
     else legs.push([s]);
   });
   return legs;
+}
+
+/** Käskyt, joiden kohteeseen lautta vie (belief.ts, FERRY_KINDS). Partiointi, kyytiin nousu, loitsut ja laivojen omat käskyt eivät kutsu sitä. */
+const FERRIED: ReadonlySet<StepIntent['type']> = new Set(['move', 'fight', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'follow']);
+/**
+ * Viekö käsky maajoukot saarelta toiselle, jolloin se kutsuu lautan. Silloin maata pitkin laskettu reitti ei kerro, pääseekö perille:
+ * vapaan laivan tai rannan puute selviää, kun käsky lähtee. stops = jonon aiemmat kohteet, map = pelaajan tuntema maasto.
+ */
+export function takesFerry(units: readonly OwnView[], stops: readonly Vec[], last: StepIntent, map: Uint8Array): boolean {
+  const to = stepPlace(last), riders = units.filter((u) => !u.thrall && canBoard(u.kind) && !flies(u.kind) && !canRow(u.kind));
+  if (!FERRIED.has(last.type) || !riders.length || !sameShore(map, to, to)) return false; // vesi ja tuntematon eivät ole minkään saaren rantaa
+  if (last.type === 'follow' && (isShip(last.targetKind) || flies(last.targetKind))) return false; // laivan ja lentävän luo lautta ei vie
+  return [...riders, ...stops].some((p) => !sameShore(map, p, to));
 }
 
 /**
