@@ -89,4 +89,57 @@ describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
     }
     expect(bad).toEqual([]);
   }, 300_000);
+  /** Lähettää jonon ja palauttaa viejät käskyjen järjestyksessä. */
+  const sendAll = (a: Arena, us: Unit[], ps: Vec[], count: number): Unit[] => {
+    for (const p of ps) a.command({ unitIds: us.map((u) => u.id), points: [p], append: true, ferry: true });
+    const out = (): Unit[] => a.w.units.filter((u) => !u.dead && u.courier !== null && u.courier.sentAt >= 0 && !u.courier.home);
+    a.until(() => out().length === count, 20 * TPS);
+    return out().sort((p, q) => p.courier!.order.seq - q.courier!.order.seq);
+  };
+  const place = (u: Unit, p: Vec): void => { u.x = p.x; u.y = p.y; u.goal = null; };
+  const forShip = (m: Unit, ship: Unit): boolean => m.courier!.todo[0]!.id === ship.id;
+  // Katselmuksen löytö 24.12.: seuraavan matkan käskyn ensin saanut laiva lähti tyhjänä, ja joukko lähti kävelemään kohti toisen saaren rantaa.
+  for (const who of ['laivan', 'joukon', 'kummankin'] as const) it(`${who} ensimmäinen viejä on 30 s myöhässä: laiva ja joukko odottavat sitä, ja jono tehdään loppuun`, () => {
+    const { a, us, ship } = afar(docks[0][1]), sent = sendAll(a, us, [C, HOME], 4);
+    const slow = sent.slice(0, 2).filter((m) => who === 'kummankin' || forShip(m, ship) === (who === 'laivan')), at = slow.map((m) => ({ x: m.x, y: m.y }));
+    expect(slow.length).toBe(who === 'kummankin' ? 2 : 1);
+    for (let t = 0; t < 30 * TPS; t++) { slow.forEach((m, i) => place(m, at[i]!)); a.run(1); }
+    const all = (p: Vec, r: number): boolean => us.every((u) => !u.dead && !u.aboard && dist(u, p) < r);
+    a.until(() => all(C, 9), 300 * TPS); a.until(() => all(HOME, 7), 400 * TPS);
+  });
+  for (const tells of ['viejä palaa', 'viejä kaatuu, ja yhteys palautuu']) it(`laiva on jo merellä, kun ensimmäinen käsky tulee: kohta jää väliin, ja pelaaja kuulee siitä, kun ${tells}`, () => {
+    const { a, us, ship } = afar(docks[0][1]), sent = sendAll(a, us, [B, C], 3).filter((m) => !forShip(m, ship)), first = sent[0]!, at = { x: first.x, y: first.y };
+    const told = (): number[] => a.b.log.flatMap((l) => (l.msg?.k === 'orderMissed' ? [l.msg.count] : []));
+    a.until(() => { place(first, at); return ship.cargo.length === 3 && ship.y > 45; }, 200 * TPS);
+    a.until(() => { if (us.some((u) => !u.received.has(first.courier!.order.seq))) place(first, { x: ship.x + 0.5, y: ship.y }); return first.courier!.home; }, 20 * TPS);
+    expect(told()).toEqual([]); // tieto on vasta viejällä ja joukolla
+    if (tells === 'viejä palaa') { a.until(() => told().length > 0, 200 * TPS); expect(first.courier).toBe(null); }
+    else {
+      first.hp = 0; first.dead = true;
+      a.until(() => us.every((u) => !u.aboard && dist(u, C) < 9), 200 * TPS); expect(told()).toEqual([]);
+      const k = a.me.king; k.x = k.post.x = 66.5; k.y = k.post.y = 64.5; a.run(3);
+    }
+    expect(told()).toEqual([3]);
+    a.until(() => us.every((u) => !u.aboard && dist(u, C) < 9), 200 * TPS); a.run(100 * TPS); expect(told()).toEqual([3]);
+  });
+  // Katselmuksen löydöt 24.12.
+  for (const [what, two] of [['joukko kaatuu viejän käynnin jälkeen: viejä kertoo silti, mitä se tietää, eikä sen vaikeneminen paljasta kuolemaa', false], ['kaksi kohtaa jää väliin: kummastakin kerrotaan kerran', true], ['väärennetty käsky: omistaja kuulee sen, mitä hänen oma käskynsä olisi saanut aikaan', false]] as const) it(what, () => {
+    const { a, us, ship } = afar(docks[0][1]), ps = two ? [B, { x: 72.5, y: 36.5 }, C] : [B, C];
+    const men = sendAll(a, us, ps, ps.length + 1).filter((m) => !forShip(m, ship)), slow = men.slice(0, ps.length - 1), at = slow.map((m) => ({ x: m.x, y: m.y }));
+    const told = (): number[] => a.b.log.flatMap((l) => (l.msg?.k === 'orderMissed' ? [l.msg.count] : []));
+    const jobs = slow.map((m) => m.courier!);
+    a.until(() => { slow.forEach((m, n) => place(m, at[n]!)); return ship.cargo.length === 3 && ship.y > 45; }, 200 * TPS);
+    if (what.startsWith('väärennetty')) {
+      const c = jobs[0]!;
+      c.forged = { ...c.order, append: false, steps: c.order.steps.map((q) => ({ ...q })) };
+      a.w.forgeries.push({ thing: c, delivered: false } as never);
+    }
+    a.until(() => { slow.forEach((m, n) => { if (!jobs[n]!.home) place(m, { x: ship.x + 0.5, y: ship.y }); }); return jobs.every((c) => c.home); }, 20 * TPS);
+    expect(jobs.map((c) => c.reports.map((r) => [r.missed, r.queue.some((q) => q.seq === c.order.seq)]))).toEqual(jobs.map(() => us.map(() => [true, false])));
+    if (what.startsWith('joukko')) for (const u of us) { u.hp = 0; u.dead = true; }
+    a.until(() => slow.every((m) => m.courier === null), 300 * TPS); a.run(5);
+    expect(told()).toEqual(jobs.map(() => 3));
+    const k = a.me.king; k.x = k.post.x = 66.5; k.y = k.post.y = 64.5; a.run(60 * TPS);
+    expect(told()).toEqual(jobs.map(() => 3));
+  });
 });
