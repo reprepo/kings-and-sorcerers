@@ -4,6 +4,7 @@ import { T, idx, inMap, type BuildingKind, type BuildingView, type OwnView, type
 import { airComplexWanted } from './air';
 import { MINUTE, SECOND, centreOf, distanceTo, fieldLimit, gap, least, pointOf, reaches, sum, toward } from './geo';
 import { jobless, fieldFrom, foeBase, foePower, foesNear, minute, order, ownCount, ready, type Mind } from './mind';
+import { lodes, type Lode } from './mines';
 import { isleOf, navalWants, ownIsles, sameIsle, settledIsles, shipyardSpot } from './naval';
 import { towerWanted } from './research';
 import { foodOf, isTower } from './stats';
@@ -15,8 +16,12 @@ export interface Economy {
   movedAt: number; helpedAt: number;
   expansion: Vec | null;        // kaivos, jonka luo seuraava päärakennus tehdään
   guard: Vec | null;            // laajennus, jolle seuraava torni tehdään
+  digs: Map<number, Dig>;       // työläisten viimeiset keräyskäskyt kaivokselle
+  duds: Map<string, number>;    // työläinen:kaivos → mihin asti työläistä ei lähetetä sinne, koska käskyt eivät saaneet sitä liikkeelle
 }
-export const createEconomy = (): Economy => ({ projects: [], failed: new Map(), movedAt: 0, helpedAt: 0, expansion: null, guard: null });
+/** Keräyskäsky: mille kaivokselle, milloin ja missä työläinen silloin oli. times = montako tuloksetonta käskyä sitä ennen. */
+interface Dig { tile: number; tick: number; x: number; y: number; times: number }
+export const createEconomy = (): Economy => ({ projects: [], failed: new Map(), movedAt: 0, helpedAt: 0, expansion: null, guard: null, digs: new Map(), duds: new Map() });
 
 export function runEconomy(m: Mind, e: Economy): void {
   const cur = m.mine && m.v.mines.find((o) => {
@@ -24,7 +29,7 @@ export function runEconomy(m: Mind, e: Economy): void {
     return Math.abs(o.x + hs - m.mine!.x) < hs && Math.abs(o.y + hs - m.mine!.y) < hs;
   });
   const far = Math.round(m.mapSize * 1.5);
-  if (!m.mine || gap(m.mine, m.home) > 25 || (cur && cur.gold <= 0)) m.mine = nearestMine(m, m.home, 25) ?? nearestMine(m, m.home, far);
+  if (!m.mine || gap(m.mine, m.home) > 25 || (cur && cur.gold <= 0)) m.mine = (nearestMine(m, m.home, 25) ?? nearestMine(m, m.home, far))?.at ?? null;
   if (!m.main) { foundHome(m, e); return; }
   settleProjects(m, e);
   trainWorkers(m);
@@ -56,7 +61,7 @@ function foundHome(m: Mind, e: Economy): void {
 
 /** Lähelle kaivosta, jotta kuormat kulkevat lyhyen matkan, ja mieluiten metsän puolelle. Ilman kaivosta kelpaa avoin paikka. */
 function mainSpot(m: Mind, from: Vec): Vec | null {
-  const mine = nearestMine(m, from, m.tick < MINUTE ? 22 : 60, false, false, true), wood = nearestForest(m, mine ?? from), reach = fieldFrom(m, 'home', from);
+  const mine = nearestMine(m, from, m.tick < MINUTE ? 22 : 60, { strict: true })?.at ?? null, wood = nearestForest(m, mine ?? from), reach = fieldFrom(m, 'home', from);
   const cost = (c: Vec): number => (mine ? 3 * Math.abs(gap(c, mine) - 4.3) : 0) + gap(c, from) * 0.15 + (wood ? gap(c, wood) * 0.3 : 0) + (reaches(reach, c) ? 0 : 1000);
   if (mine && m.tick > MINUTE) { m.mine = mine; return bestSpot(m, 'main', mine, 9, cost, new Map()) ?? bestSpot(m, 'main', from, 14, cost, new Map()); }
   return bestSpot(m, 'main', mine ?? from, 10, cost, new Map());
@@ -66,20 +71,14 @@ function mainSpot(m: Mind, from: Vec): Vec | null {
  * Lähin tunnettu kaivos, jossa on vielä kultaa (ja haluttaessa tilaa) eikä sen luona ole vihollisia.
  * Saaristossa vain kävellen saavutettavat: saman saaren kaivokset tai (ellei strict) saaret, joilla on oma päärakennus.
  */
-function nearestMine(m: Mind, at: Vec, r: number, needSpace = false, skipMains = false, strict = false): Vec | null {
-  const N = m.mapSize, land = m.land, here = m.isles ? isleOf(m, at) : 0, owned = m.isles && !strict ? ownIsles(m) : null;
-  let best: Vec | null = null, bestD = r, base: Vec | null = null;
-  // indexOf löytää kaivosruudut samassa järjestyksessä kuin ruutu kerrallaan, mutta moninkertaisesti nopeammin.
-  for (let i = land.indexOf(T.MINE); i >= 0; i = land.indexOf(T.MINE, i + 1)) {
-    const x = i % N, y = Math.floor(i / N);
-    if ((inMap(x - 1, y, N) && land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && land[i - N] === T.MINE)) continue; // vain vasen yläkulma
-    const info = m.v.mines.find((o) => o.tile === i);
-    if (info && (info.gold <= 0 || (needSpace && info.workers >= info.maxWorkers))) continue;
-    const sz = info?.size ?? (inMap(x + 2, y, N) && land[i + 2] === T.MINE ? 3 : 2);
-    const c = { x: x + sz / 2, y: y + sz / 2 }, d = gap(c, at);
-    if (m.isles && d < bestD) { const isle = isleOf(m, c); if (isle !== here && !owned?.has(isle)) continue; }
-    if (skipMains && m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), c) < 12)) continue;
-    if (d < bestD && foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, (base ??= foeBase(m))) > 22) { best = c; bestD = d; }
+function nearestMine(m: Mind, at: Vec, r: number, { needSpace = false, strict = false, skip }: { needSpace?: boolean; strict?: boolean; skip?: (tile: number) => boolean } = {}): Lode | null {
+  const here = m.isles ? isleOf(m, at) : 0, owned = m.isles && !strict ? ownIsles(m) : null;
+  let best: Lode | null = null, bestD = r, base: Vec | null = null;
+  for (const o of lodes(m)) {
+    const c = o.at, d = gap(c, at);
+    if (d >= bestD || skip?.(o.tile) || (o.info && (o.info.gold <= 0 || (needSpace && o.info.workers >= o.info.maxWorkers)))) continue;
+    if (m.isles) { const isle = isleOf(m, c); if (isle !== here && !owned?.has(isle)) continue; }
+    if (foesNear(m, c, 16, 3 * MINUTE).length < 3 && gap(c, (base ??= foeBase(m))) > 22) { best = o; bestD = d; }
   }
   return best;
 }
@@ -136,7 +135,7 @@ function shareWork(m: Mind, e: Economy): void {
   if (glut && m.tick - e.movedAt >= 5 * SECOND) {
     // Yksi kerrallaan kaivokselle (näkymän työläismäärä päivittyy vasta seuraavalla askeleella); ellei tilaa ole, kaikki seis.
     const first = cutters.find((u) => u.live);
-    if (first && !sendToGold(m, first)) m.game.command({ unitIds: cutters.filter((u) => u.live).map((u) => u.id), kind: 'stop', points: [] });
+    if (first && !sendToGold(m, e, first)) m.game.command({ unitIds: cutters.filter((u) => u.live).map((u) => u.id), kind: 'stop', points: [] });
     if (cutters.length > 0) e.movedAt = m.tick;
     cutters.length = 0;
   }
@@ -144,31 +143,40 @@ function shareWork(m: Mind, e: Economy): void {
   const idle = new Set<number>();
   for (const u of free) {
     const toWood = !glut && (cutters.length < want || !m.mine);
-    const job = toWood ? (sendToWood(m, u) || sendToGold(m, u) ? 'wood' : null)
-      : sendToGold(m, u) ? 'gold' : !glut && sendToWood(m, u) ? 'wood' : null;
+    const job = toWood ? (sendToWood(m, u) || sendToGold(m, e, u) ? 'wood' : null)
+      : sendToGold(m, e, u) ? 'gold' : !glut && sendToWood(m, u) ? 'wood' : null;
     if (!job) { if (m.isles) idle.add(isleOf(m, u)); continue; }
     (job === 'wood' ? cutters : diggers).push(u);
   }
   m.idleIsles = [...idle];
   if (glut || free.length > 0 || m.tick - e.movedAt < 5 * SECOND) return;
   if (cutters.length < want && diggers.length > 1) { const u = diggers.find((o) => o.live && !o.carrying); if (u && sendToWood(m, u)) e.movedAt = m.tick; }
-  else if (cutters.length > want + 1) { const u = cutters.find((o) => o.live && !o.carrying); if (u && sendToGold(m, u)) e.movedAt = m.tick; }
+  else if (cutters.length > want + 1) { const u = cutters.find((o) => o.live && !o.carrying); if (u && sendToGold(m, e, u)) e.movedAt = m.tick; }
 }
 
-function sendToGold(m: Mind, u: OwnView): boolean {
+function sendToGold(m: Mind, e: Economy, u: OwnView): boolean {
+  // Vapaa työläinen seisoo yhä siinä, missä se sai edellisen käskynsä: käsky ei tehnyt mitään. Muutaman yrityksen jälkeen
+  // sama työläinen kokeilee muuta kaivosta, ja tätä uudestaan vasta myöhemmin (tie tai tiedot ovat voineet muuttua).
+  const last = e.digs.get(u.id);
+  const vain = last !== undefined && isFree(m, u) && gap(u, last) < 1 && m.tick > last.tick && m.tick - last.tick < 10 * SECOND ? last.times + 1 : 0;
+  if (last && vain >= VAIN_ORDERS) e.duds.set(`${u.id}:${last.tile}`, m.tick + VAIN_REST);
+  const skip = (tile: number): boolean => (e.duds.get(`${u.id}:${tile}`) ?? 0) > m.tick;
   // Saaristossa työläinen kaivaa omalla saarellaan: toiselle saarelle ei kävellä.
   // Mantereella ensin lähin kaivos, jonka luona on oma päärakennus (laajennuksen työläiset jäävät sinne).
-  const target = m.isles ? nearestMine(m, u, Math.round(m.mapSize * 1.5), true, false, true) : servedMine(m, u) ?? nearestMine(m, m.home, Math.round(m.mapSize * 1.5), true);
+  const far = Math.round(m.mapSize * 1.5);
+  const target = m.isles ? nearestMine(m, u, far, { needSpace: true, strict: true, skip }) : servedMine(m, u, skip) ?? nearestMine(m, m.home, far, { needSpace: true, skip });
   if (!target) return false;
-  m.game.command({ unitIds: [u.id], kind: 'gather', points: [target] });
+  e.digs.set(u.id, { tile: target.tile, tick: m.tick, x: u.x, y: u.y, times: last?.tile === target.tile ? vain : 0 });
+  m.game.command({ unitIds: [u.id], kind: 'gather', points: [target.dig] });
   return true;
 }
+/** Näin monen tuloksettoman käskyn jälkeen työläistä ei lähetetä samalle kaivokselle näin pitkään aikaan. */
+const VAIN_ORDERS = 6, VAIN_REST = 2 * MINUTE;
 /** Lähin kaivos, jossa on kultaa ja tilaa ja jonka vieressä on oma valmis päärakennus, eikä vihollisia ole lähellä. */
-function servedMine(m: Mind, u: Vec): Vec | null {
+function servedMine(m: Mind, u: Vec, skip: (tile: number) => boolean): Lode | null {
   const halls = ready(m, 'main').map(centreOf);
-  const ok = m.v.mines.filter((o) => o.gold > 0 && o.workers < o.maxWorkers && halls.some((h) => gap(h, mineCentre(o)) < 12) && foesNear(m, mineCentre(o), 12, 20 * SECOND).length === 0);
-  const best = least(ok, (o) => gap(mineCentre(o), u));
-  return best ? mineCentre(best) : null;
+  const ok = lodes(m).filter((o) => o.info && o.info.gold > 0 && o.info.workers < o.info.maxWorkers && !skip(o.tile) && halls.some((h) => gap(h, o.at) < 12) && foesNear(m, o.at, 12, 20 * SECOND).length === 0);
+  return least(ok, (o) => gap(o.at, u)) ?? null;
 }
 /** Metsä, josta kuorman saa nopeimmin perille ja jonka lähellä ei ole vihollisia. */
 function sendToWood(m: Mind, u: OwnView): boolean {
@@ -315,12 +323,8 @@ export const digAhead = (m: Mind): number => Math.max(5, m.workers.filter((u) =>
 export function expansionSite(m: Mind): Vec | null {
   const N = m.mapSize, f = fieldFrom(m, 'home', m.home), base = foeBase(m), home = m.isles ? isleOf(m, m.home) : 0, owned = m.isles ? ownIsles(m) : null;
   let best: Vec | null = null, score = -Infinity;
-  for (let i = m.land.indexOf(T.MINE); i >= 0; i = m.land.indexOf(T.MINE, i + 1)) {
-    const x = i % N, y = Math.floor(i / N);
-    if ((inMap(x - 1, y, N) && m.land[i - 1] === T.MINE) || (inMap(x, y - 1, N) && m.land[i - N] === T.MINE)) continue; // vain vasen yläkulma
-    const info = m.v.mines.find((o) => o.tile === i);
+  for (const { at: c, x, y, size: sz, info } of lodes(m)) {
     if (info && info.gold <= 0) continue;
-    const sz = info?.size ?? (inMap(x + 2, y, N) && m.land[i + 2] === T.MINE ? 3 : 2), c = { x: x + sz / 2, y: y + sz / 2 };
     const isle = m.isles ? isleOf(m, c) : 0;
     if (isle !== home && !owned?.has(isle)) continue;
     if (m.v.buildings.some((b) => isMain(b.kind) && gap(centreOf(b), c) < 12)) continue;
