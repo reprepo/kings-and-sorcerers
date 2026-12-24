@@ -605,6 +605,7 @@ export class BuildingLayer {
       m.labelKey = key;
       m.label.text = text;
       m.label.style.fill = empty ? '#cfc2ab' : full ? '#ffcf70' : '#fbf1d8';
+      m.label.scale.set(1); // leveys mitataan ilman edellisen ruudun mittakaavaa, muuten pohja jäisi tekstiä kapeammaksi
       const pw = m.label.width + 18, ph = m.label.height + 6;
       m.pill.clear()
         .roundRect(-pw / 2, -ph / 2, pw, ph, 6)

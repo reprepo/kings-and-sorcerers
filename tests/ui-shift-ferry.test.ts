@@ -216,11 +216,14 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
   });
   it('rasti jää oman saaren rantaan, kun lauttaa ei tule: ei laivaa, laiva on töissä, partiointi ja tuntematon saari', () => {
     const none = start(undefined, 0);
-    expect(look(none, B, [FAR])!.parts).toBeUndefined();
+    expect(seas(look(none, B, [FAR]))).toBe('mm');
     expect(end(look(none, B, [FAR])).x).toBeLessThan(30);
+    // Saarten välissä on tutkimatonta: ilman lauttaa viiva ei kulje sen yli.
+    const gapped = start(undefined, 0); gapped.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 > 29 && i % 96 < 59) t[i] = T.UNKNOWN; }); gapped.a.b.planning = null; gapped.m.shores = undefined;
+    expect(end(look(gapped, B, [FAR])).x).toBeLessThan(34);
     const busy = start(), ship = busy.a.w.units.find((u) => u.kind === 'transportShip')!;
     busy.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); busy.a.run(5);
-    expect(look(busy, B, [FAR])!.parts).toBeUndefined();
+    expect(seas(look(busy, B, [FAR]))).toBe('mm');
     expect(look(start(), B, [], 'patrol')!.parts).toBeUndefined();
     const dark = start(); dark.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 > 50) t[i] = T.UNKNOWN; }); dark.a.b.planning = null;
     dark.m.shores = undefined;
@@ -231,7 +234,7 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
     const ship = g.a.w.units.find((u) => u.kind === 'transportShip')!;
     g.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); g.a.run(2);
     g.m.refresh(); g.m.updatePreview();
-    expect(g.m.overlay.preview.parts).toBeUndefined();
+    expect(seas(g.m.overlay.preview)).toBe('mm');
   });
   it('jo lähetetyn lauttamatkan perään jatkettaessa sama lautta jatkaa, vaikka se ei ole vapaa', () => {
     const g = start(); g.hold(FAR, B); g.a.run(5);
@@ -263,8 +266,8 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
   });
   it('hiiren liikkuessa saarella viivan loppu seuraa hiirtä heti, ja lautta suunnitellaan uudestaan vasta hetken päästä', () => {
     const g = start(), map = new Uint8Array(96 * 96); isles(map);
-    let now = 0;
-    const planner = new FerryPlanner(map, () => now), v = g.m.view;
+    let now = 0, cost = 0; // cost = kellon eteneminen jokaisella lukemisella, eli laskennan kesto
+    const planner = new FerryPlanner(map, () => (now += cost)), v = g.m.view;
     const line = (at: Vec): { stale: boolean; drop: Vec; end: Vec } => {
       const parts = ferryParts({ own: v.own, routes: [], map, planner, route: (ids, pts, from) => planRoute(g.a.b, ids, pts, null, false, from) }, v.own.filter((u: OwnView) => u.kind === 'swordsman'), null, [{ type: 'move', at }], false)!;
       return { stale: planner.stale, drop: parts.find((p) => p.sea)!.path.at(-2)!, end: parts.at(-1)!.path.at(-1)! };
@@ -277,5 +280,9 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
     expect(calm.stale).toBe(false);
     expect(calm.drop.y).toBeGreaterThan(first.drop.y);
     expect(line(C).stale).toBe(false); // toinen saari suunnitellaan aina heti
+    cost = 50; line({ x: 64.5, y: 62.5 }); // kello ei ole vielä edennyt, joten tämä käyttää edellistä
+    now = 1000; expect(line({ x: 65.5, y: 62.5 }).stale).toBe(false); // hidas laskenta: 50 ms
+    cost = 0; now += 400; expect(line({ x: 66.5, y: 62.5 }).stale).toBe(true);
+    now += 200; expect(line({ x: 66.5, y: 62.5 }).stale).toBe(false);
   });
 });

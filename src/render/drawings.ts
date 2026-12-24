@@ -556,6 +556,16 @@ export function drawPreviewGoal(c: Ctx, color: string): void { // 64 x 64
   }
 }
 
+/** Lauttamatka esikatselun viivalla: purjelaiva pyöreässä merkissä. */
+export function drawPreviewFerry(c: Ctx): void { // 64 x 64
+  const p = new Pen(c, 468, '#33200f', 0.4);
+  p.oval(32, 32, 28, 28, '#33200f', 0); p.oval(32, 32, 24.5, 24.5, '#c4efff', 0);
+  p.shape([[14, 38], [50, 38], [44, 48], [20, 48]], '#a8733f', 2.6, '#33200f', 0.1);
+  p.line([[32, 38], [32, 14]], 3, '#33200f');
+  p.shape([[34, 16], [47, 33], [34, 33]], '#fffbe6', 2.2, '#33200f', 0);
+  p.shape([[30, 20], [30, 33], [20, 33]], '#fffbe6', 2.2, '#33200f', 0);
+}
+
 // ---- Käskyjonon numeroidut pysähdykset ----
 
 /** board = nousu kuljetuksen kyytiin, unload = purku kyydistä, mine = merimiinojen lasku. */
