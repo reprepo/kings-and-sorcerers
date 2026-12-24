@@ -63,7 +63,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, shoreLegs, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, shoreLegs, stepLabel, stepPlace, takesFerry, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -200,6 +200,7 @@ export class Match {
   private line: LinePlan | null = null;         // sijoitettavat ruudut hiiren kohdalla
   private planned = new Map<string, BuildingKind>(); // käsketyt rakennukset keskikohdan mukaan, paneelin nimiä varten
   private unreachable = false;
+  private shores?: { version: number; map: Uint8Array }; // pelaajan kartan kopio vihjettä varten (ferryComes)
   private acc = 0;
   private last = performance.now();
   private raf = 0;
@@ -2526,9 +2527,19 @@ export class Match {
     if (key === this.previewKey) return;
     this.previewKey = key;
     const whole = this.game.planRoute(to.map((u) => u.id), points);
-    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to));
+    this.unreachable = routeMisses(whole, points[points.length - 1]!, last.type, shoreReach(to))
+      && !(this.view.mapKind === 'archipelago' && this.ferryComes(to, points.slice(0, -1), last));
     const path = before.length ? pathFrom(whole, before[before.length - 1]!) : whole;
     this.overlay.preview = path.length ? { path, kind: last.type === 'attack' || last.type === 'fight' ? last.type : 'move' } : null;
+  }
+
+  /** Kutsuisiko klikkaus tässä lautan. Omaan varastoon kantavat vievät kuormansa, eikä se kutsu lauttaa jonossa: vain muut siirtyvät. */
+  private ferryComes(units: OwnView[], stops: Vec[], last: StepIntent): boolean {
+    const { chartVersion: version, chart } = this.view;
+    if (this.shores?.version !== version) this.shores = { version, map: chart.terrain.slice() }; // saaret lasketaan uudestaan vain, kun kartta muuttuu
+    const job = this.aimMode || last.type !== 'move' ? null : this.jobAt(this.renderer.screenToTile(this.input.x, this.input.y));
+    const laden = new Set(job && 'drop' in job ? recipients(units, 'deliver') : []);
+    return takesFerry(units.filter((u) => !laden.has(u)), stops, last, this.shores.map);
   }
 
   /** Työ, jonka oikea klikkaus tässä antaisi valituille rakentajille. */

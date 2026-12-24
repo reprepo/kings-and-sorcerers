@@ -20,7 +20,8 @@ import { knownTile } from '../src/ui/economy';
 import { Input } from '../src/ui/input';
 import { LineOrders } from '../src/ui/line-orders';
 import { Match } from '../src/ui/match';
-import { shoreLegs, type Step } from '../src/ui/queue';
+import type { StepIntent } from '../src/ui/logic';
+import { shoreLegs, takesFerry, type Step } from '../src/ui/queue';
 import { arena, type Arena } from './arena';
 
 beforeAll(() => setLang('fi'));
@@ -127,4 +128,49 @@ it('tyhjien laivojen ja lentävien jono pysyy yhtenä käskynä, lastissa olevan
   expect(legs({ kind: 'transportShip', cargo: [] }, { kind: 'griffinRider' })).toBe(1);
   expect(legs({ kind: 'transportShip', cargo: [7] })).toBe(3);
   expect(legs({ kind: 'swordsman' })).toBe(3);
+});
+
+describe('hiiren vihje "Kartan mukaan tänne ei pääse"', () => {
+  /** Näkyykö vihje, kun hiiri on kohdassa at. queued = Shiftillä jo kerätyt kohteet, aim = Liiku-napin kohdistus. */
+  const hint = (g: ReturnType<typeof start>, at: Vec, queued: Vec[], aim: 'move' | 'patrol' | null = null): boolean => {
+    g.m.game.planRoute = (_ids: number[], points: Vec[]) => g.a.preview(g.us, ...points);
+    Object.assign(g.m, { aimMode: aim, collected: queued.map((p) => ({ intent: { type: 'move', at: p } })), previewKey: '' });
+    Object.assign(g.m.input, { x: at.x * 10, y: at.y * 10, hover: true, shift: queued.length > 0 });
+    g.m.updatePreview();
+    return g.m.unreachable;
+  };
+  it('toisella saarella vihjettä ei ole, koska käsky kutsuu lautan: Shift pohjassa, Liiku-napilla ja ilman vapaata laivaa', () => {
+    for (const ships of [1, 0]) {
+      const g = start(undefined, ships);
+      expect([hint(g, B, [FAR]), hint(g, B2, [FAR, B]), hint(g, C, [B]), hint(g, NEAR, [B]), hint(g, B, [], 'move')]).toEqual([false, false, false, false, false]);
+      expect(g.sent).toEqual([]); // pelkkä vihje ei lähetä mitään
+    }
+  });
+  it('jonoon lisätty kuorman vienti toisen saaren varastoon ei kutsu lauttaa: vihje näkyy, ellei mukana ole muita joukkoja', () => {
+    const shows = (kinds: ('swordsman' | 'worker')[], carrying: 'gold' | null): boolean => {
+      const g = start(kinds); g.a.raise('main', 66, 34); for (const u of g.us) if (u.kind === 'worker') u.carrying = carrying;
+      g.a.run(12); g.m.refresh();
+      return hint(g, { x: 67.5, y: 35.5 }, [FAR]);
+    };
+    expect([shows(['worker'], 'gold'), shows(['worker', 'swordsman'], 'gold'), shows(['worker'], null)]).toEqual([true, false, false]);
+  });
+  it('vihje jää, kun lautta ei vie perille: keskellä merta ja partioinnissa', () => {
+    const g = start();
+    expect([hint(g, { x: 45.5, y: 50.5 }, [FAR]), hint(g, B, [], 'patrol'), hint(g, NEAR, [FAR])]).toEqual([true, true, false]);
+  });
+});
+
+it('takesFerry: vain maajoukot ja vain toiselle tunnetulle saarelle', () => {
+  const map = new Uint8Array(96 * 96); isles(map);
+  const u = (kind: OwnView['kind'], more: Partial<OwnView> = {}): OwnView => ({ kind, x: 24.5, y: 19.5, thrall: null, ...more }) as OwnView;
+  const move = (at: Vec): StepIntent => ({ type: 'move', at });
+  expect(takesFerry([u('swordsman')], [], move(B), map)).toBe(true);
+  expect(takesFerry([u('swordsman')], [], move(NEAR), map)).toBe(false);
+  expect(takesFerry([u('swordsman')], [B], move(NEAR), map)).toBe(true); // paluu toiselta saarelta
+  expect(takesFerry([u('transportShip')], [], move(B), map)).toBe(false);
+  expect(takesFerry([u('griffinRider')], [], move(B), map)).toBe(false);
+  expect(takesFerry([], [], move(B), map)).toBe(false);
+  expect(takesFerry([u('worker', { carrying: 'gold' })], [], { type: 'deliver', at: B }, map)).toBe(false);
+  expect(takesFerry([u('swordsman')], [], { type: 'follow', targetId: 9, targetKind: 'griffinRider', at: B }, map)).toBe(false);
+  expect(takesFerry([u('swordsman')], [], move(B), new Uint8Array(96 * 96).fill(T.UNKNOWN))).toBe(false);
 });
