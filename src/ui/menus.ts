@@ -1110,10 +1110,13 @@ export class EndScreen {
       if (list) {
         const fill = (): void => list.fill(this.el.firstElementChild as HTMLElement, innerHeight - 24); // kortin ylä- ja alapuolelle jää 12 pikseliä
         fill();
-        // Ikkunan koko tai uusintaottelun teksti nappien vieressä voi muuttua. Valinta ja kartan rajaus pysyvät.
-        const watch = new ResizeObserver(() => { if (list.el.isConnected) { fill(); pick(picked); } else watch.disconnect(); });
-        watch.observe(document.documentElement);
-        watch.observe(this.truth.parentElement!);
+        // Ikkunan koon muutos rajaa kartan uudestaan. Uusintaottelun teksti nappien vieressä muuttaa vain luettelon tilaa: pelaaja on voinut siirtää karttaa.
+        const watch = (el: Element, then: () => void): void => {
+          const seen = new ResizeObserver(() => { if (list.el.isConnected) then(); else seen.disconnect(); });
+          seen.observe(el);
+        };
+        watch(document.documentElement, () => { fill(); pick(picked); });
+        watch(this.truth.parentElement!, fill);
       }
       pick(null);
     }, { cls: o.first ? '' : 'paanappi' });
