@@ -1549,3 +1549,17 @@ Kaikki rajat täyttyvät. Ensimmäinen maihinnousu ja ensimmäinen uusi saari tu
 
 - t13-s1–s8: ilman alusta pohja 4/16, korjaus 0/16. Ratkenneita 8/8 ja 7/8: t13-s2 päättyi pohjalla minuutilla 22,8 ja jäi korjauksella ratkeamatta. Syytä ei selvitetty.
 - laivasto1: noble laajensi tiheään (7 päärakennusta minuutilla 26), ja ensimmäinen alus tuli vasta minuutilla 34,3. Siksi `tests/ai-fleet.test.ts`:n oikea ottelu pelataan siemenellä laivasto5.
+
+## Paennut kuningas rakennettuna tilanteena (24.12.2026)
+
+FFA:ssa viimeisen vihollisen etsintä alkaa sen tuhotun kodin raunioilta (`fledFrom`, `src/ai/mind.ts`). Sääntöä vahti kokonainen kolmen vaikean ottelu, jonka piti ratketa ja jossa piti etsiä raunioilta yli minuutti. Ottelun kulku siirtyi melkein jokaisesta tekoälyn muutoksesta, joten siemen vaihtui viidesti (h4-f0, f35, f53, f57, j9-f0), vaikka sääntö toimi.
+
+Uusi testi `tests/ai-ffa-fled.test.ts` rakentaa tilanteen oikeaan otteluun (Manner 166): p2 kaadetaan heti, ja p0:n vaikea botti saa valmiin armeijan, löytää p1:n kodin ja tuhoaa sen itse. Kuningas siirretään 16 ruudun päähän raunioista ennen kuin armeija näkee sen, ja kodin tuhon jälkeen armeija siirretään omaan kotiinsa. Armeijan pitää olla raunioilla 5 minuutissa ja voittaa 20 minuutissa.
+
+| Siemen | Raunioilla (min) | Voitto (min) | Ilman sääntöä |
+|---|---|---|---|
+| a1 | 0,7 | 10,9 | ensin tyhjään aloituspaikkaan 83,29, voitto 20,4 |
+| a3 | 1,4 | 10,2 | ei raunioille, kuningas löytyy muuten 10,0 minuutissa |
+| a7 | 2,3 | 6,0 | ei raunioille eikä voittoa 20 minuutissa |
+
+Kaikki kolme ovat punaisia, kun sääntö poistetaan. Siemen a4 jäi pois: armeija kulki raunioiden ohi 2,8 minuutissa myös ilman sääntöä. Vanha ottelu poistettiin tiedostosta `tests/ai-ffa-end.test.ts`. Testi vahtii vain etsinnän suuntaa. Se, ratkeaako FFA, mitataan sarjoilla.
