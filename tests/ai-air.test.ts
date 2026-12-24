@@ -310,7 +310,9 @@ describe('ilmasota oikeissa otteluissa', () => {
     // Kun kuningas alkoi merkitä pimeässä kuolleen viestinviejän haamun kadonneeksi (22.12., FFA h4-f0), mitta5:ssä Noble aloittaen
     // Noble voittaa 12. minuutilla ennen maihinlaskua. mitta6:ssa Brute laskee maihin ennen ja jälkeen. mitta0–11 kummallakin
     // aloittajalla maihinlasku nähtiin ennen ja jälkeen 7 ottelussa 24:stä (docs/VAIHE6.md).
-    const a = played('mitta6', 'hard', 'noble'), b = played('mitta6', 'hard', 'noble');
+    // Kun tekoäly alkoi ostaa jousien, nuolien ja katapulttien kehityksiä (23.12.), mitta6:ssa ei nähdä maihinlaskua. mitta5:ssä Brute aloittaen
+    // Brute laskee maihin ennen ja jälkeen. Samoissa 24 ottelussa maihinlasku nähtiin mainissa (73c4331) 7 ja kehitysten kanssa 6 kertaa.
+    const a = played('mitta5', 'hard'), b = played('mitta5', 'hard');
     expect(a.trace === b.trace).toBe(true);
     expect(a.air[0].size + a.air[1].size).toBeGreaterThan(0);
     expect(a.landed[0] + a.landed[1]).toBeGreaterThan(0);

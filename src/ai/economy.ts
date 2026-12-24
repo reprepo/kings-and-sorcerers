@@ -248,7 +248,7 @@ function wants(m: Mind, e: Economy): BuildingKind[] {
   // odoteta tason tahtia eikä 140 kullan alkua, joka jäi koulutuksen takia saamatta, ja vain kultaa kaivavat päärakennukset lasketaan.
   const low = dwindling(m);
   const needMain = mainCount < skill.mains || ((activeMains <= 1 || mineFar) && mainCount < skill.mains + 2) || (low && activeMains < skill.mains);
-  const due = skill.expandAt + Math.max(0, activeMains - 1) * skill.expandEvery;
+  const due = expandDue(m, activeMains);
   if (e.expansion && needMain && (t > due || activeMains === 0 || mineFar || low) && (army >= skill.expandArmy || activeMains === 0) && (r.gold > 140 || activeMains === 0 || mineFar || low)) out.push('main');
   // Laajennuksen torni ennen kodin lisätorneja: kotia puolustaa koko armeija, laajennusta vain se.
   e.guard = unguarded(m, e);
@@ -286,6 +286,14 @@ const mineCentre = (o: { x: number; y: number; size?: number }): Vec => ({ x: o.
 /** Päärakennukset (myös työmaat), joiden lähellä on kaivos, jossa on vielä kultaa. */
 export const goldMains = (m: Mind): number =>
   m.v.buildings.filter((b) => isMain(b.kind) && m.v.mines.some((o) => o.gold > 0 && gap(centreOf(b), mineCentre(o)) < 16)).length;
+
+/** Minuutti, josta alkaen tason tahti sallii seuraavan päärakennuksen. */
+const expandDue = (m: Mind, active: number): number => m.skill.expandAt + Math.max(0, active - 1) * m.skill.expandEvery;
+/** Seuraava päärakennus on ajankohtainen (tason tahti täyttyy minuutin sisällä), ja sille on tiedossa vapaa kaivos samalla maalla. */
+export function expansionNear(m: Mind): boolean {
+  const active = goldMains(m);
+  return ownCount(m, 'main') < m.skill.mains && active < m.skill.mains && minute(m) > expandDue(m, active) - 1 && expansionSite(m) !== null;
+}
 
 /** Yksi kaivaja tuo noin 75 kultaa minuutissa, ja uusi päärakennus (säästö, matka ja 90 s työtä) vie noin 4 minuuttia. */
 const DIG_AHEAD = 300;

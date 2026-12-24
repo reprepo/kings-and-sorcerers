@@ -1,14 +1,15 @@
 // Koulutus: mitä joukkoja tehdään, milloin kehitetään aseita ja mihin raha riittää.
-import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, missingResearch, trainInfo } from '../sim/data';
-import type { BuildingView, ProductKind, TrainableKind, UnitKind } from '../sim/types';
+import { BUILDINGS, MAIN_UPGRADES, RESEARCH, TRAINING, UPGRADES, missingResearch, trainInfo, type Cost } from '../sim/data';
+import type { BuildingKind, BuildingView, ProductKind, TrainableKind, UnitKind, UpgradeKind } from '../sim/types';
 import { airProduct, towerToRocket } from './air';
 import { cartWanted } from './carts';
+import { expansionNear } from './economy';
 import { SECOND, sum } from './geo';
 import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
 import { firstWarship, warshipProduct } from './fleet';
-import { glutted, settledIsles, shipProduct, shipsWanted } from './naval';
+import { glutted, settleNear, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
 import { foodOf, isSoldier, valueOf } from './stats';
@@ -29,6 +30,45 @@ export function createTraining(m: Mind): Training {
   if (footmen === 'rare') { if (taste < 0.2) style.shieldBearer = 0.5; else if (taste < 0.4) style.centaur = 0.6; }
   else { const by = footmen === 'plain' ? 1 : 0.7; style.shieldBearer = 0.8 * by * d.range(0.75, 1.3); style.centaur = 0.9 * by * d.range(0.75, 1.3); }
   return { style, messengerAt: -1e9, burst: 0, restUntil: 0 };
+}
+
+/** Kuinka paljon joukkoja (ruokana) pitää olla ennen seuraavaa kehitystä, joka koskee vain niitä: ensimmäinen taso ja lisä tasoa kohti. */
+const SHOOTERS_FOR = { first: 10, step: 8 }, SIEGE_FOR = { first: 6, step: 6 };
+/** Jousien kantama ei mitattuna auta taistelussa juuri lainkaan (docs/VAIHE6.md), joten siihen käytetään vain ylimääräistä kultaa. */
+const BOWS_SPARE = 1000;
+
+/** Varat, jotka jätetään seuraavalle laajennukselle, kun se on ajankohtainen ja vapaa paikka on tiedossa: päärakennus, ja uudelle
+ *  saarelle myös kuljetuslaiva. Muuten Saaristossa laivaston tavallinen vara. Matkalle jo sidotut varat (pledge) ovat varauksessa. */
+function expansionKeep(m: Mind): Cost {
+  const main = BUILDINGS.main.cost, ship = trainInfo('transportShip', m.v.faction).cost, base = m.isles ? FLEET_CUSHION : { gold: 0, wood: 0 };
+  const next = settleNear(m) ? { gold: main.gold + ship.gold, wood: main.wood + ship.wood } : expansionNear(m) ? main : base;
+  return { gold: Math.max(base.gold, next.gold - m.pledge.gold), wood: Math.max(base.wood, next.wood - m.pledge.wood) };
+}
+
+/** Vain osaa armeijasta koskevat kehitykset sen mukaan, mitä omassa armeijassa on: sahalta nuolet jousimiehille ja kentaureille ja
+ *  niiden jälkeen jouset ylimääräisellä kullalla, sepältä katapulttien vahinko. Sepän yleiset kehitykset menevät edelle: katapulttien
+ *  kehitys ei saa varata seppää, kun armeija riittää jo seuraavaan aseiden tai haarniskojen tasoon (general).
+ *  Saaristossa kuljetuslaivat menevät edelle: maihinnousut ratkaisevat ottelun, ja sahan kehitykset veisivät niiden puun.
+ *  Laajentuminenkin menee edelle (expansionKeep): ilman sitä vaikea sai Saaristossa 18 minuutissa yhden päärakennuksen vähemmän. */
+function trainSpecial(m: Mind, general: UpgradeKind | null, can: (b: BuildingView, kind: ProductKind, gold: number, wood: number) => boolean): void {
+  if (m.isles && shipsWanted(m) > 0) return;
+  const { v, game, skill } = m, { upgrades: have } = v;
+  const food = (...kinds: UnitKind[]): number => sum(m.soldiers.filter((u) => kinds.includes(u.kind)), (u) => foodOf(u.kind));
+  const buy = (b: BuildingView | undefined, kind: UpgradeKind, spare = 0): void => {
+    const next = UPGRADES[kind][have[kind]];
+    if (!b || !next || have[kind] >= skill.upgrades || !can(b, kind, next.cost.gold, next.cost.wood)) return;
+    const keep = expansionKeep(m);
+    if (!can(b, kind, next.cost.gold + keep.gold + spare, next.cost.wood + keep.wood) || game.train(b.id, kind) !== 'ok') return;
+    v.resources.gold -= next.cost.gold; v.resources.wood -= next.cost.wood;
+  };
+  const idle = (kind: BuildingKind): BuildingView | undefined => ready(m, kind).find((b) => b.queue.length === 0);
+  const shooters = food('archer', 'centaur'), smith = idle('blacksmith'), mill = idle('lumberMill');
+  const enough = (level: number): boolean => shooters >= SHOOTERS_FOR.first + SHOOTERS_FOR.step * level;
+  // Nuolet on tehty, kun taso tai päärakennus ei salli enempää.
+  const arrowsDone = have.arrows >= skill.upgrades || (mill !== undefined && game.canTrain(mill.id, 'arrows') === 'requires');
+  if (!arrowsDone) { if (enough(have.arrows)) buy(mill, 'arrows'); } else if (enough(have.bows)) buy(mill, 'bows', BOWS_SPARE);
+  const smithFree = !smith || general === null || game.canTrain(smith.id, general) === 'requires';
+  if (smithFree && have.weapons > have.siege && food('catapult') >= SIEGE_FOR.first + SIEGE_FOR.step * have.siege) buy(smith, 'siege');
 }
 
 export function runTraining(m: Mind, t: Training): void {
@@ -93,11 +133,10 @@ export function runTraining(m: Mind, t: Training): void {
   }
   const loft = upgrading || danger ? null : pigeonLoft(m, army), nest = loft === null ? undefined : v.buildings.find((b) => b.id === loft);
   if (nest) buy(nest, 'pigeon');
-  const smith = ready(m, 'blacksmith')[0];
-  if (smith && smith.queue.length === 0 && army >= 10 + 5 * (v.upgrades.weapons + v.upgrades.armor)) {
-    const kind = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' : 'armor';
-    if (v.upgrades[kind] < skill.upgrades && can(smith, kind, 120, 60)) game.train(smith.id, kind);
-  }
+  const smith = ready(m, 'blacksmith')[0], general = v.upgrades.weapons <= v.upgrades.armor ? 'weapons' as const : 'armor' as const;
+  const generalDue = v.upgrades[general] < skill.upgrades && army >= 10 + 5 * (v.upgrades.weapons + v.upgrades.armor);
+  if (smith && smith.queue.length === 0 && generalDue && can(smith, general, 120, 60)) game.train(smith.id, general);
+  trainSpecial(m, generalDue ? general : null, can);
   // Viisaiden torni: yksi kehitys kerrallaan sen mukaan, mitä joukkoja juuri nyt tarvittaisiin.
   const tower = ready(m, 'knowledgeTower')[0], study = tower && tower.queue.length === 0 && !danger ? researchWish(m, army) : null;
   if (tower && study) {

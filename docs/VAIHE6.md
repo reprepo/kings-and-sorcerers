@@ -1042,9 +1042,9 @@ Mittaukset (vaikeat botit, vanha → uusi, rajat kirjattu ennen ajoja, siemeniä
 - **Kumituksen jälkeen:** 58 ottelua, joissa tukikohta kumitettiin botin kartalta, vihollinen pysäytettiin ja useimmista poistettiin tiedustelijat. Armeija lähti etsimään 26 kertaa, ja ensimmäinen kohde oli oikea koti kerran (satunnainen arvaus osuisi 7,7 kertaa). Kertaakaan se ei ollut oikea koti, kun muita paikkoja oli käymättä. Ensimmäisessä versiossa näin kävi kerran (p13-c6): kaikkien paikkojen palatessa kumitettu koti oli järjestyksessä keskellä. Nyt se on aina viimeinen (`searchAgain`).
 - **Kodin puolustus:** marssiva armeija jätti kodin puolustamatta, kun se oli lähellä pelkkää arvausta (`recall`). Nyt vain tiedetty tukikohta, rauniot tai kuningas pitävät sen matkalla.
 
-Mittauksissa löytyi kaksi vikaa, jotka ovat myös ennen tätä muutosta ja jäivät auki (`docs/KORJAUSOHJEET.txt`, AA ja AB):
+Mittauksissa löytyi kaksi vikaa, jotka ovat myös ennen tätä muutosta ja jäivät silloin auki (jälkimmäinen: `docs/KORJAUSOHJEET.txt`, AB):
 
-- **Sota-alukset puuttuvat:** 26 minuutissa ilman yhtään sota-alusta jäi uudella saarikartalla 8/26 vaikeaa bottia ja vanhalla 5/26 (siemenet t13-s1…8 ja laivasto1…5). Raja erän 5 korjaukselle oli 4 botin ero. `tests/ai-fleet.test.ts`: siemen laivasto1 → laivasto5, koska laivasto1…4 ovat uudella kartalla punaisia.
+- **Sota-alukset puuttuvat** *(korjattu 24.12.2026: Vaikean ensimmäinen sota-alus)*: 26 minuutissa ilman yhtään sota-alusta jäi uudella saarikartalla 8/26 vaikeaa bottia ja vanhalla 5/26 (siemenet t13-s1…8 ja laivasto1…5). Raja erän 5 korjaukselle oli 4 botin ero. `tests/ai-fleet.test.ts`: siemen laivasto1 → laivasto5, koska laivasto1…4 ovat uudella kartalla punaisia.
 - **Yksin jäävä työläinen:** kun työläistä hakeva lähetti kaatuu, työläinen voi seistä jouten yli 5 minuuttia. Siemenillä h1-hard-1…16 näin kävi ennen 2/32 pelaajalla ja nyt 5/32 (raja, enintään yksi enemmän, ei täyttynyt), siemenillä 17…32 6/32 ja 3/32 (täyttyi), yhteensä 8/64 ja 8/64. Uudelleen kysyminen 90 sekunnin kuluttua ei auttanut (8/64) ja hylättiin. `tests/ai-stranded-workers.test.ts`: siemen h1-hard-3 → h1-hard-8.
 
 ## Saaristoon lisää saaria (23.12.2026)
@@ -1067,6 +1067,97 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 - **Todennäköinen syy:** tavallisella tasolla saaren valtaus onnistui 26 kertaa 36:sta (vanhalla kartalla 17/39), joten häviäjä sai useammin toisen tukikohdan. Syytä ei testattu erikseen.
 - **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
 - **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
+
+## Tekoäly ja jousien, nuolien ja katapulttien kehitykset (23.12.2026)
+
+Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`):
+
+- **Nuolet** ensin, kun jousimiehiä ja kentaureja on vähintään 10 ruoan verran (+8 valmista nuolitasoa kohti).
+- **Jouset** vasta, kun nuolia ei voi enää kehittää, ja vain, kun kultaa jää yli 1 000 ja ampujia on samalla rajalla jousien tason mukaan.
+- **Katapulttien vahinko** sepältä, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Se ei varaa seppää, kun armeija riittää jo aseiden tai haarniskojen seuraavaan tasoon.
+
+Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.
+
+### Mitä kehitykset antavat taistelussa
+
+Ensimmäinen versio osti nuolia ja jousia vuorotellen (raja 8 ruokaa, +5 tasoa kohti). Kun se hävisi Saaristossa, kehitykset mitattiin erikseen: kaksi samanlaista armeijaa (10 miekkamiestä, 8 keihäsmiestä, 4 kilpimiestä, 3 ratsumiestä, 3 jättiä, 10 jousimiestä ja 3 kentauria, toisessa sarjassa myös 3 katapulttia) avoimella kentällä, aseet ja haarniskat 2 kummallakin, ja vain toisella mitattava kehitys. 40 taistelua riviä kohti, puolet vaihdettiin joka toisessa. Luku on jäljelle jääneen voiman ero osuutena alkuperäisestä armeijasta (keskivirhe 0,01–0,02).
+
+| Kehitys | Katapulttien kanssa | Ilman katapultteja |
+|---|---|---|
+| Nuolet 2 | +0,13 (33/40 voittoa) | +0,19 (40/40) |
+| Jouset 2 | +0,04 (28/40) | −0,03 (17/40) |
+| Katapultit 2 | +0,05 (30/40) | – |
+| Kaikki 2 | +0,18 (37/40) | +0,19 (40/40) |
+
+Yksikään kehitys ei heikennä joukkoja, eikä tekoälyn arvio omasta voimastaan (`upgradesOf`) laske näitä. Jousien kantama vei kuitenkin noin puolet sahan rahoista lähes ilman hyötyä, joten järjestys vaihdettiin.
+
+### Ottelut mainin tekoälyä vastaan
+
+Uusi ja mainin tekoäly samassa ottelussa, sama rotu ja taso (Brute ja Noble, tavallinen ja vaikea), jokainen kartta molemmilta puolilta. Rajat päätettiin ennen tuloksia, eikä siemeniä (loppu0…) käytetty kehityksessä.
+
+| Pelimuoto | Pohja | Otteluita | Voitot | Tappiot | Ratkeamatta | Raja |
+|---|---|---|---|---|---|---|
+| Saaristo, 60 min | 496d9cf | 32 (16 karttaa) | 16 | 11 | 5 | voittoja vähintään yhtä monta kuin tappioita |
+| Manner, 45 min | 5e1d9a1 | 24 (12 karttaa) | 13 | 11 | 0 | tappioita enintään 4 enemmän kuin voittoja |
+
+Saaristossa uusi tekoäly voitti 2 karttaa molemmilta puolilta eikä hävinnyt yhtään molemmilta. Se osti keskimäärin 5,8 nuolien, jousien tai katapulttien tasoa ottelua kohti. Ero on sattuman rajoissa: tulos näyttää, ettei tekoäly enää häviä ostojen takia, mutta ei todista sitä vahvemmaksi.
+
+Ensimmäinen versio hävisi Saaristossa 5–10. Ne ottelut pelattiin ennen saarten tasausta kahdella kartalla, joilla toinen aloituspuoli oli selvästi parempi, joten osa eroista johtui kartasta. Kehityssarjassa (duelli0 ja duelli1, tasatut saaret, 16 ottelua) korjattu versio pelasi 7–7, ja duelli0:lla voitti kaikissa kahdeksassa ottelussa sama puoli kuin mainin tekoälyjen keskinäisessä ottelussa. Armeijan arvossa ja päärakennusten määrässä ei ollut 13–20 minuutin kohdalla mitattavaa eroa verrokkiin.
+
+Mantereella raja täyttyi, mutta sielläkin ero on sattuman rajoissa. Uusi tekoäly osti keskimäärin 3,1 tasoa ottelua kohti.
+
+**Kaikki kaikkia vastaan** (kolme vaikeaa: Noble, Brute, Noble; Classic 166, 60 min, siemenet h4-f80–91). Kaikki kolme pelaavat samalla tekoälyllä, joten mitataan ratkeamista. Raja päätettiin ennen tuloksia: uusi ratkaisee enintään 3 ottelua vähemmän kuin main (5e1d9a1). Uusi ratkaisi 10/12 ja main 8/12, joten raja täyttyi. Uudella ratkeamatta jäivät h4-f81 ja h4-f91, mainilla h4-f82, 86, 87 ja 88.
+
+Kaikki kolme loppumittausta pelattiin ennen kuin vaikean ensimmäisen sota-aluksen sääntö ja 24.12. mainiin tulleet taistelukorjaukset yhdistettiin haaraan. Niiden yhteisvaikutus on tarkistettu vain testeillä.
+
+**Julkaistava yhdistelmä** (FFA, samat rodut, kartta ja aikaraja, uudet siemenet j9-f0–f11): main d7d338e vastaan julkaisu-9 (7eb0905), jossa ovat nämä ostot, bugijahti-19, designer-20 ja siistija-14. Raja kirjattiin ennen otteluita: julkaisu-9 ratkaisee enintään 2 ottelua vähemmän kuin main. Main ratkaisi 12/12 ja julkaisu-9 11/12, joten raja täyttyi. Niissä 11 ottelussa, jotka ratkesivat kummallakin, keskikesto oli mainissa 39,5 ja julkaisu-9:llä 38,2 minuuttia.
+
+- **j9-f5** jäi julkaisu-9:llä ratkeamatta (mainissa 35,2 min). Kulta loppui molemmilta jäljelle jääneiltä: minuutista 40 alkaen kummallakin on alle 70 kultaa. Toisella on yhä 64 sotilasta, mutta sen kartalla ei ole enää yhtään vihollisen rakennusta, eikä se hyökkää. Sen 26 työläisestä yksikään ei louhi, vaikka tunnetuissa kaivoksissa on 8 960 kultaa.
+- **h4-f57** (testin `ai-ffa-end` vanha siemen): main 17,3 min, bugijahti-19 53,0 min, ostot ja julkaisu-9 eivät ratkea 60 minuutissa. Botit luulevat toistensa laajennuksia kodeiksi, eivätkä laajennuksen tuhouduttua enää hyökkää oikeaan kotiin. Sama vika on mainissa. Lisäksi kulta loppuu noin 40. minuutilla.
+- **Testin uusi siemen** on j9-f0: pienin, joka ratkeaa kummallakin ja jossa julkaisu-9 etsii paennutta kuningasta raunioilta yli minuutin (50,3 ja 47,7 min, etsintää 100 ja 453 sekuntia).
+
+### Väärennetyn alun ottelut
+
+`valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
+
+### Ensimmäisen version mittaukset
+
+Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vastaan, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Classic, raja 45 min, siemenet kehitys-0…5, 12 ottelua riviä kohti.
+
+| Rotu ja taso | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Brute, helppo | 4 | 7 | 1 |
+| Noble, helppo | 6 | 5 | 1 |
+| Brute, tavallinen | 5 | 7 | 0 |
+| Noble, tavallinen | 8 | 4 | 0 |
+| Brute, vaikea | 7 | 4 | 1 |
+| Noble, vaikea | 6 | 6 | 0 |
+| Yhteensä | 36 | 33 | 3 |
+
+Ero on sattuman rajoissa: kehitykset eivät mitattavasti vahvista eivätkä heikennä tekoälyä. Ne jätettiin mukaan, koska tekoälyn haluttiin käyttävän samoja kehityksiä kuin ihminen.
+
+### Laivat ja laajentuminen edellä
+
+Yllä oleva mittaus koskee vain mannerta ja tehtiin ennen näitä sääntöjä. Saaristossa kehitykset veivät varoja laivoilta ja uusilta päärakennuksilta, joten ostolle on kaksi ehtoa:
+
+- **Laivat:** Saaristossa kehitystä ei osteta, kun kuljetuslaivoja puuttuu tavoitteesta (`shipsWanted`), ja kassaan jää aina laivaston vara (`FLEET_CUSHION`). Vaikea Brute – Noble, siemenet 0–15, pohja 029537b: ratkenneita ilman ehtoa 12/15, ehdon kanssa 14/16 ja mainissa 15/16.
+- **Laajentuminen** (`expansionKeep`): kun seuraavan laajennuksen aika on enintään minuutin päässä ja vapaa paikka on tiedossa, ostosta pitää jäädä yli päärakennuksen hinta ja uudelle saarelle myös kuljetuslaivan (`settleNear`, `expansionNear`). Testit: `tests/ai-settle.test.ts`.
+
+Päärakennuksia 18. minuutilla, vaikea Brute tavallista Brutea vastaan Saaristossa, siemenet saari0–7, pohja main 73c4331: uusi 5, 6, 5, 3, 5, 8, 7, 5 ja main 6, 6, 5, 4, 5, 8, 7, 3, keskiarvo kummallakin 5,5. Raja (enintään 0,5 alle mainin) päätettiin kesken mittauksen, kun viisi siementä oli nähty.
+
+Kaksintaistelut, ostava vastaan main 73c4331, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Raja 45 min, Saaristossa 60 min. Siemen duelli0 molemmilla kartoilla, duelli1 vain Saaristossa.
+
+| Kartta ja rotu | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Manner, molemmat rodut (duelli0) | 4 | 2 | 0 |
+| Saaristo, Brute (duelli0 ja 1) | 1 | 6 | 1 |
+| Saaristo, Noble (duelli0 ja 1) | 4 | 4 | 0 |
+
+Ennalta sovittu raja (enintään 2 tappiota enemmän kuin voittoja 14 ottelussa) täyttyi tasan: 6–8. Saaristossa tulos oli duelli0:lla 2–6 ja sen takia lisätyllä duelli1:llä 3–4–1, yhteensä 5–10–1. Ero voi olla sattumaa, mutta se on väärään suuntaan, ja Brutella selvempi (jako rodun mukaan katsottiin vasta tulosten jälkeen). Mantereen kaksi vaikean Bruten ottelua päättyivät 12. minuutilla ennen yhtäkään kehitystä. Käyttäjä päätti 23.12.2026, että kehitykset ostetaan myös Saaristossa, joten ostosääntö korjattiin (yllä).
+
+Maihinlaskut mantereella, vaikea, siemenet mitta0–11 kummallakin aloittajalla, 24 min: mainissa 7 ottelussa 24:stä ja kehitysten kanssa 6. Ennalta sovittu raja oli enintään 2 vähemmän, joten `ai-air`-testin siemen vaihtui: mitta6 (Noble aloittaa) → mitta5 (Brute aloittaa), jossa Brute laskee maihin molemmilla.
+
+Pohjalla 73c4331 testit `ai-ffa-end` (h4-f1 ratkesi vasta 52,3 minuutissa, raja 50) ja `ai-naval` (saari7 jäi ratkeamatta) olivat punaisia. Nykyisen mainin (41c2488) ja vaikean ensimmäisen sota-aluksen säännön kanssa molemmat ovat vihreitä ilman muutoksia testeihin.
 
 ## Laajentuminen Saaristossa (23.12.2026)
 
@@ -1400,6 +1491,27 @@ Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ott
 Yhteensä ennen ratkesi 12/12 ja jälkeen 11/12. Kummassakin ratkenneiden 11 parin keskikesto on 39,6 → 38,2 minuuttia, joten raja täyttyi.
 
 **Väärennetty alku** (`valhe0`–`valhe23`: kaksi tavallisen tason Brutea, alun tiedustelijan kartta väärennetty, aikaraja 40 minuuttia, main 1896b90). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi vähemmän kuin main. Main ratkaisi 20/24 ja haara 19/24. Samat neljä (0, 1, 4 ja 16) jäivät ratkeamatta kummassakin, ja haarassa lisäksi `valhe23`.
+
+**Joukot pois sulavalta jäältä ja aluehyökkäys joen yli** (haaran `feat/bugijahti-19` versio, vertailu edelliseen eli joen yli ampumiseen). Sama vapaa ottelu kuin yllä, aikaraja 60 minuuttia. Raja päätettiin ennen otteluita: enintään yksi ratkennut vähemmän, ja joukkojen yhteenlaskettu jumissa (`blocked`) olo keskimäärin enintään 1 minuutti ottelua kohden.
+
+| Siemen | Ennen (min) | Jälkeen (min) | Jumissa ennen (min) | Jumissa jälkeen (min) |
+|---|---|---|---|---|
+| h4-f50 | 45,4 | 34,5 | 0 | 16 |
+| h4-f51 | 46,6 | 59,6 | 0 | 0 |
+| h4-f52 | ei ratkennut (60) | 54,2 | 0 | 0 |
+| h4-f53 | 37,2 | 37,2 | 0 | 0 |
+| h4-f54 | 23,0 | 22,2 | 0 | 0 |
+| h4-f55 | 32,9 | 31,6 | 0 | 0 |
+| h4-f80 | 57,3 | 40,3 | 0 | 0 |
+| h4-f81 | 46,9 | 38,6 | 0 | 0 |
+| h4-f82 | 51,8 | 23,3 | 0 | 0 |
+| h4-f83 | 36,5 | 48,5 | 0 | 0 |
+| h4-f84 | 23,5 | 19,9 | 0 | 0 |
+| h4-f85 | 32,8 | 28,0 | 0 | 0 |
+
+Ensimmäisissä kuudessa (h4-f50–f55) ratkesi ennen 5/6 ja jälkeen 6/6, mutta jumissa oloa oli keskimäärin 2,7 minuuttia, joten se raja ylittyi. Kaikki tuli yhdestä katapultista ottelussa h4-f50: se syntyi botin oman verstaan ja metsän väliseen umpinaiseen taskuun eikä päässyt sieltä pois. Siksi pelattiin kuusi uutta siementä (h4-f80–f85) samoilla, etukäteen kirjatuilla rajoilla: kumpikin ratkaisi 6/6, ja jumissa oloa oli pyöristettynä 0 minuuttia joka ottelussa. Kummassakin ratkenneiden 11 parin keskikesto on 39,4 → 34,9 minuuttia, mutta yksittäiset ottelut heittelevät niin paljon, ettei tästä voi päätellä otteluiden lyhenevän.
+
+Väärennetty alku (`valhe0`–`valhe23`): main ratkaisi 20/24 ja tämä versio 23/24.
 
 ## Vaikean ensimmäinen sota-alus (24.12.2026)
 
