@@ -146,6 +146,14 @@ describe('hiiren vihje "Kartan mukaan tänne ei pääse"', () => {
       expect(g.sent).toEqual([]); // pelkkä vihje ei lähetä mitään
     }
   });
+  it('jonoon lisätty kuorman vienti toisen saaren varastoon ei kutsu lauttaa: vihje näkyy, ellei mukana ole muita joukkoja', () => {
+    const shows = (kinds: ('swordsman' | 'worker')[], carrying: 'gold' | null): boolean => {
+      const g = start(kinds); g.a.raise('main', 66, 34); for (const u of g.us) if (u.kind === 'worker') u.carrying = carrying;
+      g.a.run(12); g.m.refresh();
+      return hint(g, { x: 67.5, y: 35.5 }, [FAR]);
+    };
+    expect([shows(['worker'], 'gold'), shows(['worker', 'swordsman'], 'gold'), shows(['worker'], null)]).toEqual([true, false, false]);
+  });
   it('vihje jää, kun lautta ei vie perille: keskellä merta ja partioinnissa', () => {
     const g = start();
     expect([hint(g, { x: 45.5, y: 50.5 }, [FAR]), hint(g, B, [], 'patrol'), hint(g, NEAR, [FAR])]).toEqual([true, true, false]);
@@ -162,6 +170,7 @@ it('takesFerry: vain maajoukot ja vain toiselle tunnetulle saarelle', () => {
   expect(takesFerry([u('transportShip')], [], move(B), map)).toBe(false);
   expect(takesFerry([u('griffinRider')], [], move(B), map)).toBe(false);
   expect(takesFerry([], [], move(B), map)).toBe(false);
+  expect(takesFerry([u('worker', { carrying: 'gold' })], [], { type: 'deliver', at: B }, map)).toBe(false);
   expect(takesFerry([u('swordsman')], [], { type: 'follow', targetId: 9, targetKind: 'griffinRider', at: B }, map)).toBe(false);
   expect(takesFerry([u('swordsman')], [], move(B), new Uint8Array(96 * 96).fill(T.UNKNOWN))).toBe(false);
 });

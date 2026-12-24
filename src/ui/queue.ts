@@ -118,8 +118,9 @@ export function shoreLegs(units: readonly OwnView[], steps: readonly Step[], map
   return legs;
 }
 
-/** Käskyt, joiden kohteeseen lautta vie (belief.ts, FERRY_KINDS). Partiointi, kyytiin nousu, loitsut ja laivojen omat käskyt eivät kutsu sitä. */
-const FERRIED: ReadonlySet<StepIntent['type']> = new Set(['move', 'fight', 'attack', 'gather', 'deliver', 'build', 'assist', 'repair', 'dismantle', 'follow']);
+/** Käskyt, joiden kohteeseen lautta vie (belief.ts, FERRY_KINDS). Partiointi, kyytiin nousu, loitsut ja laivojen omat käskyt eivät kutsu sitä,
+ *  eikä jonoon lisätty kuorman vienti. */
+const FERRIED: ReadonlySet<StepIntent['type']> = new Set(['move', 'fight', 'attack', 'gather', 'build', 'assist', 'repair', 'dismantle', 'follow']);
 /**
  * Viekö käsky maajoukot saarelta toiselle, jolloin se kutsuu lautan. Silloin maata pitkin laskettu reitti ei kerro, pääseekö perille:
  * vapaan laivan tai rannan puute selviää, kun käsky lähtee. stops = jonon aiemmat kohteet, map = pelaajan tuntema maasto.
