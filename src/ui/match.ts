@@ -685,8 +685,9 @@ export class Match {
         });
       },
       pick: (i) => {
+        this.hud.fitTopBar(true); // palkki siirtyy kortin viereen
         const card = end.el.getBoundingClientRect(), bar = this.hud.top.getBoundingClientRect(), log = this.hud.logBox.getBoundingClientRect();
-        this.renderer.showLie(i, { left: Math.max(0, card.right), top: Math.max(0, bar.bottom), right: log.width ? innerWidth - log.left : 0 });
+        this.renderer.showLie(i, { left: Math.max(0, card.right), top: Math.max(0, bar.bottom), right: log.width ? innerWidth - log.left : 0, bottom: 12 }); // kartan kehys ei osu ikkunan reunaan
       },
       first: retryButton(this.tutorialState, text.tone, (step) => this.act.retryStep?.(step)),
       actions: this.net?.rematch?.parts ?? (this.tutorial

@@ -575,7 +575,8 @@ export class Hud {
     const right = thralls && thralls.getBoundingClientRect().top < this.top.getBoundingClientRect().bottom ? thralls.offsetWidth + 22 : 10;
     row.style.setProperty('--oikea-vara', `${right}px`);
     const pk = parseFloat(getComputedStyle(row).getPropertyValue('--pk')) || 192;
-    const room = row.clientWidth - (pk + 40) - right;
+    const left = parseFloat(getComputedStyle(row).getPropertyValue('--vasen-vara')) || pk + 40;
+    const room = row.clientWidth - left - right;
     // Haetaan väljin taso, jolla palkki mahtuu. Jokainen taso vain kaventaa palkkia, joten haku alkaa nykyisestä tasosta:
     // yleensä riittää yksi tai kaksi mittausta. Jokainen mittaus laskee asettelun uudestaan.
     const set = (level: number): void => { for (let i = 1; i <= TOP_BAR_LEVELS; i++) this.top.classList.toggle(`tiivis-${i}`, i <= level); };
