@@ -37,7 +37,8 @@ Kohdat merkinnällä *(oletus)* ovat Clauden valintoja, joita ette ole vahvistan
 - Kun käskyn antaa **Shift pohjassa**, se lisätään joukon nykyisten käskyjen perään. Esimerkiksi: käske taistelemaan, pidä Shift pohjassa ja käske paikkaan X. Seuraava käsky alkaa, kun edellinen on valmis.
 - Ilman Shiftiä annettu käsky korvaa koko jonon, ja Seis tyhjentää sen.
 - Shift toimii kaikkien käskyjen kanssa: oikea klikkaus, Liiku, Hyökkää alueelle, Fight, resurssien haku ja rakentaminen.
-- Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)*
+- Saaristossa jonoon lisätty käsky toiselle saarelle kutsuu lautan kuten tavallinen käsky. Säännöt ovat `SAARISTO_JA_ILMASOTA.md`:ssä (Autolautta).
+- Shift pohjassa annetut käskyt lähtevät yhdessä, kun Shiftin päästää ylös. Kauas ne vie siis yksi lähetti. *(oletus)* Saaristossa jokainen uusi saari aloittaa kuitenkin oman käskyn, jotta lautta tulee sinnekin. Kaukaiset joukot tarvitsevat silloin yhden lähetin saarta kohti.
 - **Välilyönti pohjassa** annettu käsky tehdään heti, ja keskeytynyt työ ja muu jono jatkuvat sen jälkeen. Jos joukolla on jono tai rakennus-, korjaus- tai purkutyö kesken, käskyä, joka ei lopu itse (haku, seuraaminen, partio), ei voi ottaa sen edelle, ja peli kertoo syyn. Lyhyt välilyönnin painallus keskittää yhä kartan tukikohtaan.
 - **Shift + klikkaus** valitun työläisen jonossa olevaan rakennukseen poistaa sen jonosta, jos rakennusta ei ole vielä aloitettu. Muu jono jää. Kaukaiselle poiston vie lähetti.
 - Toisen työläisen jono ei varaa paikkaa: samaan kohtaan saa rakentaa heti. Jonossa ollut käsky raukeaa hiljaa, tai muuttuu auttamiseksi, jos sama rakennus on siinä vielä kesken.
