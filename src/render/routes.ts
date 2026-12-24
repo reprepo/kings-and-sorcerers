@@ -100,13 +100,13 @@ function cornerAt(path: readonly Vec[], at: Vec, from: number): number {
 
 /** Piste viivoilla, joka on lähimpänä annettua. */
 function nearestOn(lines: readonly Vec[][], p: Vec): { at: Vec; d: number } {
-  let at = p, d = Infinity;
+  let x = p.x, y = p.y, least = Infinity; // etäisyyden neliö: tätä kutsutaan joka ruudussa tuhansia kertoja, joten välituloksista ei tehdä olioita
   for (const l of lines) for (let i = 0; i + 1 < l.length; i++) {
-    const a = l[i], dx = l[i + 1].x - a.x, dy = l[i + 1].y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    const q = { x: a.x + dx * t, y: a.y + dy * t }, e = gap(q, p);
-    if (e < d) { d = e; at = q; }
+    const a = l[i], b = l[i + 1], dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const qx = a.x + dx * t, qy = a.y + dy * t, e = (qx - p.x) * (qx - p.x) + (qy - p.y) * (qy - p.y);
+    if (e < least) { least = e; x = qx; y = qy; }
   }
-  return { at, d };
+  return { at: { x, y }, d: Math.sqrt(least) };
 }
 
 /** Jättää pois loppuosan, joka kulkisi jo piirretyn viivan vieressä, ja liittää viivan siihen. */
