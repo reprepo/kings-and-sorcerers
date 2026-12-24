@@ -38,6 +38,27 @@ Kohdat ovat Clauden valintoja *(oletus)*, ellei suunnitelma sano muuta.
 - Vaikea voittaa tavallisen ja tavallinen helpon vähintään 75 prosentissa otteluista.
 - Tekoälyn ajattelu vie keskimäärin alle 1 ms askelta kohti.
 
+## Mittausten tarkkuus
+
+**Noin 24 ottelun mittaus ei yksin osoita, että muutos paransi tai huononsi tekoälyä.** Tämä koskee useimpia tämän tiedoston mittauksia: niissä on usein 12–24 ottelua asetelmaa kohti. Yksikin poikkeava askel muuttaa koko ottelun kulun, joten tulokset heiluvat, vaikka tekoäly pelaisi yhtä hyvin.
+
+Heilunta mitattiin 24.12.2026 vertaamalla peliä itseensä (main 60c9937, vaikea Noble – vaikea Brute, iso Saaristo, raja 45 min). Samat 22 karttaa pelattiin kahdesti, ja toisella kerralla botit jättivät 20 askelta (1 s) väliin 8 minuutin kohdalla. Muuta eroa ei ollut, mutta kaikki 22 ottelua menivät eri tavalla. Kun parien puolet arvottiin 10 000 kertaa, jokin silloisista hyväksymisrajoista ylittyi 71 %:ssa arvonnoista:
+
+| Mittari | Raja | Ylittyi sattumalta |
+|---|---|---|
+| Jumiajan mediaani | 1,25-kertainen | 42 % |
+| Noblen osuus voitoista | 20 prosenttiyksikköä | 27 % |
+| Ratkenneiden kesto | 1,10-kertainen | 26 % |
+| Ratkenneita vähemmän | alle 2 ottelua | 25 % |
+| Jumiajan keskiarvo | 1,5-kertainen | 18 % |
+| Kuolleiden joukkojen varaama ruoka | 1,5-kertainen | 3 % |
+| Karttoja, joilla ruokaa varataan selvästi enemmän | enintään 3 | 0 % |
+
+- Pelaa vähintään 48 paria samoilla siemenillä ennen ja jälkeen. Sekin vain pienentää heiluntaa noin 30 % verrattuna 24 pariin, joten pieni ero voi yhä olla sattumaa.
+- Kirjaa rajat ennen otteluita ja mitoita ne mitatun heilunnan mukaan.
+- Käytä päämittarina lukua, joka kuvaa suoraan korjattavaa vikaa. Ruoan kaltainen mittari heiluu vähän, jumiajan mediaani paljon.
+- Luvut on mitattu vain Saaristossa. Mantereella ja vapaassa ottelussa heilunta voi olla erilaista.
+
 ## Mittaukset (13.12.2026)
 
 Faction-kertoimet päivitetty (`FACTIONS`: Brute 1,13 / 1,08 / 1,24 / 1,08 ja Noble 0,99 / 1,00 / 0,71 / 0,69). 24 ottelun mittaukset asetelmaa kohti (paikat vaihdeltu vuorotellen):
