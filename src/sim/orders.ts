@@ -360,6 +360,13 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     u.queue.splice(ahead, 0, ...steps);
     drop(u);
   } else {
+    // Joutilas joukko on voinut jo aloittaa myöhemmin annetun käskyn, jonka viejä tuli perille ensin. Se jatkuu vasta tämän jälkeen.
+    // Matkaa, jolle laiva on jo ottanut matkustajia, ei keskeytetä.
+    if (steps.length > 0 && u.current && !u.current.once && u.current.seq > order.seq && u.aboard === 0 && !(u.current.riders && u.cargo.length > 0)) {
+      const later = resumed(u);
+      if (later) u.queue.unshift(later);
+      drop(u);
+    }
     const i = u.queue.findIndex((s) => s.seq > order.seq && !s.once);
     u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
     // Itse alkanut kuorman vienti väistyy myös (haulAfter): kuorma pysyy mukana. Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
