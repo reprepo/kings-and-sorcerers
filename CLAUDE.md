@@ -57,6 +57,8 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 - Kuvakaappaukset tallennetaan kansioon `.claude/screenshots/<aihe>/`. Kansio ei ole versionhallinnassa.
 - Käyttöliittymän vaatimukset: mikään näkymä ei saa vaatia sivun vierittämistä, kun ikkuna on vähintään
   1366 × 650. Keskustelu ja tapahtumaloki saavat vieriä omassa laatikossaan. Vain työpöytäselain.
+- Kuninkaan ja työläisten paneelissa mikään ei liiku (käyttäjän päätös): käytöstila ja komennot ovat aina alareunassa,
+  Rakenna-kohta aina ylhäällä, ja jokaisella komennolla on kiinteä paikka (`src/ui/command-grid.ts`).
 
 ### Kuorma
 
