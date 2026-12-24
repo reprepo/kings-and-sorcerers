@@ -14,7 +14,7 @@ const on = vi.hoisted(() => {
   return { all, add };
 });
 import { setLang } from '../src/i18n';
-import { T, idx, type CommandSpec, type OwnView, type Vec } from '../src/sim/types';
+import { T, idx, type CommandSpec, type MineSpec, type OwnView, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { knownTile } from '../src/ui/economy';
 import { Input } from '../src/ui/input';
@@ -34,8 +34,8 @@ const isles = (t: Uint8Array): void => {
 /** Mikä tahansa kutsu tai kenttä kelpaa, eikä mitään tapahdu. */
 const stub = (): unknown => new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : stub()), apply: () => undefined });
 
-function start(kinds: ('swordsman' | 'worker')[] = ['swordsman', 'swordsman', 'swordsman'], ships = 1) {
-  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
+function start(kinds: ('swordsman' | 'worker')[] = ['swordsman', 'swordsman', 'swordsman'], ships = 1, mines: MineSpec[] = []) {
+  const a = arena('true', isles, undefined, { mines, mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
   k.x = k.post.x = 22.5; k.y = k.post.y = 20.5; a.run(2);
   for (let i = 0; i < 4; i++) a.put(0, 'messenger', 21.5, 17.5 + i);
   for (let i = 0; i < ships; i++) a.put(0, 'transportShip', 31.5, 18.5 + 4 * i);
@@ -49,7 +49,7 @@ function start(kinds: ('swordsman' | 'worker')[] = ['swordsman', 'swordsman', 's
     view: view(), local: null, tutorial: null, tutorialState: null, net: null, editor: null, selected: new Set(us.map((u) => u.id)), chosen: [], mine: null, collected: [], requested: new Map(), aimMode: null, area: null, dragArea: null, lastAction: null, dragLine: null,
     lineOrders: new LineOrders(), overlay: { flashes: [], queued: [], queuedBuilds: [] }, previewKey: '', placedKey: '', dragFrom: null, mineFrom: null, dragShift: false, spacing: 0, wallPlan: [], wallGates: [], wallCrew: new Set(), line: null, planned: new Map(),
     menuOpen: false, ended: false, paused: false, ready: false, acc: 0, picking: null, placing: null, opening: null, unreachable: false, knownAt: (x: number, y: number) => knownTile(m.view, x, y),
-    hud: stub(), audio: stub(), minimap: stub(), panel: stub(),
+    hud: stub(), audio: stub(), minimap: stub(), panel: new Proxy({ currentTab: 0 }, { get: (t, k) => (k in t ? t.currentTab : stub()) }),
     renderer: { screenToTile: (x: number, y: number) => ({ x: x / 10, y: y / 10 }), tileToScreen: (p: Vec) => ({ x: p.x * 10, y: p.y * 10 }), zoom: 1, bodyOffset: () => 0, bodyReach: () => 0 },
     refresh() { this.view = view(); }, screenUnits: () => [], pickRadius: () => 0,
   });
@@ -101,6 +101,14 @@ describe('Shift pohjassa usean klikkauksen ajan', () => {
     visits(g, FAR, B, C);
     expect(said(g.a, 'noFreeCarrier')).toBe(0);
     expect(g.a.w.buildings.some((b) => b.owner === 0 && b.kind === 'farm' && b.progress === 1)).toBe(true);
+  });
+  it('kotisaaren kohta ja kaivos saarella B: lautta vie työläiset kaivokselle', () => {
+    const g = start(['worker', 'worker'], 1, [{ x: 66, y: 34, size: 2, gold: 5000 }]);
+    g.hold(FAR, { x: 67, y: 35 });
+    expect(g.sent.map((c) => c.kind)).toEqual(['move', 'gather']);
+    visits(g, FAR);
+    g.a.until(() => g.us.some((u) => u.carrying === 'gold' && u.x > 55), 500 * 20);
+    expect(said(g.a, 'noFreeCarrier')).toBe(0);
   });
   it('vapaata laivaa ei ole: siitä kerrotaan, ja kotisaaren käsky tehdään silti', () => {
     const g = start(undefined, 0); g.hold(FAR, B); g.a.run(5);
