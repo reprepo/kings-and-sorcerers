@@ -220,6 +220,7 @@ describe('lautan uusi kohde matkan aikana', () => {
     for (let i = 0; i < 4; i++) a.put(0, 'messenger', 77.5, 71.5 + i);
     click(a, us, ON.B); a.run(240 * TPS);
     expect(us.map(isleOf)).toEqual(['B', 'B', 'B']);
+    expect(a.b.log.some((l) => l.msg?.k === 'noFreeCarrier')).toBe(false); // lautta hakee heidät
   });
   it('purkupaikasta jo lähtenyt kaukainen lautta palaa hakemaan matkustajat ja vie heidät klikattuun paikkaan', () => {
     const { a, s, us } = sailing('C', 'worker');
