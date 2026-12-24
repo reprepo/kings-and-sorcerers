@@ -737,6 +737,14 @@ function settleTarget(m: Mind, nav: Naval): { isle: number; mine: MineSpot; site
   return best;
 }
 
+/** Seuraavan saaren valtaus on ajankohtainen (tahti täyttyy minuutin sisällä), ja kannattava vapaa saari on tiedossa. */
+export function settleNear(m: Mind): boolean {
+  const nav = fleets.get(m), settled = m.isles ? settledIsles(m) : 0;
+  return !!nav && !!m.isles && settled < nav.plan && (settled === 0 || minute(m) > settleDue(m, settled) - 1) && settleTarget(m, nav) !== null;
+}
+/** Minuutti, josta alkaen tason tahti sallii toisen ja sitä seuraavien saarten valtauksen. */
+const settleDue = (m: Mind, settled: number): number => m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.5;
+
 /** Kotisaarella on äskettäin nähty uhka. Sivusaaren tai rannikon kahakka ei pysäytä uusien saarten valtaamista. */
 function homeThreat(m: Mind, home: number): boolean {
   const spots = m.v.buildings.filter((b) => isleOf(m, centreOf(b)) === home).map(centreOf);
@@ -769,7 +777,7 @@ function planSettle(m: Mind, nav: Naval): void {
   // Toinen ja myöhemmät saaret vasta, kun edellinen on pystyssä ja talous kestää.
   // Tahti tulee tason laajentumisesta (levels.ts): toinen, kolmas ja neljäs saari: vaikea 9,5 / 11 / 12,5 min, tavallinen 11 / 13 / 15, helppo 12.
   // Vaikea saa ensimmäisen saaren jälkeen olla kahdella valtausmatkalla yhtä aikaa (twin), eikä odota edellistä työmaata.
-  if (settled > 0 && income >= low && (minute(m) < m.skill.expandAt + 2.5 + settled * m.skill.expandEvery * 0.5 || (!twin && list.some((i) => i && i.id !== home && i.mains > i.readyMains)))) { hold('pace'); return; }
+  if (settled > 0 && income >= low && (minute(m) < settleDue(m, settled) || (!twin && list.some((i) => i && i.id !== home && i.mains > i.readyMains)))) { hold('pace'); return; }
   const target = settleTarget(m, nav);
   nav.expand = target !== null && settled === 0;
   if (!target) { nav.saving = false; hold('noTarget'); return; } // ei tiedossa olevaa saarta: joukot saavat kullan

@@ -1068,6 +1068,91 @@ Kaksi tekoälyä, kartta 166, raja 45 min, sama koodi (main 5f61974), vain kartt
 - **Testi:** `ai-naval` tavallinen–tavallinen saari7 (Noble aloittaa) ratkesi vanhalla kartalla alle 35 minuutissa ja uudella 48,2 minuutissa, joten testin raja nousi 35 → 60 min.
 - **Avoin:** tavallisen tason saari11 (Noble aloittaa) ei ratkennut uudella kartalla 60 minuutissakaan. Syytä ei ole selvitetty, eikä samaa ottelua ajettu nykyisellä mainilla vanhalla kartalla.
 
+## Tekoäly ja jousien, nuolien ja katapulttien kehitykset (23.12.2026)
+
+Tekoäly ostaa kehitykset armeijansa mukaan (`src/ai/training.ts`, `trainSpecial`):
+
+- **Nuolet** ensin, kun jousimiehiä ja kentaureja on vähintään 10 ruoan verran (+8 valmista nuolitasoa kohti).
+- **Jouset** vasta, kun nuolia ei voi enää kehittää, ja vain, kun kultaa jää yli 1 000 ja ampujia on samalla rajalla jousien tason mukaan.
+- **Katapulttien vahinko** sepältä, kun katapultteja on vähintään 6 ruoan verran (+6 tasoa kohti) ja aseiden taso on edellä. Se ei varaa seppää, kun armeija riittää jo aseiden tai haarniskojen seuraavaan tasoon.
+
+Tasojen yläraja on sama kuin muilla kehityksillä (`Skill.upgrades`), eikä muuhun säästettyjä varoja käytetä.
+
+### Mitä kehitykset antavat taistelussa
+
+Ensimmäinen versio osti nuolia ja jousia vuorotellen (raja 8 ruokaa, +5 tasoa kohti). Kun se hävisi Saaristossa, kehitykset mitattiin erikseen: kaksi samanlaista armeijaa (10 miekkamiestä, 8 keihäsmiestä, 4 kilpimiestä, 3 ratsumiestä, 3 jättiä, 10 jousimiestä ja 3 kentauria, toisessa sarjassa myös 3 katapulttia) avoimella kentällä, aseet ja haarniskat 2 kummallakin, ja vain toisella mitattava kehitys. 40 taistelua riviä kohti, puolet vaihdettiin joka toisessa. Luku on jäljelle jääneen voiman ero osuutena alkuperäisestä armeijasta (keskivirhe 0,01–0,02).
+
+| Kehitys | Katapulttien kanssa | Ilman katapultteja |
+|---|---|---|
+| Nuolet 2 | +0,13 (33/40 voittoa) | +0,19 (40/40) |
+| Jouset 2 | +0,04 (28/40) | −0,03 (17/40) |
+| Katapultit 2 | +0,05 (30/40) | – |
+| Kaikki 2 | +0,18 (37/40) | +0,19 (40/40) |
+
+Yksikään kehitys ei heikennä joukkoja, eikä tekoälyn arvio omasta voimastaan (`upgradesOf`) laske näitä. Jousien kantama vei kuitenkin noin puolet sahan rahoista lähes ilman hyötyä, joten järjestys vaihdettiin.
+
+### Ottelut mainin tekoälyä vastaan
+
+Uusi ja mainin tekoäly samassa ottelussa, sama rotu ja taso (Brute ja Noble, tavallinen ja vaikea), jokainen kartta molemmilta puolilta. Rajat päätettiin ennen tuloksia, eikä siemeniä (loppu0…) käytetty kehityksessä.
+
+| Pelimuoto | Pohja | Otteluita | Voitot | Tappiot | Ratkeamatta | Raja |
+|---|---|---|---|---|---|---|
+| Saaristo, 60 min | 496d9cf | 32 (16 karttaa) | 16 | 11 | 5 | voittoja vähintään yhtä monta kuin tappioita |
+| Manner, 45 min | 5e1d9a1 | 24 (12 karttaa) | 13 | 11 | 0 | tappioita enintään 4 enemmän kuin voittoja |
+
+Saaristossa uusi tekoäly voitti 2 karttaa molemmilta puolilta eikä hävinnyt yhtään molemmilta. Se osti keskimäärin 5,8 nuolien, jousien tai katapulttien tasoa ottelua kohti. Ero on sattuman rajoissa: tulos näyttää, ettei tekoäly enää häviä ostojen takia, mutta ei todista sitä vahvemmaksi.
+
+Ensimmäinen versio hävisi Saaristossa 5–10. Ne ottelut pelattiin ennen saarten tasausta kahdella kartalla, joilla toinen aloituspuoli oli selvästi parempi, joten osa eroista johtui kartasta. Kehityssarjassa (duelli0 ja duelli1, tasatut saaret, 16 ottelua) korjattu versio pelasi 7–7, ja duelli0:lla voitti kaikissa kahdeksassa ottelussa sama puoli kuin mainin tekoälyjen keskinäisessä ottelussa. Armeijan arvossa ja päärakennusten määrässä ei ollut 13–20 minuutin kohdalla mitattavaa eroa verrokkiin.
+
+Mantereella raja täyttyi, mutta sielläkin ero on sattuman rajoissa. Uusi tekoäly osti keskimäärin 3,1 tasoa ottelua kohti.
+
+**Kaikki kaikkia vastaan** (kolme vaikeaa: Noble, Brute, Noble; Classic 166, 60 min, siemenet h4-f80–91). Kaikki kolme pelaavat samalla tekoälyllä, joten mitataan ratkeamista. Raja päätettiin ennen tuloksia: uusi ratkaisee enintään 3 ottelua vähemmän kuin main (5e1d9a1). Uusi ratkaisi 10/12 ja main 8/12, joten raja täyttyi. Uudella ratkeamatta jäivät h4-f81 ja h4-f91, mainilla h4-f82, 86, 87 ja 88.
+
+Kaikki kolme loppumittausta pelattiin ennen kuin vaikean ensimmäisen sota-aluksen sääntö ja 24.12. mainiin tulleet taistelukorjaukset yhdistettiin haaraan. Niiden yhteisvaikutus on tarkistettu vain testeillä.
+
+### Väärennetyn alun ottelut
+
+`valhe12` (tests/ai.test.ts) jäi tasan kehitysten jälkeen. Siemenistä valhe0–23 ratkesi 40 minuutissa mainissa (88815ff) 21 ja kehitysten kanssa 22: ratkeamatta jäivät ennen valhe1, 4 ja 6, nyt valhe12 ja 16. Raja päätettiin ennen mittausta (enintään 3 vähemmän kuin mainissa), joten testin siemen vaihtui: tilalla on valhe9, joka ratkeaa kummallakin (18,2 ja 23,0 min).
+
+### Ensimmäisen version mittaukset
+
+Mittaus: ostava tekoäly pelaa samassa ottelussa mainin (5f61974) tekoälyä vastaan, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Classic, raja 45 min, siemenet kehitys-0…5, 12 ottelua riviä kohti.
+
+| Rotu ja taso | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Brute, helppo | 4 | 7 | 1 |
+| Noble, helppo | 6 | 5 | 1 |
+| Brute, tavallinen | 5 | 7 | 0 |
+| Noble, tavallinen | 8 | 4 | 0 |
+| Brute, vaikea | 7 | 4 | 1 |
+| Noble, vaikea | 6 | 6 | 0 |
+| Yhteensä | 36 | 33 | 3 |
+
+Ero on sattuman rajoissa: kehitykset eivät mitattavasti vahvista eivätkä heikennä tekoälyä. Ne jätettiin mukaan, koska tekoälyn haluttiin käyttävän samoja kehityksiä kuin ihminen.
+
+### Laivat ja laajentuminen edellä
+
+Yllä oleva mittaus koskee vain mannerta ja tehtiin ennen näitä sääntöjä. Saaristossa kehitykset veivät varoja laivoilta ja uusilta päärakennuksilta, joten ostolle on kaksi ehtoa:
+
+- **Laivat:** Saaristossa kehitystä ei osteta, kun kuljetuslaivoja puuttuu tavoitteesta (`shipsWanted`), ja kassaan jää aina laivaston vara (`FLEET_CUSHION`). Vaikea Brute – Noble, siemenet 0–15, pohja 029537b: ratkenneita ilman ehtoa 12/15, ehdon kanssa 14/16 ja mainissa 15/16.
+- **Laajentuminen** (`expansionKeep`): kun seuraavan laajennuksen aika on enintään minuutin päässä ja vapaa paikka on tiedossa, ostosta pitää jäädä yli päärakennuksen hinta ja uudelle saarelle myös kuljetuslaivan (`settleNear`, `expansionNear`). Testit: `tests/ai-settle.test.ts`.
+
+Päärakennuksia 18. minuutilla, vaikea Brute tavallista Brutea vastaan Saaristossa, siemenet saari0–7, pohja main 73c4331: uusi 5, 6, 5, 3, 5, 8, 7, 5 ja main 6, 6, 5, 4, 5, 8, 7, 3, keskiarvo kummallakin 5,5. Raja (enintään 0,5 alle mainin) päätettiin kesken mittauksen, kun viisi siementä oli nähty.
+
+Kaksintaistelut, ostava vastaan main 73c4331, sama rotu ja taso, puolet vaihdetaan joka toisessa ottelussa. Raja 45 min, Saaristossa 60 min. Siemen duelli0 molemmilla kartoilla, duelli1 vain Saaristossa.
+
+| Kartta ja rotu | Ostava voitti | Mainin voitti | Ratkaisematta |
+|---|---|---|---|
+| Manner, molemmat rodut (duelli0) | 4 | 2 | 0 |
+| Saaristo, Brute (duelli0 ja 1) | 1 | 6 | 1 |
+| Saaristo, Noble (duelli0 ja 1) | 4 | 4 | 0 |
+
+Ennalta sovittu raja (enintään 2 tappiota enemmän kuin voittoja 14 ottelussa) täyttyi tasan: 6–8. Saaristossa tulos oli duelli0:lla 2–6 ja sen takia lisätyllä duelli1:llä 3–4–1, yhteensä 5–10–1. Ero voi olla sattumaa, mutta se on väärään suuntaan, ja Brutella selvempi (jako rodun mukaan katsottiin vasta tulosten jälkeen). Mantereen kaksi vaikean Bruten ottelua päättyivät 12. minuutilla ennen yhtäkään kehitystä. Käyttäjä päätti 23.12.2026, että kehitykset ostetaan myös Saaristossa, joten ostosääntö korjattiin (yllä).
+
+Maihinlaskut mantereella, vaikea, siemenet mitta0–11 kummallakin aloittajalla, 24 min: mainissa 7 ottelussa 24:stä ja kehitysten kanssa 6. Ennalta sovittu raja oli enintään 2 vähemmän, joten `ai-air`-testin siemen vaihtui: mitta6 (Noble aloittaa) → mitta5 (Brute aloittaa), jossa Brute laskee maihin molemmilla.
+
+Pohjalla 73c4331 testit `ai-ffa-end` (h4-f1 ratkesi vasta 52,3 minuutissa, raja 50) ja `ai-naval` (saari7 jäi ratkeamatta) olivat punaisia. Nykyisen mainin (41c2488) ja vaikean ensimmäisen sota-aluksen säännön kanssa molemmat ovat vihreitä ilman muutoksia testeihin.
+
 ## Laajentuminen Saaristossa (23.12.2026)
 
 Käyttäjän pyyntö: botti laajentaa Saaristossa uusille saarille aiemmin, useammin ja järkevämpiin paikkoihin. Koodi on tiedostoissa `naval.ts` (`planSettle`, `settleTarget`, `shipGoal`, `crossing`, `stepAshore`), `training.ts` ja `economy.ts`, testit tiedostossa `tests/ai-settle.test.ts`. Mantereen (Classic) otteluihin muutokset eivät vaikuta.
