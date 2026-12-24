@@ -234,6 +234,8 @@ export const UPGRADE_HELP: Record<UpgradeWare, string> = mapAware(localizedRecor
 export const FACTION_ORDER: readonly Faction[] = ['brute', 'noble'];
 
 export const percent = (a: number, b: number): number => (b > 0 ? Math.max(a > 0 ? 1 : 0, Math.round((100 * a) / b)) : 0);
+/** Suuri luku ryhmiteltynä: 2 000 tai 2,000. Väli on sitova, jotta luku ei katkea riville. */
+export const grouped = (n: number, fi: boolean): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, fi ? '\u00a0' : ',');
 /** Mitä kehitys avaa tällä puolella ja ottelun kartalla, esimerkiksi "Avaa: pommittaja, lentävä vaunu." */
 export const researchHelp = (k: ResearchKind, faction: Faction): string =>
   `${tr('Unlocks', 'Avaa')}: ${unlockedBy(k, faction, helpMap).map((u) => KIND_NAMES[u][0]).join(', ')}.`;
