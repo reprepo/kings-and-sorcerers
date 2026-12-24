@@ -392,7 +392,8 @@ export function abandonFerry(w: World, u: Unit): void {
 export function waitAshore(w: World, u: Unit): void {
   const s = u.current!, slot = s.slots.get(u.id) ?? s.dest;
   if (u.goal) { if (follow(w, u)) { halt(u); u.post = vec(u); u.restUntil = -1; } return; }
-  if (u.restUntil !== -1 && dist(u, slot) > 1) { plan(w, u, slot); return; }
+  // Jonon aiemman ylityksen käsky voi olla vielä viejällään: noutoranta on silloin toisella saarella. Joukko jää siihen, mistä viejä löytää sen.
+  if (u.restUntil !== -1 && dist(u, slot) > 1 && (w.mapKind !== 'archipelago' || sameIsland(w.regions, u, slot))) { plan(w, u, slot); return; }
   u.restUntil = -1;
   holdPost(w, u);
 }
@@ -478,6 +479,19 @@ export function chaseLeader(w: World, c: Unit): void {
   if (!drop) return;
   c.current = { ...s, points: [drop], dest: drop, slots: new Map([[c.id, drop]]), escort: { id: e.id, at: vec(at) } }; // vaihe voi olla yhteinen muiden kanssa
   if (c.active) { halt(c); c.active = { ...c.active, points: [vec(drop)], leg: 0, center: vec(drop), dest: vec(drop) }; }
+}
+
+/** Jonon aiempi matka on vielä viejällään: lautta odottaa paikallaan, josta viejä löytää sen, eikä lähde tyhjänä seuraavan matkan noutorantaan. */
+export function awaitsEarlier(w: World, c: Unit): boolean {
+  const s = c.current!;
+  if (s.after === undefined || c.received.has(s.after) || (s.afterBy !== undefined && w.tick >= s.afterBy)) return false;
+  if (s.afterBy === undefined) {
+    c.current = { ...s, afterBy: w.tick + EMPTY_WAIT };
+    halt(c);
+    c.post = vec(c);
+  }
+  holdPost(w, c);
+  return true;
 }
 
 /** Lautan oma paluu lähtöpaikkaansa tyhjäksi jäätyään (belief.ts, sendFerry): sen ajan lautta on vapaa uuteen kutsuun. */

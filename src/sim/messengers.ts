@@ -311,7 +311,7 @@ function deliver(w: World, t: Unit, c: Courier): Report {
     stance: told.stance, hold: told.hold, returnHome: told.returnHome, repeat: told.repeat, autocast: told.autocast, burrowed: t.burrowed, shieldWall: told.shieldWall, landed: t.landed, trap: told.trap, trapAll: told.trapAll, fakeTree: hides(told), aboard: t.aboard, cargo: t.cargo.slice(), job: jobOf(told), carrying: t.carrying,
     followId: told.followId,
     mana: t.mana, cloakUntil: told.cloakUntil, looks: t.looks,
-    tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(), duty: dutyOf(told) ?? undefined, loads: holdOf(t),
+    tick: w.tick, ahead: aheadOf(w, told), trip: tripOf(w, told, t), queue: told.queue.slice(), duty: dutyOf(told) ?? undefined, loads: holdOf(t), ...(t.missedOrder === c.order.seq ? { missed: true } : {}),
   };
 }
 

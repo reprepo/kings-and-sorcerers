@@ -45,6 +45,8 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
+  after?: number;     // autolautan jonomatka: aiemman matkan käskyn numero, kun se oli vielä viejällä. Lautta odottaa sitä ennen lähtöään (ferry.ts, awaitsEarlier)
+  afterBy?: number;   // mihin asti lautta odottaa sitä
   riders?: { seq: number; ids: number[]; back?: Step; hold?: number; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin, hold = tähän askeleeseen asti odotetaan matkustajia, joilla on vielä jonoa ennen nousua (Shift)
   escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
@@ -204,6 +206,7 @@ export interface Report {
   ahead: RouteLeg[];        // minne joukko on menossa
   trip: Trip | null;        // vaihe, jota joukko on tekemässä
   queue: Step[];            // vaiheet sen jälkeen
+  missed?: true;            // laiva oli jo vienyt joukon pois, joten käsky jäi väliin
 }
 /** Lähetin tehtävä. */
 export interface Courier {
@@ -380,6 +383,7 @@ export interface Unit {
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
   loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   unqueued?: (Unqueue & { seq: number })[]; // jonosta poistetut rakennukset, joiden rakennuskäsky on vielä matkalla (orders.ts)
+  missedOrder?: number;    // jonokäsky, joka tuli perille vasta, kun laiva oli jo vienyt joukon pois: joukko kertoo siitä, kun siihen on yhteys (belief.ts)
   rode?: Step;             // nousu, jolla joukko on autolautan kyydissä: aiemmin annettu käsky voi tulla perille vasta kyydissä (orders.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille

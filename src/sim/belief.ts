@@ -877,6 +877,8 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const unload = lift.steps.find((s) => s.kind === 'unload'), board = ride.steps[0];
   if (!unload || board?.kind !== 'board') return 'plain';
   escorts(unload, steps[0], goal);
+  const earlier = on && !carrier.live ? Math.max(0, ...b.pending.filter((p) => p.unitIds.includes(carrier.id)).map((p) => p.order.seq)) : 0;
+  if (earlier > 0) lift.steps[0]!.after = earlier;
   board.ferry = lift.seq;
   board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup) + ready;
   deliver(w, b, ride, riders, !!given.pigeon);
@@ -1656,6 +1658,7 @@ const leavesShuttle = (o: Order, job: Job | null): boolean =>
 /** Päivittää yhteydessä olevat joukot. Muut jäävät siihen, missä ne viimeksi tiedettiin. */
 function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
   const served = new Map<number, number>(); // työläinen -> sukkula
+  const missed: Unit[] = [];
   for (const c of w.units) if (c.shuttle && !c.dead && c.owner === b.me && c.thrall === null) for (const id of c.shuttle.workers) if (!served.has(id)) served.set(id, c.id);
   for (const u of w.units) {
     const primary = contact.get(u.id);
@@ -1669,6 +1672,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
     }
     const o = knownAs(b, u);
     const held = holds(b, u);
+    if (u.missedOrder !== undefined && u.owner === b.me && !u.thrall) { missed.push(u); u.missedOrder = undefined; }
     g.x = u.x; g.y = u.y; g.px = u.px; g.py = u.py; g.hp = u.hp;
     g.state = stateSeen(u); g.burrowed = u.burrowed; g.landed = u.landed; g.carrying = u.carrying;
     g.followId = o.followId; g.mana = u.mana; g.looks = u.looks;
@@ -1691,6 +1695,7 @@ function syncGhosts(w: World, b: Belief, contact: Map<number, boolean>): void {
       say(w, b, { k: 'pathBlocked', who: u.kind === 'commander' ? 'commander' : u.kind === 'minicommander' ? 'minicommander' : 'unit' }, 'bad', u);
     }
   }
+  if (missed.length > 0) say(w, b, { k: 'orderMissed', count: missed.length }, 'bad', missed[0]);
   for (const g of b.ghosts.values()) {
     if (g.thrall && !contact.has(g.id)) {
       b.ghosts.delete(g.id);
@@ -2352,6 +2357,9 @@ export function hearCourier(w: World, b: Belief, courier: Unit, c: Courier): voi
     const left = query && state === 'moving' ? Math.round(Math.max(...those.map((r) => (r.trip ? distanceLeft(r) : 0)))) : 0;
     say(w, b, { k: 'courierReport', state, count: those.length, left }, state === 'blocked' || state === 'fighting' ? 'bad' : 'info', those[0]);
   }
+  const late = reports.filter((r) => r.missed && w.byId.get(r.unitId)?.missedOrder === seq); // joukko on voinut jo kertoa siitä itse
+  if (late.length > 0) say(w, b, { k: 'orderMissed', count: late.length }, 'bad', late[0]);
+  for (const r of late) w.byId.get(r.unitId)!.missedOrder = undefined;
   if (lost > 0) say(w, b, { k: 'courierLostUnits', count: lost }, 'bad', lostAt);
 }
 

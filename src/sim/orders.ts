@@ -364,7 +364,7 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
     // Matkaa, jolle laiva on jo ottanut matkustajia, ei keskeytetä.
     const { rode } = u, late = steps.length > 0 && u.aboard !== 0 && rode !== undefined && rode.seq > order.seq && w.byId.get(u.id) === u; // ei varjo (deceit.ts)
     const shore = late ? ashoreSpot(w, u, steps[0]!.dest) : null;
-    if (late && !shore) { w.news.push({ kind: 'noDrop', owner: u.owner, what: null, at: vec(u), unitId: u.id }); return; } // laiva on jo lähtenyt: käsky jää väliin, ja jono jatkuu
+    if (late && !shore) { u.missedOrder = order.seq; return; } // laiva on jo lähtenyt: käsky jää väliin, ja jono jatkuu
     if (late) u.queue.unshift(rode!);
     else if (steps.length > 0 && u.current && !u.current.once && u.current.seq > order.seq && u.aboard === 0 && !(u.current.riders && u.cargo.length > 0)) {
       const later = resumed(u);
