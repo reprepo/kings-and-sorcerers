@@ -6,7 +6,7 @@ import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
 import type { BuildingKind, Chart, ForgeResult, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, eraseAction, houseKinds, houseSpot, markKinds, landed, mineFail, paintable, reachFail, strokeTiles, TERRAINS, toEdits,
+  applyDraft, brushTiles, editCount, eraseAction, houseKinds, houseSpot, markKinds, landed, mineFail, paintable, reachFail, strokeTiles, TERRAINS, toEdits,
   type Action, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -38,6 +38,7 @@ export class SketchMode extends Editor {
   private actions: Action[] = [];
   private edits: MapEdit[] = [];
   private posted: { base: Chart; edits: MapEdit[]; text: string } | null = null; // viimeksi lähetetty: katkoksen jälkeen pohjasta näkee, menikö se läpi
+  private over: string | null = null; // muutoksia on enemmän kuin verkkopelissä voi lähettää
   private nextId = -1;
   private tool: Tool = 'mark';
   private kind: UnitKind = 'swordsman';
@@ -105,11 +106,12 @@ export class SketchMode extends Editor {
     show(this.marks.el, this.tool === 'mark'); show(this.houses.el, this.tool === 'building'); show(this.groundBox, this.tool === 'terrain');
     this.marks.set(this.kind); this.houses.set(this.house); this.grounds.set(this.ground);
     for (const [n, b] of this.sizes) setAttr(b, 'aria-pressed', String(n === this.size));
-    const n = this.actions.length;
+    const n = this.actions.length, sum = this.host.remote && this.edits.length ? editCount(this.edits.length) : null; // raja on vain verkkopelissä
+    this.over = sum?.over ? sum.text : null;
     const status = fi
       ? (n ? `${n} ${n === 1 ? 'muutos' : 'muutosta'} odottaa.` : 'Ei vielä muutoksia. Väärennös ei maksa lisää manaa.')
       : (n ? `${n} ${n === 1 ? 'change' : 'changes'} pending.` : 'No changes yet. Forging costs no extra mana.');
-    this.setStatus(status, null, this.changed);
+    this.setStatus(sum?.text ?? status, this.over, this.changed);
   }
 
   private markAt(sx: number, sy: number): Mark | null {
@@ -159,7 +161,7 @@ export class SketchMode extends Editor {
     const plan = hover ? this.plan(sx, sy) : null;
     this.host.renderer.showSketch(this.chart, plan?.hover ?? null, this.limit);
     if (!plan) return [];
-    return [...(plan.text ? [{ text: plan.text, cls: 'loitsu' }] : []), ...(plan.fail ? [{ text: plan.fail, cls: 'attack' }] : [])];
+    return [...(plan.text ? [{ text: plan.text, cls: 'loitsu' }] : []), ...(plan.fail ? [{ text: plan.fail, cls: 'attack' }] : []), ...(this.over ? [{ text: tr('Too many changes', 'Liikaa muutoksia'), cls: 'attack' }] : [])];
   }
   down(sx: number, sy: number): void {
     if (this.sending) return;

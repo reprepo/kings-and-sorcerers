@@ -4,7 +4,8 @@ beforeAll(() => setLang('fi'));
 afterAll(() => setLang(DEFAULT_LANG));
 import { idx, MAP_SIZE, T } from '../src/sim/types';
 import type { Chart, GameView, LetterView, UnitKind } from '../src/sim/types';
-import { applyDraft, brushTiles, eraseAction, houseSpot, manaFail, markKinds, paintable, strokeTiles, toEdits, type Action } from '../src/ui/draft';
+import { applyDraft, brushTiles, editCount, eraseAction, FORGE_FAIL, houseSpot, manaFail, markKinds, paintable, strokeTiles, toEdits, type Action } from '../src/ui/draft';
+import { LIMITS } from '../src/net/protocol';
 import { letterFor, letterOf, sameLetter } from '../src/ui/letter';
 import { contactsOf, Recipients } from '../src/ui/recipients';
 
@@ -67,6 +68,28 @@ describe('luonnos', () => {
     expect(markKinds('brute')).toContain('giant');
     expect(markKinds('brute')).not.toContain('mole');
     expect(markKinds('noble')).toContain('commander');
+  });
+});
+
+describe('muutosten raja verkkopelissä', () => {
+  const plain = (s: string): string => s.replace(/\u00a0/g, ' ');
+  it('laskuri näyttää ruudut, ei vetoja', () => {
+    const tiles = Array.from({ length: 1850 }, (_, i) => 30 * MAP_SIZE + i), edits = toEdits(chart(), [{ type: 'paint', value: T.WATER, tiles }]);
+    expect(plain(editCount(edits.length).text)).toBe('1 850 / 2 000 muutosta odottaa.');
+  });
+  it('rajalla väärennös lähtee, ja sen yli kerrotaan, paljonko pitää kumota', () => {
+    expect(editCount(LIMITS.edits).over).toBe(false);
+    expect(editCount(LIMITS.edits + 1).over).toBe(true);
+    expect(plain(editCount(2001).text)).toBe('2 001 / 2 000 muutosta. Kumoa vähintään 1 muutos, muuten mitään ei lähetetä.');
+    expect(plain(editCount(3130).text)).toBe('3 130 / 2 000 muutosta. Kumoa vähintään 1 130 muutosta, muuten mitään ei lähetetä.');
+  });
+  it('sama englanniksi, ja virhetekstissä on raja', () => {
+    expect(plain(FORGE_FAIL.limit)).toBe('Muutoksia on liikaa: yhteen väärennökseen mahtuu enintään 2 000');
+    setLang('en');
+    expect(plain(editCount(1850).text)).toBe('1,850 / 2,000 changes pending.');
+    expect(plain(editCount(2130).text)).toBe('2,130 / 2,000 changes. Undo at least 130 changes, or nothing will be sent.');
+    expect(FORGE_FAIL.limit).toBe('Too many changes: one forgery holds at most 2,000');
+    setLang('fi');
   });
 });
 
