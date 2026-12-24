@@ -1373,6 +1373,34 @@ Kun kohde oli joen takana ampumamatkan päässä, jousimies juoksi ennen sillan 
 
 Kaikki 12 ratkesivat ennen ja jälkeen. Brute voitti ennen 6 ja jälkeen 5 ottelua. Yksittäisen ottelun kesto muuttui kumpaankin suuntaan, joten 12 parista ei voi päätellä, että ottelut lyhenivät.
 
+**Aiemmin rantaan ja vain kerran kiertämään.** Jousimies menee nyt omalle rannalleen jo silloin, kun käsketty kohde on kaukana joen takana, ja ryhmä käyttää yhteistä hakua (`shotSteps`). Rannalta kiertämään lähtenyt ei enää käänny takaisin (`banked`). Ennen kantaman rajalla liikkuva kohde käännytti samaa ampujaa jopa yli 20 kertaa 90 sekunnissa, nyt enintään kerran (24 yhdistelmää: 1–9 sekuntia kantamalla ja poissa, siirtymä 1,5–9 ruutua). Jos rannalla ei ole kaikille ampumapaikkaa, loput kiertävät sillan kautta.
+
+Mittaus: vapaa ottelu kuten yllä, kummassakin sama main (86ab30e). Raja päätettiin ennen otteluita: haara ratkaisee enintään yhden ottelun vähemmän kuin main.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 45,4 | 45,4 |
+| h4-f51 | 36,6 | 46,6 |
+| h4-f52 | 53,9 | ei ratkennut (60) |
+| h4-f53 | 45,1 | 37,2 |
+| h4-f54 | 23,9 | 23,0 |
+| h4-f55 | 27,1 | 32,9 |
+
+Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ottelua piteni ainakin viisi minuuttia ja yksi lyheni kahdeksan. Kuudesta parista ei voi päätellä, pidentääkö muutos otteluita. Siksi pelattiin kuusi uutta siementä samoilla versioilla. Raja päätettiin ennen niitä: 12 parista haara ratkaisee enintään yhden vähemmän kuin main, ja kummassakin ratkenneiden keskikesto pitenee enintään 10 %.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f62 | 50,5 | 46,6 |
+| h4-f63 | 30,9 | 30,6 |
+| h4-f64 | 29,3 | 29,0 |
+| h4-f65 | 42,9 | 49,4 |
+| h4-f66 | 50,8 | 34,8 |
+| h4-f67 | 53,5 | 44,7 |
+
+Yhteensä ennen ratkesi 12/12 ja jälkeen 11/12. Kummassakin ratkenneiden 11 parin keskikesto on 39,6 → 38,2 minuuttia, joten raja täyttyi.
+
+**Väärennetty alku** (`valhe0`–`valhe23`: kaksi tavallisen tason Brutea, alun tiedustelijan kartta väärennetty, aikaraja 40 minuuttia, main 1896b90). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi vähemmän kuin main. Main ratkaisi 20/24 ja haara 19/24. Samat neljä (0, 1, 4 ja 16) jäivät ratkeamatta kummassakin, ja haarassa lisäksi `valhe23`.
+
 ## Vaikean ensimmäinen sota-alus (24.12.2026)
 
 Osa vaikeista tekoälyistä ei rakentanut Saaristossa yhtään sota-alusta 26 minuutissa. Syy mitattiin otteluista: sota-alus ostetaan vain, kun varausten yli jää 250 kultaa ja 100 puuta, mutta kasarmit käyttivät ylijäämän, ja telakan jonossa oli usein kuljetus.
