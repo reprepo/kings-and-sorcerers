@@ -650,6 +650,17 @@ function escorts(unload: Step, first: QueueStep | undefined, at: Vec): void {
   if (first?.kind === 'follow') unload.escort = { id: first.targetId!, at: vec(at) };
 }
 
+/**
+ * Määränpää, johon tyhjän kaukaisen kuljetuksen arvioidaan jo ehtineen, tai null. Siitä ei ole kuultu, mutta sen voi kutsua lautaksi:
+ * viejä etsii sitä matkan varrelta ja määränpäästä. Vain pelkkä siirto kelpaa, sillä muu tehtävä (nouto, purku, partio) voi olla kesken.
+ */
+function berthed(w: World, b: Belief, g: Ghost): Vec | null {
+  if (g.live || g.lost || g.route.length === 0 || !g.trip) return null;
+  if (g.trip.stop.kind !== 'move' || g.trip.stop.patrol || g.trip.lift || g.queue.some((s) => s.kind !== 'move' || s.patrol)) return null;
+  if (w.tick < heardOf(g) + estimateReturnTicks(w, b, g)) return null;
+  return g.route.at(-1)!.points.at(-1) ?? null;
+}
+
 /** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
  *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas.
  *  picked = kuljetus on itse valittuna: klikkaus korvaa sen oman käskyn joka tapauksessa, joten tyhjä laiva kelpaa liikkeeltäkin. */
@@ -657,7 +668,7 @@ function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
   if (!ownCarrier(g) || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
   if (picked) return cargoOf(w, b, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
   if (movesTo(b, g.id).length > 0) return false;
-  if (!g.live) return g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0;
+  if (!g.live) return (g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0) || berthed(w, b, g) !== null;
   const u = w.byId.get(g.id);
   if (!u || u.dead || u.cargo.length > 0 || u.queue.length > 0 || u.followId !== 0 || u.shuttle) return false;
   return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
@@ -670,7 +681,7 @@ function berthOf(w: World, b: Belief, carrier: Ghost): Vec {
     if (s.riders?.back) return vec(s.riders.back.dest);
     if (returning(s)) return vec(s.dest);
   }
-  return !carrier.live && returning(carrier.trip) ? vec(carrier.trip!.dest) : vec(carrier);
+  return !carrier.live && returning(carrier.trip) ? vec(carrier.trip!.dest) : vec(berthed(w, b, carrier) ?? carrier);
 }
 
 /** Joukon viimeisin liikekäsky, joka on vielä viejällä. */
@@ -724,9 +735,9 @@ function ownFerry(w: World, b: Belief, g: Ghost, group: ReadonlySet<number>, par
 /** Joukon tiedot lautan suunnittelua varten. Kaukaisen lähtöä viivästää käskyn vienti lähimmän kuninkaan tai komentajan luota
  *  siihen, missä omistaja luulee joukon olevan. */
 function riderOf(w: World, b: Belief, g: Ghost): Carrier {
-  const one = { id: g.id, kind: g.kind, x: g.x, y: g.y };
-  if (g.live) return one;
-  const legs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).map((u) => dist(u, g));
+  if (g.live) return { id: g.id, kind: g.kind, x: g.x, y: g.y };
+  const one = { id: g.id, kind: g.kind, ...(isCarrier(g.kind) && g.cargo.length === 0 && berthed(w, b, g) || vec(g)) };
+  const legs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).map((u) => dist(u, one));
   return legs.length > 0 ? { ...one, delay: Math.ceil(Math.min(...legs) / STATS.messenger.speed) } : one;
 }
 
@@ -778,13 +789,13 @@ const FERRY_SLACK = 30 * TPS; // lautan odotuksen vara matka-arvion päälle
  *  matka noutorantaan, molemmat väljästi. Sen jälkeen ne jatkavat käskyään ilman lauttaa (ferry.ts, ferryLate).
  *  Laivan matka haetaan pelaajan kartalta laivan reitinhaulla (kierto saarten ympäri), kerran käskyä kohden. */
 function ferryPatience(w: World, b: Belief, carrier: Ghost, pickup: Vec): number {
-  const map = planningMap(b), way = wayOf(carrier);
+  const map = planningMap(b), way = wayOf(carrier), berth = berthed(w, b, carrier), from = berth ?? carrier;
   // Avoimella suoralla ei tarvita hakua. Haku: muutama millisekunti pahimmillaankin suurella kartalla; tulos on vähintään suora matka.
-  const length = lineClear(map, carrier, pickup, way) ? dist(carrier, pickup) : knownDistance(map, carrier, pickup, way);
+  const length = lineClear(map, from, pickup, way) ? dist(from, pickup) : knownDistance(map, from, pickup, way);
   const sail = Math.ceil((length * 2 * LATE_FACTOR) / STATS[carrier.kind].speed) + FERRY_SLACK;
   if (carrier.live) return sail;
   const chiefs = w.units.filter((u) => u.owner === b.me && !u.dead && isChief(u.kind)).sort((p, q) => dist(p, carrier) - dist(q, carrier) || p.id - q.id);
-  return sail + tripLimit(b, chiefs[0] ?? carrier, [{ x: carrier.x, y: carrier.y, route: [] }]);
+  return sail + tripLimit(b, chiefs[0] ?? carrier, [{ x: carrier.x, y: carrier.y, route: berth ? carrier.route : [], ...(berth ? { berth } : {}) }]);
 }
 
 /** Matkustajien käsky: nousu lautan kyytiin kohdassa at ja sitten alkuperäiset vaiheet. */
