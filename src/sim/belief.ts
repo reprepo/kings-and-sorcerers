@@ -8,6 +8,7 @@ import { claimOf, claimsOf } from './claims';
 import { buildingLight, commandRadius, mudForWay, unitSight } from './climate';
 import { cargoSize, BUILDINGS, MACHINES, MINE_WORKERS, MUD_SPEED_MUL, NEAR_BASE, RAISED, SEA_MINE, PROMOTION, SPELLS, TRAINING, TRANSPORT_SLOTS, canAutocast, gearOf, isBuildingUpgrade, isCarrier, isCarrierOfNews, isMachine, isResearch, isPointSpell, isScout, isShip, isSkeleton, satisfiesBuilding } from './data';
 import { forgeryOf, type Forgery } from './deceit';
+import { bared } from './forge';
 import { corpseView, readSketch } from './corpses';
 import { curveMidpoint, formationTargets, simplifyCurve } from './formation';
 import { guiseOf, stateSeen } from './magic';
@@ -1648,7 +1649,7 @@ function forgetErased({ chart, sighted }: Belief, sketch: Chart, f: Forgery): bo
   for (const [id, m] of chart.marks) if (erased(id, m.tick, m, sketch.marks)) { chart.marks.delete(id); changed = true; }
   for (const [id, o] of chart.buildings) if (erased(id, o.tick, centreOf(o), sketch.buildings)) {
     chart.buildings.delete(id); changed = true;
-    for (const t of tilesOf(o, N)) if (chart.terrain[t] === T.BUILDING) chart.terrain[t] = T.GRASS; // muuten pohja jäisi näkyviin
+    for (const [t, value] of bared(o, N)) if (chart.terrain[t] === T.BUILDING) chart.terrain[t] = value; // muuten pohja jäisi näkyviin
   }
   return changed;
 }

@@ -1,6 +1,7 @@
 import { unbindChartBounds } from './chart';
 import { T, mapSizeOf, type BuildingMark, type Chart, type Mark, type SeaMineMark } from './types';
 import { tilesOf } from './places';
+import { isSea } from './regions';
 
 export type Edit =
   | { type: 'terrain'; tile: number; value: number }
@@ -10,6 +11,15 @@ export type Edit =
   | { type: 'removeBuilding'; id: number }
   | { type: 'addMine'; mark: SeaMineMark }
   | { type: 'removeMine'; id: number };
+
+/** Vedessä olevat ruudut bitteinä kuten aidossa telakassa (Building.wet). Muut rakennukset ovat aina maalla. */
+export function wetIn(terrain: Uint8Array, kind: BuildingMark['kind'], x: number, y: number, size: number): number {
+  if (kind !== 'shipyard') return 0;
+  return tilesOf({ x, y, size }, mapSizeOf(terrain)).reduce((bits, t, i) => (isSea(terrain[t]) ? bits | (1 << i) : bits), 0);
+}
+/** Mitä rakennuksen paikalle jää, kun se poistetaan: ruohoa, telakan vesiruutuihin vettä. */
+export const bared = (b: { x: number; y: number; size: number; wet?: number }, N: number): [tile: number, value: number][] =>
+  tilesOf(b, N).map((t, i) => [t, (b.wet ?? 0) & (1 << i) ? T.WATER : T.GRASS]);
 
 /** Piirroksen tuorein aika. */
 export const newest = (chart: Chart): number => chart.seenAt.reduce((a, b) => Math.max(a, b), 0);
@@ -38,7 +48,7 @@ export function forge(chart: Chart, edits: Edit[], latest = newest(chart)): void
       for (const t of tilesOf(e.mark, N)) { chart.terrain[t] = T.BUILDING; chart.seenAt[t] = e.mark.tick; }
     } else {
       const b = chart.buildings.get(e.id);
-      if (b && chart.buildings.delete(e.id)) for (const t of tilesOf(b, N)) if (chart.terrain[t] !== T.UNKNOWN) paint(t, T.GRASS);
+      if (b && chart.buildings.delete(e.id)) for (const [t, value] of bared(b, N)) if (chart.terrain[t] !== T.UNKNOWN) paint(t, value);
     }
   }
 }
