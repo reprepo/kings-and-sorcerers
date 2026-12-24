@@ -279,6 +279,7 @@ export interface OwnView {
   pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
   duty?: FerryDuty;                // autolautan tehtävä, puuttuu muilta
+  lift?: 'free' | number[];        // Saariston kuljetus pelaajan tiedon mukaan: vapaa lautaksi, tai joukot, joille se on jo kutsuttu. Puuttuu, kun lauttaa ei saa
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
   area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
@@ -301,6 +302,7 @@ export interface OwnView {
   missing: boolean;       // viestinviejä ei löytänyt joukkoa
   lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
+  overdue?: true;         // käsky on matkalla (awaiting), mutta jokaisen sen viejän paluuaika on mennyt: viejä on kadonnut tai vain myöhässä
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka), tai sanctum, jossa oppilas ylennetään. Viestikyyhkyllä kotirakennus, jossa se odottaa
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
@@ -464,6 +466,7 @@ export interface RouteView {
   unitIds: number[];
   stops: { at: Vec; kind: QueueStep['kind']; fight?: boolean; patrol?: boolean; ground?: boolean; areaRadius?: number; resource?: 'gold' | 'wood' }[]; // vaiheiden paikat järjestyksessä, nykyinen käsky ensin. Reitti kulkee kaikkien kautta.
   confirmed: boolean; // false = käsky on vielä lähetin matkassa
+  sea?: { from: Vec; to: Vec }[]; // lauttamatkat järjestyksessä: laituri ja maihinnousuruutu, molemmat ovat polun taitekohtia
 }
 export interface LogEntry { id: number; tick: number; text: string; msg?: LogMsg; at?: Vec; unitId?: number; tone: 'info' | 'good' | 'bad' } // unitId = hallittu, jonka käskyn tai kartan voi väärentää
 /** Näkyvissä tapahtunut lyönti tai laukaus tällä askeleella. */
@@ -661,8 +664,8 @@ export interface Game {
    *  Ei kuulu näkymään, joten sitä ei piirretä eikä lähetetä verkkopelin asiakkaalle. Puuttuu asiakkaan pelistä (net/remote-game.ts). */
   remembered?(): { has(buildingId: number): boolean };
   /** Reitti, jonka joukko saisi, jos se käskettäisiin nyt näihin pisteisiin. Laskee vain pelaajan tiedoista,
-   *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta. Tyhjä, jos reittiä ei ole. */
-  planRoute(unitIds: number[], points: Vec[]): Vec[];
+   *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta tai kohdasta from. Tyhjä, jos reittiä ei ole. */
+  planRoute(unitIds: number[], points: Vec[], from?: Vec): Vec[];
   /** Paikat, joihin joukot asettuisivat vedetylle muodostelmaviivalle pelaajan kartan mukaan. Ei muuta mitään. */
   planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[];
   /** Voiko rakennuksen sijoittaa tähän (vasen yläruutu) sen mukaan, mitä pelaaja tietää. Ei tarkista varoja. */

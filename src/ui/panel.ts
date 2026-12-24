@@ -1,5 +1,5 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
-import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, localizedRecord, tr } from '../i18n';
+import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, grouped, localizedRecord, tr } from '../i18n';
 import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
 import { sketches, usesBow } from '../sim/units';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
@@ -493,7 +493,7 @@ export class Panel {
     // Yhden joukon kunto mahtuu tilan viereen.
     show(this.solo, s.total === 1);
     if (s.total === 1) {
-      setText(this.soloHp, `${Math.ceil(s.hp)} / ${s.maxHp}`);
+      setText(this.soloHp, `${grouped(Math.ceil(s.hp))} / ${grouped(s.maxHp)}`);
       setAttr(this.soloFill, 'style', `width:${percent(s.hp, s.maxHp)}%`);
       this.soloCloak.set(cloakLeft(units, state.tick));
       this.solo.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
@@ -517,18 +517,24 @@ export class Panel {
       : tr('Orders:', 'Käskyt:'), known, 1);
     this.collected.set(tr('Added on Shift release:', 'Lisätään, kun päästät Shiftin:'), state.collected, known.length + 1);
     show(this.farRow, s.live < s.total || s.awaiting > 0);
-    this.awaiting.classList.toggle('kylla', s.awaiting > 0);
+    const coming = s.awaiting - s.overdue, silent = !coming && s.overdue > 0; // silent = käsky on viemättä, eikä yhdestäkään viejästä ole kuulunut
+    this.awaiting.classList.toggle('kylla', coming > 0);
+    this.awaiting.classList.toggle('myohassa', silent);
     const atDawn = state.own.some((u) => u.kind === 'pigeon' && !u.thrall && u.dawnFor?.some((id) => units.some((x) => x.id === id)));
     setText(this.awaiting, atDawn ? tr('Pigeon delivers the order at dawn', 'Kyyhky vie käskyn aamulla')
       : !s.awaiting ? (state.carrier === 'pigeon' ? tr('Pigeon carries the order', 'Kyyhky vie käskyn')
         : state.carrier === 'dawn' ? tr('No free messengers: a pigeon leaves at dawn', 'Ei vapaita viestinviejiä: kyyhky lähtee aamulla')
         : state.carrier === null ? tr('No free messengers', 'Ei vapaita viestinviejiä')
         : fi ? `Viestinviejä lähtee ${state.messengerFrom} luota` : `Messenger departs from the ${state.messengerFrom}`)
-      : s.awaiting === s.total
+      : silent ? tr('No word from the messenger', 'Viejästä ei ole kuulunut') + (s.overdue === s.total ? '' : fi ? `: ${s.overdue} ${s.overdue === 1 ? 'joukko' : 'joukkoa'}` : `: ${s.overdue} ${s.overdue === 1 ? 'unit' : 'units'}`)
+      : coming === s.total
         ? tr('Order on the way', 'Käsky matkalla')
-        : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
+        : (fi ? `Käsky matkalla ${coming} joukolle` : `Order on the way to ${coming} ${coming === 1 ? 'unit' : 'units'}`));
     this.awaiting.classList.toggle('pitka', (this.awaiting.textContent ?? '').length > 24); // rakentajan paneelissa teksti ei kavennu yhden sanan levyiseksi
-    setAttr(this.awaiting, 'title', !atDawn && !s.awaiting && state.carrier === null ? tr('Train more messengers at the town hall.', 'Kouluta lisää viestinviejiä päärakennuksessa.') : '');
+    const more = state.carrier === null ? tr('Train more messengers at the town hall.', 'Kouluta lisää viestinviejiä päärakennuksessa.') : '';
+    setAttr(this.awaiting, 'title', atDawn || coming ? ''
+      : silent ? `${tr('The messenger may be lost or only late.', 'Viejä voi olla kadonnut tai vain myöhässä.')} ${more ? `${tr('No free messengers.', 'Ei vapaita viestinviejiä.')} ${more}` : tr('You can give the order again.', 'Voit antaa käskyn uudestaan.')}`
+      : more);
 
     const tut = state.tutorial ?? null;
     const builders = units.every((u) => isBuilder(u.kind) && !u.thrall);

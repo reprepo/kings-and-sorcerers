@@ -567,6 +567,7 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .tila { font-size: 14px; }
 .matkalla { font-size: 14px; white-space: nowrap; }
 .matkalla.kylla { color: var(--sininen); font-weight: 600; }
+.matkalla.myohassa { color: var(--punainen); font-weight: 600; }
 .kaukana button { margin-left: auto; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .kaukana .matkalla { white-space: normal; min-width: 0; } /* pitkä "Viestinviejä lähtee kuninkaalta" rivittyy, ettei Tarkista tila -nappi valu paneelin yli */
 .taistelu { display: flex; flex-direction: column; gap: 6px; background: no-repeat left top / 100% 3px var(--viiva-vaaka); padding-top: 8px; }

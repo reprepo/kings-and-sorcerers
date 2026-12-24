@@ -1,6 +1,6 @@
 // Omat ja vihollisen rakennukset työmaavaiheineen, kultakaivokset, kaatuvat puut ja sijoitettavan rakennuksen esikatselu.
 // Rakennukset ovat samassa kerroksessa yksiköiden kanssa, joten joukko voi kulkea niiden edestä ja takaa.
-import { tr } from '../i18n';
+import { grouped, tr } from '../i18n';
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { MAP_SIZE, mapSizeOf, PLAYER_COLORS, T, type BuildingKind, type BuildingView, type Faction, type GameView, type MineView, type RevealView, type SeaSide, type Vec } from '../sim/types';
 import { BUILDINGS, isBuildingUpgrade } from '../sim/data';
@@ -384,8 +384,6 @@ interface Mine {
   hud: Container; barBack: Sprite; barFill: Sprite; pill: Graphics; label: Text; labelKey: string;
 }
 
-const fmtGold = (n: number): string => (n >= 1000 ? `${Math.floor(n / 1000)}\u00a0${String(n % 1000).padStart(3, '0')}` : String(n));
-
 export class BuildingLayer {
   readonly plan = new Container();
   /** Vihollisen rakennukset pelaajan kartalla, musteella. */
@@ -601,12 +599,13 @@ export class BuildingLayer {
     const showText = tilePx >= 12;
     m.pill.visible = m.label.visible = showText;
     if (!showText) return;
-    const text = empty ? tr('Empty', 'Tyhjä') : `${info.workers}/${info.maxWorkers} · ${fmtGold(info.gold)}`;
+    const text = empty ? tr('Empty', 'Tyhjä') : `${info.workers}/${info.maxWorkers} · ${grouped(info.gold)}`;
     const key = `${text}|${full ? 1 : 0}|${empty ? 1 : 0}`;
     if (key !== m.labelKey) {
       m.labelKey = key;
       m.label.text = text;
       m.label.style.fill = empty ? '#cfc2ab' : full ? '#ffcf70' : '#fbf1d8';
+      m.label.scale.set(1); // leveys mitataan ilman edellisen ruudun mittakaavaa, muuten pohja jäisi tekstiä kapeammaksi
       const pw = m.label.width + 18, ph = m.label.height + 6;
       m.pill.clear()
         .roundRect(-pw / 2, -ph / 2, pw, ph, 6)

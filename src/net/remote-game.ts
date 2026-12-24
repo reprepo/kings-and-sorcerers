@@ -171,7 +171,7 @@ export class RemoteGame implements Game {
     this.shown = null;
   }
   private get local(): Local { return (this.rules ??= localRules(this.current)); }
-  planRoute(unitIds: number[], points: Vec[]): Vec[] { return this.local.planRoute(unitIds, points); }
+  planRoute(unitIds: number[], points: Vec[], from?: Vec): Vec[] { return this.local.planRoute(unitIds, points, from); }
   planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[] { return this.local.planFormation(unitIds, line, from); }
   canPlace(kind: BuildingKind, at: Vec): PlaceResult { return this.local.canPlace(kind, at); }
   missingFor(kind: BuildingKind): BuildingKind | null { return this.local.missingFor(kind); }

@@ -80,7 +80,7 @@ type BaseArt =
   | 'ring' | 'badge.question' | 'badge.scroll' | 'badge.stop' | 'badge.mask' | 'arrow' | 'impact'
   | `splash.${number}` | 'foam' | `wreck.${number}` | 'badge.king' | 'aura.mark'
   | 'shot.cannon' | 'shot.stone' | 'shot.bomb' | 'shot.rocket' | 'tracer' | `shot.fireball.${number}` | `blast.${number}` | `fire.blast.${number}` | 'clods' | 'scorch' | 'muzzle' | `trail.${number}`
-  | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}`
+  | `route.dash.${number}` | 'route.halo' | `goal.preview.${'move' | 'attack' | 'fight'}` | 'ferry.preview'
   | `flag.rally.${Faction}.${'pole' | 'cloth'}`
   // Rakennusten elämä (building-life.ts): kuvasta leikatut kohdat, joissa osa liikkuu, irralliset osat ja kehityksistä kertovat lisät
   | `life.${PatchName}.${number}` | `life.${'flag' | 'rag' | 'sock'}.${number}` | `life.${'pole' | 'bracket' | 'camp' | 'prop' | 'tread' | 'winch' | 'star.noble' | 'star.brute' | 'signal' | 'starlet'}`
@@ -397,6 +397,7 @@ def('goal.move', 64, 64, 1, 32, 32, 0.8, (c) => d.drawCross(c, '#3b2818'));
 for (const [kind, color] of [['move', '#fffbe6'], ['attack', '#ffb7a3'], ['fight', '#ffdf7d']] as const) {
   def(`goal.preview.${kind}`, 64, 64, 1, 32, 32, 0.95, (c) => d.drawPreviewGoal(c, color));
 }
+def('ferry.preview', 64, 64, 1, 32, 32, 0.95, d.drawPreviewFerry);
 // Käskyjono: merkin ankkuri on numeron keskellä.
 for (const k of d.STOP_ICONS) {
   def(`stop.sent.${k}`, 112, 100, 1.2, 46, 56, 1.45, (c) => d.drawStop(c, k, false));

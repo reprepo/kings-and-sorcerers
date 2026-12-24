@@ -1,5 +1,5 @@
 // Kartan väärennöksen luonnos: muutokset kootaan vaiheiksi, ja ne lähetetään vasta valmiina. Ei DOMia.
-import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
+import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, grouped, localizedRecord, tr } from '../i18n';
 import { LIMITS } from '../net/protocol';
 import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
 import { bared, wetIn } from '../sim/forge';
@@ -9,7 +9,6 @@ import { idx, inMap, MAP_SIZE, mapSizeOf, overlaps, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
 import { KIND_ORDER } from './logic';
-import { grouped } from './names';
 import { wallLine } from './walls';
 
 /** Yksi kumottava vaihe. Luonnoksessa lisätyillä on negatiivinen id. */
@@ -154,9 +153,9 @@ export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & 
 
 /** Verkkopelissä yhteen väärennökseen mahtuu LIMITS.edits muutosta: jokainen maalattu ruutu, joukko ja rakennus on yksi. */
 export function editCount(n: number): { text: string; over: boolean } {
-  const max = LIMITS.edits, fi = getLang() === 'fi', share = `${grouped(n, fi)}\u00a0/\u00a0${grouped(max, fi)}`;
+  const max = LIMITS.edits, share = `${grouped(n)}\u00a0/\u00a0${grouped(max)}`;
   if (n <= max) return { text: tr(`${share} changes pending.`, `${share} muutosta odottaa.`), over: false };
-  const extra = grouped(n - max, fi), one = n - max === 1;
+  const extra = grouped(n - max), one = n - max === 1;
   return {
     text: tr(`${share} changes. Undo at least ${extra} ${one ? 'change' : 'changes'}, or nothing will be sent.`, `${share} muutosta. Kumoa vähintään ${extra} ${one ? 'muutos' : 'muutosta'}, muuten mitään ei lähetetä.`),
     over: true,
@@ -165,9 +164,9 @@ export function editCount(n: number): { text: string; over: boolean } {
 
 export const FORGE_FAIL: Record<Exclude<ForgeResult, 'ok'>, string> = localizedRecord(
   {
-    far: 'Sorcerer is no longer close enough', limit: `Too many changes: one forgery holds at most ${grouped(LIMITS.edits, false)}`, mana: 'Sorcerer does not have enough mana', notPossible: 'Cannot apply this change',
+    far: 'Sorcerer is no longer close enough', limit: `Too many changes: one forgery holds at most ${grouped(LIMITS.edits, 'en')}`, mana: 'Sorcerer does not have enough mana', notPossible: 'Cannot apply this change',
   },
   {
-    far: 'Velho ei ole enää tarpeeksi lähellä', limit: `Muutoksia on liikaa: yhteen väärennökseen mahtuu enintään ${grouped(LIMITS.edits, true)}`, mana: 'Velhon mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
+    far: 'Velho ei ole enää tarpeeksi lähellä', limit: `Muutoksia on liikaa: yhteen väärennökseen mahtuu enintään ${grouped(LIMITS.edits, 'fi')}`, mana: 'Velhon mana ei riitä', notPossible: 'Muutosta ei voi tehdä',
   },
 );

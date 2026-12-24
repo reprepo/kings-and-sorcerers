@@ -1,6 +1,6 @@
 // Yläpalkki, tapahtumaloki, hiiren vieressä kulkeva teksti ja lyhyet ilmoitukset.
 import type { AudioSettings } from '../audio/engine';
-import { formatLogMsg, getLang, LANGUAGES, shownName, tr, type Lang } from '../i18n';
+import { formatLogMsg, getLang, grouped, LANGUAGES, shownName, tr, type Lang } from '../i18n';
 import { SPECTATOR_MODES } from '../net/protocol';
 import { DONATE_AMOUNT, PLAYER_COLOR_HEX, type AllyInfo, type Faction, type GameView, type LogEntry, type PlayerId, type SpectatorMode, type SpectatorSettings, type Vec } from '../sim/types';
 import { HudAudioControl } from './audio-controls';
@@ -348,8 +348,8 @@ export class Hud {
     setText(this.time, formatTime(view.tick));
     this.climate.update(view.climate, this.sea);
     const r = view.resources;
-    setText(this.stocks.gold, String(Math.floor(r.gold)));
-    setText(this.stocks.wood, String(Math.floor(r.wood)));
+    setText(this.stocks.gold, grouped(Math.floor(r.gold)));
+    setText(this.stocks.wood, grouped(Math.floor(r.wood)));
     setText(this.stocks.food, `${r.foodUsed} / ${r.foodCap}`);
     this.stocks.food.parentElement!.classList.toggle('taynna', r.foodCap > 0 && r.foodUsed >= r.foodCap);
     const specLive = view.spectating && (view.result === null || !!view.eliminated);

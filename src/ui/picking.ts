@@ -1,5 +1,5 @@
 // Loitsun ja korjaamisen kohteen valinta: mitä klikkaus tekisi ja mitä hiiren vieressä lukee. Puhdas logiikka, ei DOMia.
-import { getLang, tr } from '../i18n';
+import { getLang, grouped, tr } from '../i18n';
 import { FIREBALL, SPELLS, WEATHER, isPointSpell, spellInfo } from '../sim/data';
 import { MAP_SIZE, T, type BuildingView, type Faction, type OwnView, type Resources, type SpellKind, type UnitKind, type Vec } from '../sim/types';
 import { bridgeShape, isAreaSpell } from '../sim/weather';
@@ -61,8 +61,8 @@ export function judgeCast(spell: SpellKind, under: readonly SpellTarget[], units
 export const costText = (c: { gold: number; wood: number }): string => {
   const fi = getLang() === 'fi';
   return [
-    c.gold ? `${c.gold} ${fi ? 'kultaa' : 'gold'}` : '',
-    c.wood ? `${c.wood} ${fi ? 'puuta' : 'wood'}` : '',
+    c.gold ? `${grouped(c.gold)} ${fi ? 'kultaa' : 'gold'}` : '',
+    c.wood ? `${grouped(c.wood)} ${fi ? 'puuta' : 'wood'}` : '',
   ].filter(Boolean).join(fi ? ' ja ' : ' and ') || (fi ? 'ei maksa mitään' : 'free');
 };
 

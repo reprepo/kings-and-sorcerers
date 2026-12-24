@@ -371,7 +371,7 @@ export interface Summary {
   thralls: OwnView[]; // hallitut eivät ole mukana lajien laskureissa
   kinds: { kind: UnitKind; units: OwnView[] }[];
   hp: number; maxHp: number;
-  live: number; known: number; missing: number; awaiting: number;
+  live: number; known: number; missing: number; awaiting: number; overdue: number; // overdue = awaitingista ne, joiden viejästä ei ole kuulunut ajoissa
   states: { state: Activity; count: number }[];
   armed: number;
   stance: Record<Stance, { count: number; tally: Tally; onWay: number }>;
@@ -419,6 +419,7 @@ export function summarize(units: readonly OwnView[], requested: ReadonlyMap<numb
     known: units.filter((u) => !u.live && !u.missing).length,
     missing: units.filter((u) => !u.live && u.missing).length,
     awaiting: units.filter((u) => u.awaiting).length,
+    overdue: units.filter((u) => u.overdue).length,
     states: STATE_ORDER.map((state) => ({ state, count: units.filter((u) => activity(u) === state).length })).filter((s) => s.count),
     armed: armed.length,
     stance: { fireAtWill: stanceOf('fireAtWill'), whenAttacked: stanceOf('whenAttacked'), dontAttack: stanceOf('dontAttack') },

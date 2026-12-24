@@ -43,7 +43,8 @@ export interface Overlay {
   raze?: { at: Vec; r: number } | null;          // oma tai liittolaisen kohde hiiren alla, kun tähdätään hyökkäystä
   areaAim?: AreaDragOverlay['action'] | null;    // aluetila päällä ennen hiirivetoa
   areaDrag?: AreaDragOverlay | null;             // BAR-tyylisen ympyräalueen veto käynnissä
-  preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight' } | null; // reitti, joka syntyisi klikkauksesta
+  /** Reitti, joka syntyisi klikkauksesta. parts = sama reitti osina, kun osa siitä kuljetaan lautalla (sea). */
+  preview: { path: Vec[]; kind: 'move' | 'attack' | 'fight'; parts?: { path: Vec[]; sea: boolean }[] } | null;
   formation?: { kind: 'move' | 'attack' | 'fight'; curve: Vec[]; slots: Vec[] } | null; // vedetyn muodostelman viiva ja yksikköpaikat
   /** Annetut ja jonoon kerätyt linjakäskyt. goal = linjan pysähdys reitillä, faint = valitsemattomien käsky matkalla. */
   lines?: readonly { kind: 'move' | 'attack' | 'fight'; curve: readonly Vec[]; slots: readonly Vec[]; goal: Vec; faint: boolean }[];

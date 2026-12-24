@@ -17,7 +17,9 @@ import type { Trip } from './routes';
 import { isArmed, isChief, isSupport, powerTable, sketches, type Multipliers, type PowerTable, type Weapon } from './units';
 
 /** Juuri kutsuttu lautta: saman klikkauksen toinen käsky pääsee kyytiin (belief.ts, joinFerry). goal = käskyn kohde, board = nousupaikka, by = matkustajien määräaika. */
-export interface FerryJoin { at: number; goal: Vec; board: Vec; by: number }
+export interface FerryJoin { at: number; goal: Vec; board: Vec; by: number; over: Crossing }
+/** Lauttamatka sellaisena kuin se suunniteltiin käskyä annettaessa: laituri, purkupaikka ja ruutu, johon joukot nousevat maihin. Vain reittiviivaa varten. */
+export interface Crossing { pickup: Vec; drop: Vec; land: Vec; air: boolean }
 
 /** Käskyn yksi vaihe. Sama olio on kaikilla käskyn saajilla, joten sitä ei saa muuttaa. */
 export interface Step {
@@ -45,6 +47,7 @@ export interface Step {
   mined?: Uint8Array;      // ruudut, jotka laiva kiertää pelaajan karttaan merkittyjen miinojen takia (mines.ts)
   ferry?: number;          // board: autolautan nousu, lautan käskyn numero (ferry.ts)
   ferryBy?: number;        // board: askel, johon mennessä lautan pitää olla noutorannassa, muuten jatketaan ilman sitä (ferry.ts)
+  over?: Crossing;         // board: lauttamatka nousun jälkeen (routes.ts)
   riders?: { seq: number; ids: number[]; back?: Step; hold?: number; call?: FerryJoin; joined?: { id: number; seq: number }[] }; // unload: autolautan purku, matkustajien käskyn numero ja matkustajat (ferry.ts).
   //   back = paluu lautan lähtöpaikkaan, jos kukaan ei tullut kyytiin, hold = tähän askeleeseen asti odotetaan matkustajia, joilla on vielä jonoa ennen nousua (Shift)
   escort?: { id: number; at: Vec }; // unload: matkustajat seuraavat joukkoa id, joka oli kohdassa at, kun purkupaikka valittiin (ferry.ts, chaseLeader)
