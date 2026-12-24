@@ -15,7 +15,7 @@ import { shallow, slotsAround } from './path';
 import { centreOf, centreOfTile, nearestDrop, rectDist, sanctumOf, takesLoad, tileRect } from './places';
 import { ATTACK_AREA_RADIUS, MAP_SIZE, T, TPS, idx, inMap, mapSizeOf, type CommandSpec, type PlayerId, type UnitKind, type Unqueue, type Vec } from './types';
 import { canAttack, canAttackGround, canWade, fellsTrees, flies, isShip, layerOf, strikesFromShore } from './units';
-import { canCarry } from './transport';
+import { ashoreSpot, canCarry, stepAshore } from './transport';
 import { devRule, dist, knowsGround, tileOf, vec, type Gather, type Order, type Site, type Step, type Unit, type World } from './world';
 import { beginBuild, buildSpot, canAssignMine, canHaul, chooseTree, gatherSpot, mineAt, mineByTile, reachableDrop, siteGone, skipSite } from './workers';
 
@@ -362,13 +362,19 @@ export function receiveOrder(w: World, given: Unit, order: Order): void {
   } else {
     // Joutilas joukko on voinut jo aloittaa myöhemmin annetun käskyn, jonka viejä tuli perille ensin. Se jatkuu vasta tämän jälkeen.
     // Matkaa, jolle laiva on jo ottanut matkustajia, ei keskeytetä.
-    if (steps.length > 0 && u.current && !u.current.once && u.current.seq > order.seq && u.aboard === 0 && !(u.current.riders && u.cargo.length > 0)) {
+    const { rode } = u, late = steps.length > 0 && u.aboard !== 0 && rode !== undefined && rode.seq > order.seq && w.byId.get(u.id) === u; // ei varjo (deceit.ts)
+    const shore = late ? ashoreSpot(w, u, steps[0]!.dest) : null;
+    if (late && !shore) { w.news.push({ kind: 'noDrop', owner: u.owner, what: null, at: vec(u), unitId: u.id }); return; } // laiva on jo lähtenyt: käsky jää väliin, ja jono jatkuu
+    if (late) u.queue.unshift(rode!);
+    else if (steps.length > 0 && u.current && !u.current.once && u.current.seq > order.seq && u.aboard === 0 && !(u.current.riders && u.cargo.length > 0)) {
       const later = resumed(u);
       if (later) u.queue.unshift(later);
+      if (later?.riders) u.ferry = null; // noutorantaan palattuaan lautta odottaa matkustajiaan alusta
       drop(u);
     }
     const i = u.queue.findIndex((s) => s.seq > order.seq && !s.once);
     u.queue.splice(i < 0 ? u.queue.length : i, 0, ...steps);
+    if (shore) { stepAshore(w, u, shore); return; }
     // Itse alkanut kuorman vienti väistyy myös (haulAfter): kuorma pysyy mukana. Keruu (ilman aluetta) ja seuranta eivät lopu itse, joten jonoon lisätty työ alkaa heti, samoin joutilaan ja esteelle pysähtyneen jono.
     if (steps.length === 0 || (u.current && (u.area !== null || (u.current.kind !== 'gather' && u.current.kind !== 'follow' && !u.current.auto)))) return;
     drop(u);

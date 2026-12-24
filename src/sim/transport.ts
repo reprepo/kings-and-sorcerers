@@ -133,7 +133,9 @@ export function boardStep(w: World, u: Unit): void {
   const d = dist(u, c);
   if (d <= boardReach(c) && policyOf(c)!.canLoad(w, c, u)) {
     if (freeSlots(w, c) < cargoSize(u.kind)) { endBoard(u); return; } // täynnä: jäädään odottamaan uutta käskyä
+    const ride = u.current!;
     embark(c, u);
+    if (lift !== undefined) u.rode = ride;
     return;
   }
   const moving = c.x !== c.px || c.y !== c.py || c.active !== null || c.goal !== null;
@@ -251,8 +253,24 @@ export function unloadAll(w: World, c: Unit): Unit[] {
   return riders;
 }
 
+/** Autolautan kyytiin noussut palaa maihin tekemään aiemmin annetun käskynsä, joka tuli perille vasta nyt. Paikka on laivan vieressä
+ *  samalla saarella kuin käskyn kohde. null = laiva on jo merellä tai muun saaren rannassa. */
+export function ashoreSpot(w: World, u: Unit, to: Vec): Vec | null {
+  const c = w.byId.get(u.aboard), spots = c && !c.dead ? policyOf(c)?.dropSpots(w, c, TRANSPORT_SLOTS[c.kind] ?? 1) ?? [] : [];
+  if (!spots[0] || !sameIsland(w.regions, spots[0], to)) return null;
+  return spots.find((p) => !w.units.some((o) => !o.dead && o.aboard === 0 && dist(o, p) < 0.5)) ?? spots[0]; // edellinen maihin noussut voi yhä seistä lähimmässä
+}
+/** Jono on jo järjestetty: ensimmäinen vaihe alkaa maissa. Lautta alkaa odottaa matkustajiaan alusta, vaikka se olisi ollut lähdössä. */
+export function stepAshore(w: World, u: Unit, at: Vec): void {
+  const c = w.byId.get(u.aboard)!;
+  c.cargo = c.cargo.filter((id) => id !== u.id);
+  if (c.ferry?.seq === u.rode?.ferry) c.ferry = null;
+  disembark(w, u, at);
+}
+
 export function disembark(w: World, p: Unit, at: Vec): void {
   p.aboard = 0;
+  if (p.rode) p.rode = undefined;
   p.x = p.px = at.x; p.y = p.py = at.y;
   halt(p);
   p.post = vec(at);

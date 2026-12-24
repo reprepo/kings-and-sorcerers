@@ -5,7 +5,7 @@ import { makeOrder, receiveOrder } from '../src/sim/orders';
 import { T, TPS, idx, type CommandSpec, type Vec } from '../src/sim/types';
 import { parseClientMessage } from '../src/net/protocol';
 import { RemoteGame } from '../src/net/remote-game';
-import type { Unit } from '../src/sim/world';
+import { dist, type Unit } from '../src/sim/world';
 import { arena, type Arena } from './arena';
 
 const P: Vec[] = [{ x: 30.5, y: 20.5 }, { x: 30.5, y: 32.5 }, { x: 20.5, y: 32.5 }];
@@ -40,6 +40,16 @@ const isles = (t: Uint8Array): void => {
     t[idx(x, y)] = home || b || c ? T.GRASS : T.WATER;
   }
 };
+/** Kolme miestä saarella B ja laiva, joihin ei ole yhteyttä. Kuningas ja viejät ovat kotona. */
+function afar(dock: Vec): { a: Arena; us: Unit[]; ship: Unit } {
+  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
+  k.x = k.post.x = 62.5; k.y = k.post.y = 32.5; a.run(2);
+  const us = [0, 1, 2].map((i) => a.put(0, 'swordsman', 62.5 + i, 34.5)), ship = a.put(0, 'transportShip', dock.x, dock.y); a.run(2);
+  k.x = k.post.x = 22.5; k.y = k.post.y = 20.5; a.run(2);
+  for (let i = 0; i < 7; i++) a.put(0, 'messenger', 21.5, 16.5 + i);
+  a.run(2); expect(a.b.ghosts.get(us[0]!.id)!.live).toBe(false);
+  return { a, us, ship };
+}
 /** Verkkopelin tie: selain tiivistää käskyn viestiksi, ja palvelin lukee ja tarkistaa viestin ennen kuin peli saa sen. */
 const overNet = (a: Arena): ((spec: CommandSpec) => void) => {
   const g = new RemoteGame(a.view(), 0, 1, (m) => { const got = parseClientMessage(JSON.stringify(m)); if (got?.t !== 'cmd') throw new Error('Palvelin hylkäsi käskyn'); a.command(got.spec); });
@@ -49,15 +59,30 @@ describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
   const docks = [['vieraan saaren rannassa', { x: 58.5, y: 33.5 }], ['kotirannassa', { x: 31.5, y: 18.5 }]] as const;
   // Käskyt samalla askeleella = Shift pohjassa. Eri askeleilla = Shift nousee klikkausten välissä, tai verkko jakaa viestit eri askelille.
   for (const [name, dock] of docks) for (const wait of [0, 1, 3]) for (const net of [false, true]) it(`laiva on ${name}, käskyjen väli ${wait} askelta${net ? ', verkkopeli' : ''}: joukko pysyy koossa ja käy B:n kohdan, saaren C ja kodin järjestyksessä`, () => {
-    const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
-    k.x = k.post.x = 62.5; k.y = k.post.y = 32.5; a.run(2);
-    const us = [0, 1, 2].map((i) => a.put(0, 'swordsman', 62.5 + i, 34.5)); a.put(0, 'transportShip', dock.x, dock.y); a.run(2);
-    k.x = k.post.x = 22.5; k.y = k.post.y = 20.5; a.run(2);
-    for (let i = 0; i < 7; i++) a.put(0, 'messenger', 21.5, 16.5 + i);
-    a.run(2); expect(a.b.ghosts.get(us[0]!.id)!.live).toBe(false);
+    const { a, us } = afar(dock);
     const send = net ? overNet(a) : (spec: CommandSpec): void => a.command(spec);
     for (const p of [B, C, HOME]) { send({ unitIds: us.map((u) => u.id), kind: 'move', points: [p], append: true, ferry: true }); a.run(wait); }
     const at = (p: Vec, r: number): boolean => us.every((u) => !u.dead && !u.aboard && Math.hypot(u.x - p.x, u.y - p.y) < r);
     a.until(() => at(B, 4), 300 * TPS); a.until(() => at(C, 9), 500 * TPS); a.until(() => at(HOME, 7), 600 * TPS);
   });
+  /** Kaikki järjestykset, joissa n viejää voi tulla perille. */
+  const orders = (n: number): number[][] => (n === 0 ? [[]] : orders(n - 1).flatMap((o) => Array.from({ length: n }, (_, i) => [...o.slice(0, i), n - 1, ...o.slice(i)])));
+  // Testaajan löytö 24.12.: laiva joukon rannassa otti miehen kyytiin samalla askeleella, ja aiemmin annettu käsky tuli vasta sitten.
+  for (const [name, dock] of docks) for (const wait of [1, 10]) it(`laiva on ${name}, viejien väli ${wait} askelta: jono toimii kaikilla saapumisjärjestyksillä`, () => {
+    const bad: string[] = [];
+    for (const order of orders(5)) {
+      const { a, us, ship } = afar(dock);
+      for (const p of [B, C, HOME]) a.command({ unitIds: us.map((u) => u.id), points: [p], append: true, ferry: true });
+      const couriers = (): Unit[] => a.w.units.filter((u) => !u.dead && u.courier !== null && u.courier.sentAt >= 0 && !u.courier.home);
+      a.until(() => couriers().length === 5, 20 * TPS);
+      const sent = couriers().sort((p, q) => p.courier!.order.seq - q.courier!.order.seq);
+      for (const n of order) { // viejä siirretään saajansa luo
+        const m = sent[n]!, to = a.w.byId.get(m.courier!.todo[0]!.id)!; m.x = to.x + 0.4; m.y = to.y; m.goal = null; a.run(wait);
+      }
+      const seen: string[] = us.map(() => '');
+      a.run(400 * TPS, () => us.forEach((u, i) => { const p = u.aboard ? '' : dist(u, B) < 4 ? 'B' : u.y > 58 && u.x > 58 ? 'C' : dist(u, HOME) < 7 ? 'K' : ''; if (p && !seen[i]!.endsWith(p)) seen[i] += p; }));
+      if (seen.some((s) => s !== 'BCK')) bad.push(`${order.join('')}: ${seen.join(' ')} laiva ${ship.x.toFixed(0)},${ship.y.toFixed(0)}`);
+    }
+    expect(bad).toEqual([]);
+  }, 300_000);
 });
