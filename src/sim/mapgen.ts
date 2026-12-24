@@ -1126,7 +1126,10 @@ export function narrowSpots(isWater: (i: number) => boolean, N: number): number[
     queue.length = 0;
     queue.push(land[0]!);
     seen[at(land[0]!)] = mark;
+    let reached = 0; // rantaruudut land[0..reached) on löydetty: haku loppuu, kun kaikki ovat samaa rantaa
     for (let q = 0; q < queue.length; q++) {
+      while (reached < land.length && seen[at(land[reached]!)] === mark) reached++;
+      if (reached === land.length) break;
       const cx = queue[q]! % N, cy = Math.floor(queue[q]! / N);
       for (const [dx, dy] of SIDES) {
         const nx = cx + dx, ny = cy + dy;
