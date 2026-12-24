@@ -1563,6 +1563,19 @@ FFA-ottelussa j9-f5 (main d223279) botilta loppui kulta, ja 13 työläistä seis
 
 Testi `tests/ai-mine-corner.test.ts` toistaa tilanteen: kaikki kahdeksan kohtaa olivat punaisia ennen korjausta.
 
-**Laajennukset** (Manner, vaikea Brute vastaan tavallinen, 14 min, k9-l0–l11): vaikean päärakennuksia keskimäärin 3,42 korjauksella ja 3,42 ilman (pohja 80f3703), mainissa d223279 3,33. Luvut olivat jokaisella siemenellä samat korjauksella ja ilman.
+**Mittaus** mainia daf44e9 vastaan (korjaus c0e9357, rajat kirjattu ennen otteluita, siemenet uusia):
 
-**j9-f5 korjauksella** (09d0174) ratkesi 29,5 minuutissa. Se ei todista korjausta, koska ottelu kulki alusta asti eri tavalla eikä samaa tilannetta syntynyt.
+| Mittari | main | korjaus | raja |
+|---|---|---|---|
+| FFA, kolme vaikeaa, k9-f0–f11: ratkesi 60 minuutissa | 11/12 | 11/12 | enintään 1 vähemmän |
+| Samat ottelut: kultajumeja (kulta alle 100, kukaan ei louhi, tunnetuissa kaivoksissa yli 1 000, vähintään kaksi 5 minuutin välein otettua näytettä) | 1 | 1 | ei enempää |
+| Uusi vanhaa vastaan, vaikea, k9-m0–m7 ja k9-s0–s7 | 9 voittoa | 6 voittoa | uusi vähintään 40 % ratkenneista |
+| Päärakennuksia 14 minuutissa, Manner, k9-l0–l11 | 3,33 | 3,33 | enintään 0,25 vähemmän |
+
+Kaikki rajat täyttyvät, mutta vastakkaisottelut täsmälleen rajalla: 6/15 on 40,0 %, ja yksi ottelu jäi ratkeamatta. Viidessätoista ottelussa ero on kohinan rajoissa, joten mittaus ei osoita korjauksen parantavan eikä huonontavan voittoja. FFA:ssa main jätti ratkeamatta k9-f1:n ja korjaus k9-f7:n.
+
+**j9-f5 korjauksella** (09d0174 haaran 34 välivaiheen päällä) ratkesi 29,5 minuutissa. Se ei todista korjausta, koska ottelu kulki alusta asti eri tavalla eikä samaa tilannetta syntynyt.
+
+**Testin siemen:** `ai-ffa-end`in j9-f0 ei ratkea korjauksella 60 minuutissa. Kummankin jäljelle jääneen kulta loppuu noin minuutilla 40, ja kaikki niiden tuntemat kaivokset ovat tyhjiä, joten jumi ei ole sama vika. Uusi siemen on k9-f2.
+
+**Jäljelle jäänyt kultajumi** (k9-f5, sama mainissa ja korjauksella): Brutelta loppuu kulta minuutilla 34, ja 25 työläistä hakkaa puuta loppuun asti, vaikka kaivoksessa 105,146 on tiedossa 5 760 kultaa. Botin tiedoissa kaivoksella on yhä viisi työläistä eli se on täynnä, eikä botti lähetä sinne ketään. Näkemättömän kaivoksen työläismäärä on viimeisen havainnon luku (`src/sim/belief.ts`), eikä se vanhene. Tämä on eri vika kuin kaivoksen kulma, eikä sitä korjattu tässä.
