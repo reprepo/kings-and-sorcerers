@@ -860,7 +860,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   if (got.length === 0) return 'none';
   // Paluu lähtöpaikkaan, jos kukaan ei tule kyytiin (ferry.ts, ferryHold). Saman käskyn vaihe: lautan uusi käsky korvaa sen.
   const berth = berthOf(w, b, carrier);
-  const back = !on && dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
+  const back = dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
   if (back) back.id = `${lift.seq}.back`;
   unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';

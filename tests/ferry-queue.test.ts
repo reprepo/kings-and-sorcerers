@@ -96,4 +96,28 @@ describe('Shift-käsky toiselle saarelle', () => {
     expect([said(a, 'ferryComing'), said(a, 'noFreeCarrier')]).toEqual([1, 0]);
     a.until(() => near(us, FAR), 90 * TPS); a.until(() => near(us, B), 300 * TPS);
   });
+  // Testaajan löytö 24.12.: lautta kiersi perutun jonon kaikki saaret tyhjänä, ilmoitti joka rannassa palaavansa ja jäi viimeiselle saarelle.
+  for (const when of ['kotona', 'saarella B'] as const) it(`kolmen saaren jono perutaan, kun joukot ovat ${when}: tyhjä lautta palaa suoraan lähtöpaikkaansa ja ilmoittaa kerran`, () => {
+    const { a, us, ids } = stage(), ship = a.w.units.find((u) => u.kind === 'transportShip')!, berth = { x: ship.x, y: ship.y };
+    a.command({ unitIds: ids, points: [B], ferry: true });
+    a.command({ unitIds: ids, points: [C], append: true, ferry: true });
+    a.command({ unitIds: ids, points: [NEAR], append: true, ferry: true });
+    if (when === 'saarella B') a.until(() => us.every((u) => !u.aboard && u.x > 55), 200 * TPS); else a.run(5);
+    if (when === 'saarella B') { const k = a.me.king; k.x = k.post.x = 64.5; k.y = k.post.y = 35.5; a.run(2); } // yhteys joukkoihin ja lauttaan
+    const at = { x: us[0]!.x, y: us[0]!.y }, trips: Vec[] = [];
+    a.command({ unitIds: ids, points: [at], ferry: true });
+    for (let i = 0; i < 300; i++) { a.run(TPS); trips.push({ x: ship.x, y: ship.y }); }
+    expect(said(a, 'ferryEmpty')).toBe(1);
+    expect(ship.queue.length).toBe(0);
+    expect(Math.hypot(ship.x - berth.x, ship.y - berth.y)).toBeLessThan(4);
+    expect(trips.some((p) => Math.hypot(p.x - C.x, p.y - C.y) < 14)).toBe(false);
+    expect(near(us, at)).toBe(true);
+  });
+  it('osa joukoista jatkaa jonoa: lautta ei hylkää heidän matkojaan', () => {
+    const { a, us, ids } = stage();
+    a.command({ unitIds: ids, points: [B], ferry: true });
+    a.command({ unitIds: ids, points: [C], append: true, ferry: true });
+    a.run(5); a.command({ unitIds: [ids[0]!], points: [NEAR], ferry: true });
+    a.until(() => near(us.slice(1), C), 500 * TPS); expect(near(us.slice(0, 1), NEAR)).toBe(true);
+  });
 });
