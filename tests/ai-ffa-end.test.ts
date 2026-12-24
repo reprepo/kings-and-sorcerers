@@ -33,9 +33,14 @@ it('FFA h4-f1: kolmen vaikean tekoälyn ottelu ratkeaa 50 minuutissa', () => {
 // h4-f50..f57 ratkesi 8/8 ennen ja jälkeen, joten siemen vaihtui: h4-f57 ratkeaa 39,1 minuutissa, ja raunioilta etsitään 33 minuuttia
 // yhteenlaskettuna (docs/VAIHE6.md, Mantereen joet).
 // Kun raunioiden jälkeen tutkitaan aloituspaikat (23.12.), h4-f57 ratkeaa 36,6 minuutissa ja raunioilta etsitään 17 minuuttia.
-it('FFA h4-f57: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
+// Kun tekoäly ostaa nuolien, jousien ja katapulttien kehityksiä (24.12.), h4-f57 ei ratkea 60 minuutissa (ennen ostoja 17,3 min):
+// botit luulevat toistensa laajennuksia kodeiksi, ja kulta loppuu noin 40. minuutilla. Väärä koti on vanha vika, joka on myös mainissa.
+// 12 uudella siemenellä (j9-f0..f11) ratkesi ennen ostoja 12 ja niiden kanssa 11 (raja: enintään 2 vähemmän), joten siemen vaihtui:
+// j9-f0 on pienin siemen, joka ratkeaa kummallakin ja jossa raunioilta etsitään yli minuutti: 47,7 minuuttia, etsintää 7,6 minuuttia
+// (docs/VAIHE6.md, Tekoäly ja jousien, nuolien ja katapulttien kehitykset).
+it('FFA j9-f0: viimeisen vihollisen paennut kuningas löytyy raunioilta alkavalla etsinnällä, ja ottelu ratkeaa 60 minuutissa', () => {
   let searched = 0;
-  const r = playAis('h4-f57', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
+  const r = playAis('j9-f0', [{ faction: 'noble', level: 'hard' }, { faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 60, {
     ffa: true, mapSize: 166,
     each: (views, ais) => ais.forEach((ai, i) => {
       const m = (ai.memory as { brain?: { m: Mind } }).brain?.m;
