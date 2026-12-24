@@ -412,6 +412,11 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   const spec: CommandSpec = rest ? { ...given, points: [], then: steps } : {
     ...given, ...steps[0], fight: steps[0].fight, patrol: steps[0].patrol, ground: steps[0].ground, own: steps[0].own, building: steps[0].building, buildingId: steps[0].buildingId, targetId: steps[0].targetId, line: steps[0].line, areaRadius: steps[0].areaRadius, resource: steps[0].resource, then: steps.slice(1),
   };
+  if (given.ferry && given.append && !given.first && !rest) {
+    const goal = steps[0].kind === 'deliver' ? null : ferryTarget(w, b, steps[0]);
+    if (goal) group = queueFerries(w, b, given, spec, steps, goal, group);
+    if (group.length === 0) { refresh(w, b); return; }
+  }
   const target = given.ferry && !given.append && !rest ? ferryTarget(w, b, steps[0]) : null;
   const ashore = target && !isSea(planningMap(b)[tileOf(target, w.mapSize)]) ? target : null; // käsky maalle
   // Valittu autolautta, jolla on jo matkustajia kyydissä: käsky maalle koskee heitä, ja lautta purkaa heidät sinne. Pelkkä liikekäsky
@@ -484,11 +489,17 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
   redirect(false);
   if (main) deliver(w, b, main, group, !!given.pigeon);
   redirect(true);
+  if (plan) callFerries(w, b, given, spec, steps, plan.trips, plan.target);
+  refresh(w, b);
+}
+
+/** Lähettää lauttojen ja niiden matkustajien käskyt. queued = käsky lisättiin jonoon (queueFerries). */
+function callFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec, steps: QueueStep[], trips: readonly FerryTrip[], goal: Vec, queued?: Queued): void {
   // Lautta, jolle käsky ei lähtenyt (ei viestinviejää), ei tule: sen matkustajat jatkavat käskyä ilman sitä. Yhteydessä olevat
   // saavat käskyn sellaisenaan heti, kaukaiset luopuvat lautasta saatuaan käskyn (lautta ei saanut omaansa).
   let told = false;
-  if (plan) for (const t of plan.trips) {
-    const sent = sendFerry(w, b, given, steps, t, plan.target);
+  for (const t of trips) {
+    const sent = sendFerry(w, b, given, steps, t, goal, queued);
     if (sent === 'sent') {
       if (!told) say(w, b, { k: t.air ? 'ferryComingAir' : 'ferryComing' }, 'info', t.pickup);
       told = true;
@@ -499,7 +510,52 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     const near = t.riders.map((r) => b.ghosts.get(r.id)!).filter((g) => sent === 'plain' || g.live);
     if (near.length > 0) deliver(w, b, makeOrder(w, b.me, spec, near, planningMap(b)), near, !!given.pigeon);
   }
-  refresh(w, b);
+}
+
+/** Jonoon lisätyn käskyn lautta. ends = missä ja monenko askeleen päästä kukin joukko on tehnyt aiemmat käskynsä, own = ryhmän jo kutsutut lautat. */
+interface Queued { ends: ReadonlyMap<number, { at: Vec; ticks: number }>; own: ReadonlySet<number> }
+
+/** Missä joukko on, kun se on tehnyt tähän asti annetut käskyt, ja väljä arvio siitä, montako askelta niihin menee. */
+function queueEnd(w: World, b: Belief, g: Ghost): { at: Vec; ticks: number } {
+  const map = planningMap(b), legs = legsOf(w, b, g), first = !g.live && g.trip && movesTo(b, g.id).length === 0 ? [{ kind: g.trip.stop.kind, dest: g.trip.dest, site: undefined, tiles: undefined }] : [];
+  let at = vec(g), ticks = 0;
+  for (const s of [...first, ...legs]) {
+    ticks += (dist(at, s.dest) * 2) / STATS[g.kind].speed + (s.kind === 'move' ? 0 : LATE_EXTRA);
+    if (!sameShore(map, at, s.dest)) ticks += FERRY_SLACK * 2; // edellinen lauttamatka
+    if (s.kind === 'build' && s.site) ticks += BUILDINGS[s.site.kind].seconds * TPS * (s.tiles?.length ?? 1);
+    at = vec(s.dest);
+  }
+  return { at, ticks: Math.ceil(ticks * LATE_FACTOR) };
+}
+
+/**
+ * Jonoon lisätty käsky (Shift) toiselle saarelle: lautta kutsutaan sinne, missä joukot ovat aiempien käskyjensä jälkeen, ja se odottaa heitä
+ * noutorannassa. Jos sama ryhmä menee jo lautalla, se jatkaa samalla. Palauttaa ne, jotka eivät lauttaa tarvitse tai saaneet.
+ */
+function queueFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec, steps: QueueStep[], goal: Vec, chosen: Ghost[]): Ghost[] {
+  const map = planningMap(b);
+  if (isSea(map[tileOf(goal, w.mapSize)]!)) return chosen;
+  // Kyydissä olevien valinta osuu heidän lauttaansa: käsky koskee matkustajia, kuten tavallinen klikkaus maalle.
+  const group = [...new Set(chosen.flatMap((g) => (ferrying(w, b, g) ? cargoOf(w, b, g).flatMap((id) => b.ghosts.get(id) ?? []).filter((p) => steps.some((one) => willDo(p.kind, p.thrall, one))) : [g])))];
+  const ends = new Map(group.filter((g) => !g.thrall && !isCarrier(g.kind)).map((g) => [g.id, queueEnd(w, b, g)]));
+  const riders: Rider[] = group.flatMap((g) => { const e = ends.get(g.id); return e ? [{ id: g.id, kind: g.kind, x: e.at.x, y: e.at.y }] : []; });
+  const carriers: Carrier[] = [], own = new Set<number>();
+  for (const c of b.ghosts.values()) {
+    if (!ownCarrier(c)) continue;
+    // Kaukaisen lautan meneillään oleva purku on sen matkassa (trip), ei jonossa.
+    const last = legsOf(w, b, c).at(-1), far = !last && lifting(b, c), drop = far ? c.trip!.dest : last?.dest;
+    const mine = far ? cargoOf(w, b, c).some((id) => ends.has(id)) : !!last?.riders?.ids.some((id) => ends.has(id));
+    // Keräämään menevien lautta jää heidän sukkulakseen: sitä ei viedä pois.
+    if (mine && !riders.some((r) => legsOf(w, b, b.ghosts.get(r.id)!).some((s) => s.gather))) { own.add(c.id); carriers.push({ id: c.id, kind: c.kind, x: drop!.x, y: drop!.y, own: true }); }
+    else if (!mine && freeCarrier(w, b, c, false)) carriers.push(riderOf(w, b, c));
+  }
+  const plan = planFerry(map, goal, riders, carriers);
+  if (!plan) return group;
+  const left = plan.noShore ? plan.stranded : joinFerry(w, b, given, steps, goal, plan.stranded);
+  if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
+  callFerries(w, b, given, spec, steps, plan.trips, goal, { ends, own });
+  const riding = new Set([...plan.trips.flatMap((t) => [t.carrier, ...t.riders]), ...plan.stranded.filter((r) => !left.includes(r))].map((r) => r.id));
+  return group.filter((g) => !riding.has(g.id));
 }
 
 /** Joukon jonossa olevat, vielä aloittamattomat rakennukset sen mukaan, mitä omistaja tietää, järjestyksessä. */
@@ -789,15 +845,16 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
  * vain niitä, joille käsky lähti. 'carrier' = lautalle ei ollut viejää, vaikka matkustajille oli. 'plain' = lautan käskyä ei voi
  * tehdä, eikä kukaan ole saanut mitään: matkustajat saavat käskyn sellaisenaan.
  */
-function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], t: FerryTrip, goal: Vec): 'sent' | 'none' | 'carrier' | 'plain' {
+function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], t: FerryTrip, goal: Vec, queued?: Queued): 'sent' | 'none' | 'carrier' | 'plain' {
   const map = planningMap(b), riders = t.riders.map((r) => b.ghosts.get(r.id)!), carrier = b.ghosts.get(t.carrier.id)!;
-  const lift = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [t.pickup], then: [{ kind: 'unload', points: [t.drop] }] }, [carrier], map);
+  const on = queued?.own.has(carrier.id) ?? false, ready = queued ? Math.max(0, ...riders.map((g) => queued.ends.get(g.id)?.ticks ?? 0)) : 0;
+  const lift = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', ...(on ? { append: true } : {}), points: [t.pickup], then: [{ kind: 'unload', points: [t.drop] }] }, [carrier], map);
   const ride = rideOrder(w, b, given, steps, riders, carrier.id, t.board);
   const unload = lift.steps.find((s) => s.kind === 'unload'), board = ride.steps[0];
   if (!unload || board?.kind !== 'board') return 'plain';
   escorts(unload, steps[0], goal);
   board.ferry = lift.seq;
-  board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup);
+  board.ferryBy = w.tick + ferryPatience(w, b, carrier, t.pickup) + ready;
   deliver(w, b, ride, riders, !!given.pigeon);
   const got = riders.filter((g) => g.live || b.pending.some((p) => p.order.seq === ride.seq && p.unitIds.includes(g.id)));
   if (got.length === 0) return 'none';
@@ -805,7 +862,7 @@ function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
   const berth = berthOf(w, b, carrier);
   const back = dist(berth, t.pickup) > 2 ? makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', points: [berth] }, [carrier], map, lift.seq).steps[0] : undefined;
   if (back) back.id = `${lift.seq}.back`;
-  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy }, ...(back ? { back } : {}) };
+  unload.riders = { seq: ride.seq, ids: got.map((g) => g.id), call: { at: w.tick, goal: vec(goal), board: vec(t.board), by: board.ferryBy }, ...(back ? { back } : {}), ...(ready > 0 ? { hold: board.ferryBy } : {}) };
   return deliver(w, b, lift, [carrier], !!given.pigeon, true) ? 'sent' : 'carrier';
 }
 

@@ -2131,7 +2131,6 @@ export class Match {
     // Toiselle saarelle lähtevät maajoukot hakee vapaa kuljetus: simulaatio päättää, ketä se koskee (ferry.ts).
     const specs = given.map((s): CommandSpec => {
       const spec = birds && !isStatusQuery(s) && s.unitIds.some((id) => far.has(id)) ? { ...s, pigeon: true } : { ...s };
-      if (s.append) return spec;
       const mates = clickMates(s, given, this.view.buildings);
       return { ...spec, ferry: true, ...(mates.length > 0 ? { party: mates } : {}) };
     });
