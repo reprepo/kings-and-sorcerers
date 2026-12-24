@@ -14,11 +14,13 @@ const on = vi.hoisted(() => {
   return { all, add };
 });
 import { setLang } from '../src/i18n';
+import { planRoute } from '../src/sim/belief';
 import { T, idx, type CommandSpec, type MineSpec, type OwnView, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { knownTile } from '../src/ui/economy';
 import { Input } from '../src/ui/input';
 import { LineOrders } from '../src/ui/line-orders';
+import { FerryPlanner, ferryParts } from '../src/ui/crossing';
 import { Match } from '../src/ui/match';
 import type { StepIntent } from '../src/ui/logic';
 import { shoreLegs, takesFerry, type Step } from '../src/ui/queue';
@@ -135,13 +137,20 @@ it('tyhjien laivojen ja lentävien jono pysyy yhtenä käskynä, lastissa olevan
   expect(legs({ kind: 'swordsman' })).toBe(3);
 });
 
+/** Hiiri kohtaan at. queued = Shiftillä jo kerätyt kohteet, aim = Liiku-napin kohdistus. */
+function look(g: ReturnType<typeof start>, at: Vec, queued: Vec[], aim: 'move' | 'patrol' | null = null): { path: Vec[]; parts?: { path: Vec[]; sea: boolean }[] } | null {
+  g.m.game.planRoute = (ids: number[], points: Vec[], from?: Vec) => planRoute(g.a.b, ids, points, null, false, from);
+  g.m.refresh();
+  Object.assign(g.m, { aimMode: aim, collected: queued.map((p) => ({ intent: { type: 'move', at: p } })), previewKey: '' });
+  Object.assign(g.m.input, { x: at.x * 10, y: at.y * 10, hover: true, shift: queued.length > 0 });
+  g.m.updatePreview();
+  return g.m.overlay.preview;
+}
+
 describe('hiiren vihje "Kartan mukaan tänne ei pääse"', () => {
   /** Näkyykö vihje, kun hiiri on kohdassa at. queued = Shiftillä jo kerätyt kohteet, aim = Liiku-napin kohdistus. */
   const hint = (g: ReturnType<typeof start>, at: Vec, queued: Vec[], aim: 'move' | 'patrol' | null = null): boolean => {
-    g.m.game.planRoute = (_ids: number[], points: Vec[]) => g.a.preview(g.us, ...points);
-    Object.assign(g.m, { aimMode: aim, collected: queued.map((p) => ({ intent: { type: 'move', at: p } })), previewKey: '' });
-    Object.assign(g.m.input, { x: at.x * 10, y: at.y * 10, hover: true, shift: queued.length > 0 });
-    g.m.updatePreview();
+    look(g, at, queued, aim);
     return g.m.unreachable;
   };
   it('toisella saarella vihjettä ei ole, koska käsky kutsuu lautan: Shift pohjassa, Liiku-napilla ja ilman vapaata laivaa', () => {
@@ -178,4 +187,95 @@ it('takesFerry: vain maajoukot ja vain toiselle tunnetulle saarelle', () => {
   expect(takesFerry([u('worker', { carrying: 'gold' })], [], { type: 'deliver', at: B }, map)).toBe(false);
   expect(takesFerry([u('swordsman')], [], { type: 'follow', targetId: 9, targetKind: 'griffinRider', at: B }, map)).toBe(false);
   expect(takesFerry([u('swordsman')], [], move(B), new Uint8Array(96 * 96).fill(T.UNKNOWN))).toBe(false);
+});
+
+describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
+  const seas = (p: ReturnType<typeof look>): string => (p?.parts ?? []).map((l) => (l.sea ? 'S' : 'm')).join('');
+  const end = (p: ReturnType<typeof look>): Vec => p!.path.at(-1)!;
+  const close = (a: Vec, b: Vec, r = 1.5): boolean => Math.hypot(a.x - b.x, a.y - b.y) < r;
+  const wet = (p: Vec): boolean => { const t = new Uint8Array(96 * 96); isles(t); return t[idx(Math.floor(p.x), Math.floor(p.y))] === T.WATER; };
+
+  it('viiva jatkuu veden yli kohteeseen, ja lauttamatka on oma osansa: Shift, Liiku-nappi ja monta saarta', () => {
+    const g = start();
+    for (const [at, queued, aim, want] of [[B, [FAR], null, 'mmSm'], [B, [], 'move', 'mSm'], [C, [FAR, B], null, 'mmSmmSm'], [NEAR, [B], null, 'mSmmSm']] as const) {
+      const p = look(g, at, [...queued], aim);
+      expect(seas(p)).toBe(want);
+      expect(close(end(p), at)).toBe(true);
+      const parts = p!.parts!;
+      parts.forEach((l, i) => { if (i) expect(close(l.path[0]!, parts[i - 1]!.path.at(-1)!)).toBe(true); }); // viiva ei katkea
+      for (const l of parts) if (!l.sea) expect(l.path.some(wet)).toBe(false);
+      for (const l of parts) if (l.sea) expect([wet(l.path[0]!), wet(l.path.at(-1)!), l.path.slice(1, -1).every(wet)]).toEqual([false, false, true]);
+    }
+    expect(g.sent).toEqual([]);
+  });
+  it('viivan nouto- ja purkurannat ovat ne, joita lautta oikeasti käyttää', () => {
+    const g = start(), sea = look(g, B, [], 'move')!.parts!.find((l) => l.sea)!.path;
+    g.a.command({ unitIds: g.us.map((u) => u.id), kind: 'move', points: [B], ferry: true });
+    const ship = g.a.w.units.find((u) => u.kind === 'transportShip')!, legs = [ship.current!, ...ship.queue];
+    expect([sea[1], sea.at(-2)]).toEqual([legs[0]!.dest, legs.at(-1)!.dest]);
+  });
+  it('rasti jää oman saaren rantaan, kun lauttaa ei tule: ei laivaa, laiva on töissä, partiointi ja tuntematon saari', () => {
+    const none = start(undefined, 0);
+    expect(look(none, B, [FAR])!.parts).toBeUndefined();
+    expect(end(look(none, B, [FAR])).x).toBeLessThan(30);
+    const busy = start(), ship = busy.a.w.units.find((u) => u.kind === 'transportShip')!;
+    busy.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); busy.a.run(5);
+    expect(look(busy, B, [FAR])!.parts).toBeUndefined();
+    expect(look(start(), B, [], 'patrol')!.parts).toBeUndefined();
+    const dark = start(); dark.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 > 50) t[i] = T.UNKNOWN; }); dark.a.b.planning = null;
+    dark.m.shores = undefined;
+    expect(look(dark, B, [FAR])!.parts).toBeUndefined();
+  });
+  it('viiva vaihtuu rastiin, kun ainoa laiva lähtee muualle hiiren pysyessä paikallaan', () => {
+    const g = start(); expect(look(g, B, [FAR])!.parts).toBeDefined();
+    const ship = g.a.w.units.find((u) => u.kind === 'transportShip')!;
+    g.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); g.a.run(2);
+    g.m.refresh(); g.m.updatePreview();
+    expect(g.m.overlay.preview.parts).toBeUndefined();
+  });
+  it('jo lähetetyn lauttamatkan perään jatkettaessa sama lautta jatkaa, vaikka se ei ole vapaa', () => {
+    const g = start(); g.hold(FAR, B); g.a.run(5);
+    const p = look(g, C, []);
+    expect(p).toBeNull(); // ilman Shiftiä ja kohdistusta viivaa ei ole
+    g.m.collected = []; Object.assign(g.m.input, { shift: true }); g.m.aimMode = 'move'; g.m.previewKey = ''; g.m.updatePreview();
+    const q = g.m.overlay.preview;
+    expect([seas(q), close(end(q), C)]).toEqual(['mSm', true]);
+    expect(close(q.path[0], B, 3)).toBe(true);
+  });
+  it('tyhjänä lähtöpaikkaansa palaava lautta on vapaa, vaikka se liikkuu: viiva jatkuu perille', () => {
+    const g = start(); g.a.command({ unitIds: g.us.map((u) => u.id), kind: 'move', points: [B], ferry: true });
+    const ship = g.a.w.units.find((u) => u.kind === 'transportShip')!;
+    g.a.run(5);
+    expect(g.a.own(ship)!.lift).toEqual(g.us.map((u) => u.id));
+    g.a.command({ unitIds: g.us.map((u) => u.id), kind: 'move', points: [NEAR] }); // matkustajat luopuvat kyydistä
+    g.a.until(() => !!ship.current?.id.endsWith('.back'), 200 * 20);
+    expect([g.a.own(ship)!.lift, g.a.own(ship)!.state]).toEqual(['free', 'moving']);
+    expect(look(g, B, [FAR])!.parts).toBeDefined();
+  });
+  it('lastissa olevan lautan voi kääntää toiselle saarelle, ja viiva lähtee laivasta', () => {
+    const g = start(); g.a.command({ unitIds: g.us.map((u) => u.id), kind: 'move', points: [B], ferry: true });
+    const ship = g.a.w.units.find((u) => u.kind === 'transportShip')!;
+    g.a.until(() => ship.cargo.length === 3 && ship.x > 40, 500 * 20);
+    g.m.selected = new Set([ship.id]);
+    const p = look(g, C, [], 'move');
+    expect([seas(p), close(end(p), C)]).toEqual(['Sm', true]);
+    expect(g.m.unreachable).toBe(false);
+  });
+  it('hiiren liikkuessa saarella viivan loppu seuraa hiirtä heti, ja lautta suunnitellaan uudestaan vasta hetken päästä', () => {
+    const g = start(), map = new Uint8Array(96 * 96); isles(map);
+    let now = 0;
+    const planner = new FerryPlanner(map, () => now), v = g.m.view;
+    const line = (at: Vec): { stale: boolean; drop: Vec; end: Vec } => {
+      const parts = ferryParts({ own: v.own, routes: [], map, planner, route: (ids, pts, from) => planRoute(g.a.b, ids, pts, null, false, from) }, v.own.filter((u: OwnView) => u.kind === 'swordsman'), null, [{ type: 'move', at }], false)!;
+      return { stale: planner.stale, drop: parts.find((p) => p.sea)!.path.at(-2)!, end: parts.at(-1)!.path.at(-1)! };
+    };
+    const low = { x: 62.5, y: 38.5 }, first = line({ x: 62.5, y: 31.5 }), quick = line(low);
+    expect([first.stale, quick.stale, quick.drop]).toEqual([false, true, first.drop]);
+    expect(close(quick.end, low)).toBe(true);
+    now = 200;
+    const calm = line(low);
+    expect(calm.stale).toBe(false);
+    expect(calm.drop.y).toBeGreaterThan(first.drop.y);
+    expect(line(C).stale).toBe(false); // toinen saari suunnitellaan aina heti
+  });
 });

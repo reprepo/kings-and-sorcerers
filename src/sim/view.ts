@@ -1,6 +1,6 @@
 // Rakentaa pelaajalle näytettävän näkymän. Lukee pelaajan tietoa (belief) ja maailmasta vain sen, mikä tiedetään aina:
 // ajan, factionit, ottelun tuloksen, omat kehitystasot, aloituspaikan ja oman kuninkaan paikan.
-import { buildingView, gearSeen, kingStatuses, labourOf, loftsOf, outsideOf, plannedSites, unitOf, type Belief } from './belief';
+import { buildingView, gearSeen, kingStatuses, labourOf, liftOf, loftsOf, outsideOf, plannedSites, unitOf, type Belief } from './belief';
 import { climateViewOf, isNightSpy } from './climate';
 import { SPY_EXPOSED_TICKS } from './units';
 import { corpseView } from './corpses';
@@ -74,6 +74,8 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (g.aboard) item.aboard = g.aboard;
     if (g.duty) item.duty = g.duty;
     if (g.loads) item.loads = { ...g.loads };
+    const lift = liftOf(w, b, g);
+    if (lift) item.lift = lift;
     const pupil = g.live && g.kind === 'apprentice' && !g.thrall ? unitOf(w, b, g.id) : null, rise = pupil?.promotion;
     if (rise) item.promoting = 1 - rise.left / rise.total;
     else if (pupil?.current?.kind === 'promote') item.promoting = 0;

@@ -127,11 +127,11 @@ function finish(map: Uint8Array, way: Way, from: Vec, out: Vec[], slot: Vec, des
 const withStart = (from: Vec, rest: Vec[]): Vec[] => (rest.length > 0 ? [vec(from), ...rest] : []);
 
 /** Esikatselu: sama reitti, jonka joukko saisi oikeasta käskystä. Ei muuta mitään. thaw = jää on sulamassa, joten sitä kierretään. */
-export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false, mined: Uint8Array | null = null): Vec[] {
+export function previewRoute(b: Belief, map: Uint8Array, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false, mined: Uint8Array | null = null, from?: Vec): Vec[] {
   const group: Ghost[] = [];
   for (const id of new Set(unitIds)) {
     const g = b.ghosts.get(id);
-    if (g && ((g.kind !== 'messenger' && g.kind !== 'pigeon') || g.thrall)) group.push(g);
+    if (g && ((g.kind !== 'messenger' && g.kind !== 'pigeon') || g.thrall)) group.push(from ? { ...g, ...from } : g);
   }
   if (group.length === 0 || points.length === 0) return [];
   const t = orderTargets(points, group, map, thaw);

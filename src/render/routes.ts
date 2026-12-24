@@ -11,6 +11,7 @@ import { Stamps } from './stamps';
 
 const INK = 0x33200f, RED = 0xa3200f, CREAM = 0xfbf1d2;
 const PREVIEW = { move: 0xfffbe6, attack: 0xffb7a3, fight: 0xffdf7d } as const;
+const SEA = 0xa6e3ff;       // lauttamatka esikatselussa: sininen aaltoviiva, jotta sen erottaa maamatkasta myös muodosta
 const CORNER = 1;        // mutkan pyöristys ruutuina
 
 const gap = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -116,7 +117,7 @@ function joinTo(path: readonly Vec[], lines: readonly Vec[][]): { path: Vec[]; j
   return { path: k === 0 ? [] : [...pts.slice(0, k), nearestOn(lines, pts[k]).at], joined: true };
 }
 
-interface Style { color: number; halo: number; haloAlpha: number; alpha: number; width: number; core: number; join: number; on: number; off: number; shift: number }
+interface Style { color: number; halo: number; haloAlpha: number; alpha: number; width: number; core: number; join: number; on: number; off: number; shift: number; wave?: number } // wave = aallon korkeus ruutuina, viiva kulkee vesillä
 
 export class RouteLayer {
   readonly view = new Container();
@@ -179,8 +180,11 @@ export class RouteLayer {
     let k = 0;
     const at = (s: number): Vec => {
       while (k < pts.length - 2 && pts[k + 1].s < s) k++;
-      const a = pts[k], b = pts[k + 1], t = b.s > a.s ? Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s))) : 0;
-      return sway({ x: a.p.x + (b.p.x - a.p.x) * t, y: a.p.y + (b.p.y - a.p.y) * t });
+      const a = pts[k], b = pts[k + 1], long = b.s - a.s, t = long > 0 ? Math.min(1, Math.max(0, (s - a.s) / long)) : 0;
+      const p = sway({ x: a.p.x + (b.p.x - a.p.x) * t, y: a.p.y + (b.p.y - a.p.y) * t });
+      if (!st.wave || long <= 0) return p;
+      const up = st.wave * Math.sin(s / st.wave / 1.15) * Math.min(1, s, pts[pts.length - 1].s - s); // aalto tyyntyy rantaan
+      return { x: p.x - ((b.p.y - a.p.y) / long) * up, y: p.y + ((b.p.x - a.p.x) / long) * up };
     };
     const period = st.on + st.off;
     for (let i = 0, s = tailGap - period + (st.shift % 1) * period; s < total; i++, s += period) {
@@ -280,14 +284,16 @@ export class RouteLayer {
     const pre = o.preview;
     if (pre && pre.path.length) {
       const from = this.origin(view, o.selected, pre.path, alpha);
-      const path = pre.path.length > 1 && from ? startAt(pre.path, from) : pre.path;
-      const e = path[path.length - 1], on = Math.max(0.4, 8 * px), off = Math.max(0.34, 7 * px);
-      if (path.length > 1) {
+      const e = pre.path[pre.path.length - 1], on = Math.max(0.4, 8 * px), off = Math.max(0.34, 7 * px), parts = pre.parts ?? [{ path: pre.path, sea: false }];
+      parts.forEach(({ path: whole, sea }, i) => {
+        const path = i === 0 && whole.length > 1 && from ? startAt(whole, from) : whole;
+        if (path.length < 2) return;
         this.draw(path, {
-          color: PREVIEW[pre.kind], halo: INK, haloAlpha: 0.8, alpha: 1, width: Math.max(0.12, 2.7 * px), core: 2.1, join: 0.7, on, off,
+          color: sea ? SEA : PREVIEW[pre.kind], halo: INK, haloAlpha: 0.8, alpha: 1, width: Math.max(0.12, 2.7 * px), core: 2.1, join: 0.7, on: sea ? on * 0.75 : on, off: sea ? off * 0.7 : off,
           shift: 1 - (now / 620) % 1, // vedot kulkevat kohti määränpäätä
-        }, 0.3, tail);
-      }
+          ...(sea ? { wave: Math.max(0.24, 4.5 * px) } : {}),
+        }, 0.3, i === parts.length - 1 ? tail : 0);
+      });
       // Kun hiiri ei osoita uutta kohtaa, viiva päättyy viimeiseen kerättyyn vaiheeseen.
       const tip = o.queued[o.queued.length - 1];
       if (!tip || gap(tip.at, e) > 0.6) this.ends.put(`goal.preview.${pre.kind}`, e.x, e.y, mark * (1 + 0.07 * Math.sin(now / 170)), 1);

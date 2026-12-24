@@ -6,7 +6,7 @@ import type { BuildingKind, GameView, PlaceResult, ProductKind, TrainResult, For
 import { rowsOn, type World } from '../sim/world';
 
 export interface Local {
-  planRoute(unitIds: number[], points: Vec[]): Vec[];
+  planRoute(unitIds: number[], points: Vec[], from?: Vec): Vec[];
   planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[];
   canPlace(kind: BuildingKind, at: Vec): PlaceResult;
   missingFor(kind: BuildingKind): BuildingKind | null;
@@ -33,7 +33,7 @@ export function localRules(v: GameView): Local {
     buildings: v.buildings.map((o) => ({ ...o, owner: 0, team: 0, done: o.progress >= 1 })),
   } as unknown as World);
   return {
-    planRoute: (ids, points) => (v.result ? [] : plan(b(), ids, points, v.mudMask ?? null)),
+    planRoute: (ids, points, from) => (v.result ? [] : plan(b(), ids, points, v.mudMask ?? null, false, from)),
     planFormation: (ids, line, from) => (v.result ? [] : formation(b(), ids, line, from)),
     canPlace: (kind, at) => place(b(), kind, at),
     missingFor: (kind) => missing(w(), 0, kind),

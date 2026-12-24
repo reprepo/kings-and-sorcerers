@@ -279,6 +279,7 @@ export interface OwnView {
   pendingRepeat?: boolean;         // lähetin matkalla oleva toistoasetuksen muutos
   job: Job | null;                 // työläisen nykyinen työ
   duty?: FerryDuty;                // autolautan tehtävä, puuttuu muilta
+  lift?: 'free' | number[];        // Saariston kuljetus pelaajan tiedon mukaan: vapaa lautaksi, tai joukot, joille se on jo kutsuttu. Puuttuu, kun lauttaa ei saa
   carrying: 'gold' | 'wood' | null;
   followId: number | null;         // seurattavan yksikön id, null = ei seuraa ketään
   area?: AreaOrderView | null;     // aktiivinen dynaaminen aluekäsky (BAR-tyyli)
@@ -661,8 +662,8 @@ export interface Game {
    *  Ei kuulu näkymään, joten sitä ei piirretä eikä lähetetä verkkopelin asiakkaalle. Puuttuu asiakkaan pelistä (net/remote-game.ts). */
   remembered?(): { has(buildingId: number): boolean };
   /** Reitti, jonka joukko saisi, jos se käskettäisiin nyt näihin pisteisiin. Laskee vain pelaajan tiedoista,
-   *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta. Tyhjä, jos reittiä ei ole. */
-  planRoute(unitIds: number[], points: Vec[]): Vec[];
+   *  ei muuta mitään. Lähtee unitIds-joukon suurimman ryhmän tiedetystä paikasta tai kohdasta from. Tyhjä, jos reittiä ei ole. */
+  planRoute(unitIds: number[], points: Vec[], from?: Vec): Vec[];
   /** Paikat, joihin joukot asettuisivat vedetylle muodostelmaviivalle pelaajan kartan mukaan. Ei muuta mitään. */
   planFormation(unitIds: number[], line: Vec[], from?: Vec): Vec[];
   /** Voiko rakennuksen sijoittaa tähän (vasen yläruutu) sen mukaan, mitä pelaaja tietää. Ei tarkista varoja. */

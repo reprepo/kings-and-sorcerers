@@ -680,6 +680,13 @@ function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
   return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
 }
 
+/** Kuljetuksen saatavuus lautaksi esikatselua varten (OwnView.lift): samat säännöt kuin käskyllä. */
+export function liftOf(w: World, b: Belief, g: Ghost): 'free' | number[] | null {
+  if (w.mapKind !== 'archipelago' || !ownCarrier(g)) return null;
+  const last = legsOf(w, b, g).at(-1), riders = !last && lifting(b, g) ? cargoOf(w, b, g) : last?.riders?.ids;
+  return riders ? [...riders] : freeCarrier(w, b, g, false) ? 'free' : null;
+}
+
 /** Onko kuljetuksella omistajan tiedon mukaan jäljellä vain tavallisia liikekäskyjä (ei partiota, seuraamista eikä muuta työtä). */
 function onlyMoves(w: World, b: Belief, g: Ghost): boolean {
   const u = g.live ? w.byId.get(g.id) : undefined;
@@ -1283,9 +1290,9 @@ export function planningMap(b: Belief): Uint8Array {
   return (b.planning = map);
 }
 
-/** Reitin esikatselu ennen käskyä. */
-export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false): Vec[] =>
-  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask, thaw, minedTiles(b.chart));
+/** Reitin esikatselu ennen käskyä. from = lähtöpaikka, kun se ei ole joukon oma paikka (lauttamatkan jälkeen). */
+export const planRoute = (b: Belief, unitIds: number[], points: Vec[], mudMask: Uint8Array | null = null, thaw = false, from?: Vec): Vec[] =>
+  previewRoute(b, planningMap(b), unitIds, validPoints(points, mapSizeOf(b.liveTerrain)), mudMask, thaw, minedTiles(b.chart), from);
 
 /** Muodostelmaviivan paikkojen esikatselu pelaajan kartan mukaan. */
 export function planFormation(b: Belief, unitIds: number[], line: Vec[], from?: Vec): Vec[] {

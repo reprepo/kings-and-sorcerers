@@ -1,5 +1,5 @@
 // Rakentamisen, kouluttamisen ja resurssien puhdas logiikka. Ei DOMia.
-import { localizedRecord, tr } from '../i18n';
+import { grouped, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, buildingAllowed, DECOY_MAX, TOWER_UPGRADES, isTowerUpgrade, MAIN_UPGRADES, QUEUE_MAX, REPAIR, TRAINING, UNIT_LIMITS, UPGRADES, fullBuildingValue, isBuildingUpgrade, isMachine, isMainUpgrade, isResearch, isUpgrade, missingResearch, RESEARCH, researchAllowed, machineRepairValue, satisfiesBuilding, trainInfo, type Cost } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, passable, T } from '../sim/types';
 import type { AllyView, BuildingKind, BuildingView, EnemyBuildingView, Faction, GameView, MapKind, MineView, OwnView, PlaceResult, ProductKind, Resources, TrainResult, UnitKind, Vec } from '../sim/types';
@@ -40,7 +40,7 @@ export function shortage(r: Resources, need: { gold: number; wood: number; food?
   const lacks = Object.keys(missing) as Lack[];
   const joiner = tr(' and ', ' ja ');
   const prefix = tr('Need ', 'Puuttuu ');
-  return lacks.length ? { lacks, missing, text: `${prefix}${lacks.map((k) => `${missing[k]} ${LACK_NAMES[k]}`).join(joiner)}` } : null;
+  return lacks.length ? { lacks, missing, text: `${prefix}${lacks.map((k) => `${grouped(missing[k]!)} ${LACK_NAMES[k]}`).join(joiner)}` } : null;
 }
 /** Kaikki vaaditut rakennukset, joita ei ole valmiina. */
 export const missingBuildings = (have: readonly Pick<BuildingView, 'kind' | 'progress'>[], requires: readonly BuildingKind[] = []): BuildingKind[] =>
