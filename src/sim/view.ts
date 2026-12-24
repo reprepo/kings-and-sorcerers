@@ -37,12 +37,13 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     if (d < nearest) { nearest = d; base = centreOf(o); }
   }
   let awaiting: Set<number> | null = null;
+  const due = new Set<number>(); // joukot, joille vie käskyä ainakin yksi viejä, jota voi vielä odottaa
   let repeatAsked: Map<number, boolean> | null = null; // lähetin matkalla oleva toistoasetus, uusin voittaa
   if (b.pending.length > 0) {
     awaiting = new Set<number>();
     for (let i = 0; i < b.pending.length; i++) {
       const ids = b.pending[i].unitIds, rep = b.pending[i].order.repeat;
-      for (let j = 0; j < ids.length; j++) awaiting.add(ids[j]);
+      for (let j = 0; j < ids.length; j++) { awaiting.add(ids[j]); if (b.pending[i].late === undefined) due.add(ids[j]); }
       if (rep !== undefined) for (let j = 0; j < ids.length; j++) (repeatAsked ??= new Map()).set(ids[j], rep);
     }
   }
@@ -68,6 +69,7 @@ export function buildView(w: World, b: Belief, spectating = false): GameView {
     };
     if (tick < g.cloakUntil) item.hiddenUntil = g.cloakUntil;
     if (g.raised) item.raised = { until: g.raised.until, by: g.raised.by };
+    if (item.awaiting && !due.has(g.id)) item.overdue = true;
     if (g.busy) item.busy = true;
     if (g.lost) item.lost = true;
     if (hasAutocast(g.kind) && !g.thrall) item.autocast = g.autocast;

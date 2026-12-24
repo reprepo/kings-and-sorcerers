@@ -302,6 +302,7 @@ export interface OwnView {
   missing: boolean;       // viestinviejä ei löytänyt joukkoa
   lost?: boolean;         // true = joukko on pelaajan tiedon mukaan menetetty: ei varaa ruokaa eikä täytä kiintiötä
   awaiting: boolean;      // käsky on matkalla, eikä vahvistusta ole tullut
+  overdue?: true;         // käsky on matkalla (awaiting), mutta jokaisen sen viejän paluuaika on mennyt: viejä on kadonnut tai vain myöhässä
   busy?: boolean;         // true = viestinviejä on käskymatkalla tai noutamassa käskyä (ei voi ohjata)
   aboard?: number;        // kuljetus, jonka kyydissä joukko on (paikka on kuljetuksen paikka), tai sanctum, jossa oppilas ylennetään. Viestikyyhkyllä kotirakennus, jossa se odottaa
   cargo?: number[];       // kuljetuksen kyydissä olevat joukot nousujärjestyksessä
