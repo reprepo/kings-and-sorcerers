@@ -420,7 +420,8 @@ function coming(w: World, p: Unit, c: Unit, seq: number, riderSeq: number): bool
   return mine(p.current) || p.queue.some(mine);
 }
 
-/** Lautan matkan (Step.riders) matkustajat: montako on kyydissä ja montako on vielä tulossa. */
+/** Lautan matkan (Step.riders) matkustajat: montako on kyydissä ja montako on vielä tulossa. Toisen laivan kyydissä oleva on tulossa,
+ *  jos nousu tähän lauttaan on hänen jonossaan: jonon edellinen matka voi olla kesken eri laivalla. */
 function crowd(w: World, c: Unit, s: Step): { aboard: number; waiting: number } {
   const f = s.riders!;
   let aboard = 0, waiting = 0;
@@ -428,7 +429,7 @@ function crowd(w: World, c: Unit, s: Step): { aboard: number; waiting: number } 
     const p = w.byId.get(id);
     if (!p || p.dead) continue;
     if (p.aboard === c.id) aboard++;
-    else if (p.aboard === 0 && coming(w, p, c, s.seq, f.joined?.find((o) => o.id === id)?.seq ?? f.seq)) waiting++;
+    else if (coming(w, p, c, s.seq, f.joined?.find((o) => o.id === id)?.seq ?? f.seq)) waiting++;
   }
   return { aboard, waiting };
 }
