@@ -278,7 +278,7 @@ export function closeCause(was: ThrallView, now: Pick<OwnView, 'thrall'> | undef
 }
 /** Mitä pelaajalle kerrotaan, kun muokkaus keskeytyi kesken muutosten. Väärennös meni läpi vain, jos yksikkö elää, joten 'gone' on silloin loitsijan kuolema. */
 export function interruptText(cause: CloseCause, kind: UnitKind, fate: 'ok' | 'late' | { bad: string }): string {
-  const why = cause === 'time' ? tr('Time ran out.', 'Aika loppui.') : cause === 'far' ? tr('The sorcerer fell too far behind.', 'Velho jäi liian kauas.') : tr('The sorcerer died.', 'Velho kuoli.');
+  const why = cause === 'time' ? tr('Time ran out.', 'Aika loppui.') : cause === 'far' ? tr('The sorcerer fell too far behind.', 'Velho jäi liian kauas.') : tr('Your spellcaster died.', 'Loitsija kuoli.');
   if (fate === 'ok') {
     const release = kind === 'messenger' || kind === 'pigeon' ? tr(`Press Release so the ${KIND_NAMES[kind][0]} delivers it.`, `Paina Vapauta, niin ${KIND_NAMES[kind][0]} vie sen perille.`) : tr('Press Release so the map gets carried home.', 'Paina Vapauta, niin kartta lähtee kotiin.');
     return `${why} ${tr('The forgery went through as it was.', 'Väärennös meni läpi sellaisenaan.')}${cause === 'far' ? ` ${release}` : ''}`;

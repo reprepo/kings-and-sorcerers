@@ -8,8 +8,8 @@ import { computeRegions } from '../src/sim/regions';
 import { MAP_SIZES, T, TPS, type Vec } from '../src/sim/types';
 
 const N = MAP_SIZES.large;
-/** Botti pelaa paikkaa 1. Laiva on telakkansa valossa rannassa, ja kolme miekkamiestä lähtee sen kimppuun viiden ruudun päästä. */
-function raid(seed: string, level: Level, wait: number) {
+/** Botti pelaa paikkaa 1, ja sen tyhjä kuljetuslaiva on telakkansa valossa rannassa. Joukot nousevat maihin (land) viiden ruudun päähän laivasta. */
+function moored(seed: string, level: Level) {
   const { match, dev } = createLocalMatch({
     seed, mapSize: N, mapKind: 'archipelago', seasons: false, dayNight: false,
     players: [{ faction: 'brute', team: 0, control: 'seat' }, { faction: 'noble', team: 1, control: 'seat' }],
@@ -36,12 +36,24 @@ function raid(seed: string, level: Level, wait: number) {
   const old = new Set(bot.view().own.map((u) => u.id));
   dev.spawnUnits(1, 'transportShip', 1, dock!); run(1);
   const ship = bot.view().own.find((u) => !old.has(u.id) && u.kind === 'transportShip')!.id;
-  run(1 + wait * TPS);
-  const mine = new Set(game.view().own.map((u) => u.id));
-  dev.spawnUnits(0, 'swordsman', 3, land!); run(1);
-  game.command({ unitIds: game.view().own.filter((u) => !mine.has(u.id) && u.kind === 'swordsman').map((u) => u.id), kind: 'attack', points: [dock!] });
+  run(1);
+  const strike = (kind: 'swordsman' | 'archer', count: number): number[] => {
+    const mine = new Set(game.view().own.map((u) => u.id));
+    dev.spawnUnits(0, kind, count, land!); run(1);
+    const men = game.view().own.filter((u) => !mine.has(u.id) && u.kind === kind).map((u) => u.id);
+    game.command({ unitIds: men, kind: 'attack', points: [dock!] });
+    return men;
+  };
+  const health = (): number => { const t = dev.thing(ship); return t && 'maxHp' in t ? t.hp / t.maxHp! : 0; };
+  return { yard, dev, run, strike, health };
+}
+/** Kolme miekkamiestä lähtee laivan kimppuun. */
+function raid(seed: string, level: Level, wait: number) {
+  const { yard, run, strike, health } = moored(seed, level);
+  run(wait * TPS);
+  strike('swordsman', 3);
   run(12 * TPS);
-  return { yard, left: dev.thing(ship) };
+  return { yard, left: health() };
 }
 
 describe('botin kuljetuslaiva kotirannassa', () => {
@@ -50,8 +62,19 @@ describe('botin kuljetuslaiva kotirannassa', () => {
       for (const seed of ['testi0', 'testi1', 'testi2']) {
         const { yard, left } = raid(seed, level, wait);
         expect(yard, seed).toBe(true);
-        expect(left && 'maxHp' in left ? left.hp / left.maxHp! : 0, seed).toBe(1);
+        expect(left, seed).toBe(1);
       }
     }, 60_000);
   }
+  // Laiva lähti ulapalle heti, kun kunto ylitti 60 %, eikä työläinen yltänyt enää siihen: korjaus jäi 62–91 prosenttiin.
+  for (const level of ['easy', 'normal', 'hard'] as Level[]) it(`${level}: vaurioitunut laiva korjataan täyteen kuntoon`, () => {
+    const { yard, dev, run, strike, health } = moored('testi0', level);
+    dev.addResources(1, 1500, 1500);
+    const men = strike('archer', 6);
+    for (let i = 0; i < 60 * TPS && health() > 0.45; i++) run(1);
+    dev.remove(men);
+    expect(yard && health() > 0 && health() <= 0.45).toBe(true);
+    for (let i = 0; i < 240 && health() < 1; i++) run(TPS);
+    expect(health()).toBe(1);
+  }, 60_000);
 });
