@@ -79,7 +79,7 @@ Miekkamies ja jousimies ovat väliaikaisia, koska joukkotyypit ovat vielä pää
 
 Takaa-ajo katkeaa noin 9 ruudun jälkeen, ja joukko jatkaa käskyään tai palaa paikalleen.
 
-**Esteen yli ampuminen:** kun maata kulkevan ampujan reitti kohteen luo kiertäisi kaukaa (yli 8 ruutua suoraa matkaa pidempi) tai perille ei pääse, se ampuu lähimmästä vapaasta paikasta, josta ase yltää. Jousimies ampuu siis joen yli omalta rannaltaan. Lähitaistelija kiertää. (`src/sim/combat.ts`, `shotSpot`)
+**Esteen yli ampuminen:** kun maata kulkevan ampujan reitti kohteen luo kiertäisi kaukaa (yli 8 ruutua suoraa matkaa pidempi) tai perille ei pääse, se ampuu lähimmästä vapaasta paikasta, josta ase yltää. Jousimies ampuu siis joen yli omalta rannaltaan. Hyökkäyskäskyn kohde voi olla kaukanakin joen takana: ampuja menee silti ensin omalle rannalleen, ja paikka haetaan sen omalta kartalta. Jos kohde siirtyy pois kantamalta, ampuja kiertää sen luo eikä enää käänny takaisin rantaan. Kun klikattu kohde kaatuu, ampuja jää omalle puolelleen, ja jonon seuraava käsky alkaa. Jos rannalla ei ole kaikille ampumapaikkaa, loput kiertävät. Lähitaistelija kiertää aina. (`src/sim/combat.ts`, `shotSpot`, `goesToShoot`)
 
 ## Asetelma
 
