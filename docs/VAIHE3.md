@@ -123,7 +123,7 @@ Kaikki tämän luvun kohdat ovat *(oletus)*.
 - Vapautunut vakooja palaa kotiin kuten scout. Hallittu ei luovuta piirrostaan kenellekään hallinnan aikana.
 
 **Piirroksen väärentäminen** *(oletus)*
-- Hallitsijan rakennukset piirtyvät hallitulle scoutille ruohona. Myös poistetun rakennuksen ruudut muuttuvat ruohoksi.
+- Hallitsijan rakennukset piirtyvät hallitulle scoutille ruohona. Myös poistetun rakennuksen ruudut muuttuvat ruohoksi. Telakan vedessä olleet ruudut muuttuvat vedeksi. Kun velho poistaa oman väärennetyn rakennuksensa, sen alta palaa entinen maasto.
 - Väärennös pysyy piirroksessa hallinnan ajan. Vapauduttuaan scout uskoo taas silmiään: jos se kulkee väärennetyn kohdan ohi, totuus korvaa väärennöksen.
 - Muutokset tehdään kaikki tai ei mitään. Tuntemattoman tunnuksen poistaminen onnistuu ilman vaikutusta ja maksutta, jotta vastaus ei paljasta, onko kohde olemassa.
 - Uhrin omien rakennusten päälle ei voi valehdella: hänen kartallaan ne pysyvät oikein.
