@@ -3,10 +3,10 @@ import { getLang, tr } from '../i18n';
 import type { SketchHover } from '../render/renderer';
 import { forgeReaches } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
-import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
+import type { BuildingKind, Chart, ForgeResult, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
-  applyDraft, brushTiles, eraseAction, houseKinds, houseSpot, markKinds, mineFail, paintable, reachFail, strokeTiles, TERRAINS, toEdits,
+  applyDraft, brushTiles, eraseAction, houseKinds, houseSpot, markKinds, landed, mineFail, paintable, reachFail, strokeTiles, TERRAINS, toEdits,
   type Action, type Tool,
 } from './draft';
 import { Editor, type CursorLine, type EditorHost } from './editor';
@@ -37,6 +37,7 @@ export class SketchMode extends Editor {
   get currentChart(): Chart { return this.chart; }
   private actions: Action[] = [];
   private edits: MapEdit[] = [];
+  private posted: { base: Chart; edits: MapEdit[]; text: string } | null = null; // viimeksi lähetetty: katkoksen jälkeen pohjasta näkee, menikö se läpi
   private nextId = -1;
   private tool: Tool = 'mark';
   private kind: UnitKind = 'swordsman';
@@ -80,10 +81,15 @@ export class SketchMode extends Editor {
   protected get changed(): boolean { return this.edits.length > 0 || this.actions.length > 0; }
   private setTool(t: Tool): void { this.tool = t; this.stroke = null; this.sync(); }
 
+  override answer(result: ForgeResult): void {
+    this.posted = null; // vastaus tuli: hylätty lähetys ei saa myöhemmin näyttää menneen läpi
+    super.answer(result);
+  }
   protected refresh(): string | null {
     const sketch = this.host.game.openSketch(this.unit.id);
     if (this.gone(sketch)) return tr('The map can no longer be edited. No changes were made.', 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.');
     if (sketch) this.base = sketch;
+    if (this.posted && !this.sending && landed(this.posted.base, this.base, this.posted.edits)) return this.posted.text;
     this.sync();
     return null;
   }
@@ -208,6 +214,7 @@ export class SketchMode extends Editor {
       const msg = getLang() === 'fi'
         ? `Kartta on väärennetty. Paina Vapauta, niin ${KIND_NAMES[this.unit.kind][0]} vie sen kotiin.`
         : `Map forged. Press Release so the ${KIND_NAMES[this.unit.kind][0]} carries it home.`;
+      this.posted = { base: this.base, edits: this.edits, text: msg };
       this.finish(this.host.game.forgeSketch(this.unit.id, this.edits), msg);
     }
   }

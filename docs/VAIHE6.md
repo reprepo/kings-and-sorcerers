@@ -1372,3 +1372,68 @@ Kun kohde oli joen takana ampumamatkan päässä, jousimies juoksi ennen sillan 
 | **Keskiarvo** | **40,6** | **38,1** |
 
 Kaikki 12 ratkesivat ennen ja jälkeen. Brute voitti ennen 6 ja jälkeen 5 ottelua. Yksittäisen ottelun kesto muuttui kumpaankin suuntaan, joten 12 parista ei voi päätellä, että ottelut lyhenivät.
+
+**Aiemmin rantaan ja vain kerran kiertämään.** Jousimies menee nyt omalle rannalleen jo silloin, kun käsketty kohde on kaukana joen takana, ja ryhmä käyttää yhteistä hakua (`shotSteps`). Rannalta kiertämään lähtenyt ei enää käänny takaisin (`banked`). Ennen kantaman rajalla liikkuva kohde käännytti samaa ampujaa jopa yli 20 kertaa 90 sekunnissa, nyt enintään kerran (24 yhdistelmää: 1–9 sekuntia kantamalla ja poissa, siirtymä 1,5–9 ruutua). Jos rannalla ei ole kaikille ampumapaikkaa, loput kiertävät sillan kautta.
+
+Mittaus: vapaa ottelu kuten yllä, kummassakin sama main (86ab30e). Raja päätettiin ennen otteluita: haara ratkaisee enintään yhden ottelun vähemmän kuin main.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f50 | 45,4 | 45,4 |
+| h4-f51 | 36,6 | 46,6 |
+| h4-f52 | 53,9 | ei ratkennut (60) |
+| h4-f53 | 45,1 | 37,2 |
+| h4-f54 | 23,9 | 23,0 |
+| h4-f55 | 27,1 | 32,9 |
+
+Ennen ratkesi 6/6 ja jälkeen 5/6, joten raja täyttyi juuri ja juuri. Kolme ottelua piteni ainakin viisi minuuttia ja yksi lyheni kahdeksan. Kuudesta parista ei voi päätellä, pidentääkö muutos otteluita. Siksi pelattiin kuusi uutta siementä samoilla versioilla. Raja päätettiin ennen niitä: 12 parista haara ratkaisee enintään yhden vähemmän kuin main, ja kummassakin ratkenneiden keskikesto pitenee enintään 10 %.
+
+| Siemen | Ennen (min) | Jälkeen (min) |
+|---|---|---|
+| h4-f62 | 50,5 | 46,6 |
+| h4-f63 | 30,9 | 30,6 |
+| h4-f64 | 29,3 | 29,0 |
+| h4-f65 | 42,9 | 49,4 |
+| h4-f66 | 50,8 | 34,8 |
+| h4-f67 | 53,5 | 44,7 |
+
+Yhteensä ennen ratkesi 12/12 ja jälkeen 11/12. Kummassakin ratkenneiden 11 parin keskikesto on 39,6 → 38,2 minuuttia, joten raja täyttyi.
+
+**Väärennetty alku** (`valhe0`–`valhe23`: kaksi tavallisen tason Brutea, alun tiedustelijan kartta väärennetty, aikaraja 40 minuuttia, main 1896b90). Raja päätettiin ennen otteluita: haara ratkaisee enintään kaksi vähemmän kuin main. Main ratkaisi 20/24 ja haara 19/24. Samat neljä (0, 1, 4 ja 16) jäivät ratkeamatta kummassakin, ja haarassa lisäksi `valhe23`.
+
+## Vaikean ensimmäinen sota-alus (24.12.2026)
+
+Osa vaikeista tekoälyistä ei rakentanut Saaristossa yhtään sota-alusta 26 minuutissa. Syy mitattiin otteluista: sota-alus ostetaan vain, kun varausten yli jää 250 kultaa ja 100 puuta, mutta kasarmit käyttivät ylijäämän, ja telakan jonossa oli usein kuljetus.
+
+**Sääntö** (`firstWarship`, `src/ai/fleet.ts`; osto `runTraining`, `src/ai/training.ts`): minuutista 11 alkaen vaikea ostaa ensimmäisen sota-aluksensa heti, kun sillä on kaksi kuljetusta, vapaa telakka ja aluksen hinta. Osto menee kolmannen kuljetuksen, varausten ja 250 kullan puskurin edelle. Seuraavat alukset ostetaan entisillä ehdoilla, eikä alukseen säästetä. Alusta ei osteta
+
+- kodin puolustuksen aikana
+- kun uuden saaren päärakennukseen säästetään
+- matkalla olevan retken päärakennuksen rahoilla (`pledge`). Silloin sille ei myöskään pidetä ruokaa vapaana.
+
+Samalla korjattiin, että sama telakka saattoi saada kaksi tilausta samalla kierroksella, kun telakoita oli kaksi.
+
+**Rajat** päätettiin ennen korjauksen loppumittausta. Ottelut ovat vaikea – vaikea, Saaristo 166 × 166, enintään 60 minuuttia, siemenet sota0–15, joita ei käytetty kehityksessä:
+
+- ilman sota-alusta minuutilla 26 enintään 2 tekoälyä 32:sta
+- ratkenneita otteluita vähintään yhtä monta kuin pohjassa
+- päärakennuksia minuutilla 26 keskimäärin enintään 0,5 vähemmän kuin pohjassa.
+
+Alun perin siemeniä oli kahdeksan (sota0–7) ja raja 1/16. Mittaus laajennettiin, kun pohja oli pelattu mutta korjauksella ei vielä yhtään ottelua: pohjassakin vain 1/16 jäi ilman alusta, joten kahdeksan siementä ei olisi näyttänyt korjauksen hyötyä.
+
+**Loppumittaus** (sota0–15, 16 ottelua kummallakin). Pohja on main 080be1a, ja korjaus eroaa siitä vain tällä säännöllä. Pohja pelattiin uudestaan, koska main muutti kesken työn tekoälyn laivoja.
+
+| | Pohja | Korjaus | Raja |
+|---|---|---|---|
+| Ilman sota-alusta minuutilla 26 | 5/32 | 0/32 | enintään 2/32 |
+| Ensimmäinen alus, mediaani (min) | 13,4 | 11,6 | – |
+| Ensimmäinen alus viimeistään minuutilla 15 | 18/32 | 30/32 | – |
+| Ratkenneita 60 minuutissa | 13/16 | 13/16 | vähintään pohjan verran |
+| Päärakennuksia minuutilla 26 | 5,03 | 4,94 | enintään 0,5 vähemmän |
+
+Kaikki rajat täyttyvät. Ensimmäinen maihinnousu ja ensimmäinen uusi saari tulivat kummallakin samalla minuutilla. Siemenillä sota0 ja sota1 ottelu ei ratkennut kummallakaan, sota10 ratkesi vain korjauksella ja sota15 vain pohjalla.
+
+**Kehityssiemenet** pelattiin ennen mainin yhdistämistä ja ennen ruokavarauksen ehtoa.
+
+- t13-s1–s8: ilman alusta pohja 4/16, korjaus 0/16. Ratkenneita 8/8 ja 7/8: t13-s2 päättyi pohjalla minuutilla 22,8 ja jäi korjauksella ratkeamatta. Syytä ei selvitetty.
+- laivasto1: noble laajensi tiheään (7 päärakennusta minuutilla 26), ja ensimmäinen alus tuli vasta minuutilla 34,3. Siksi `tests/ai-fleet.test.ts`:n oikea ottelu pelataan siemenellä laivasto5.
