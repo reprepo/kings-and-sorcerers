@@ -79,7 +79,7 @@ Katapultin kivi, cannon towerin kuula, flying wagonin pommi ja sorcererin tulipa
 - **Stable (talli):** ratsuväki ja kentaurit. Vaatii fortressin ja blacksmithin. 200 kultaa, 150 puuta, 50 s.
 - **Kehitykset näkyvät ulospäin:** sepän, lumber millin ja viisaiden tornin valmiit kehitykset näkyvät esineinä valmiin rakennuksen pihalla, sepän ja lumber millin myös tasoittain. Vihollinen näkee ne vain, kun rakennus on juuri nyt hänen näkökentässään. Kartalle jäänyt merkintä ei kerro niitä.
 - **Rakennukset elävät:** valmiissa rakennuksissa liehuu lippuja ja palaa tulia, ja osa niistä liikkuu. Lumber millissä pyörii pyörösaha kummallakin puolella, ja Bruten terä on karkeampi. Liike piirretään vain, kun kuvaa on lähennetty tarpeeksi.
-- **Tekoäly** kehittää aseita ja haarniskoja, mutta ei vielä jousia, nuolia eikä katapultteja.
+- **Tekoäly** ostaa kehitykset armeijansa mukaan. Aseet ja haarniskat vuorottelevat armeijan koon mukaan. Nuolet se kehittää, kun ampujia on tarpeeksi, ja jouset vasta nuolien jälkeen ylimääräisellä kullalla. Katapultit se kehittää, kun katapultteja on tarpeeksi ja aseiden taso on edellä. Helppo kehittää enintään tasolle 1, tavallinen tasolle 2 ja vaikea tasolle 3. (`src/ai/training.ts`, `trainSpecial`; mittaukset: `docs/VAIHE6.md`)
 - **The tower of knowledge (viisaiden torni):** kehitykset, jotka avaavat joukkoja. Vaatii fortressin ja blacksmithin. 150 kultaa, 150 puuta, 45 s, 2×2, 700 hp. Kukin kehitys tehdään kerran, poistuu sitten tornin valikosta ja säilyy, vaikka torni tuhoutuisi. *(päätetty 20.12.2026)*
 
   | Kehitys | Kulta / puu | Aika | Avaa |
