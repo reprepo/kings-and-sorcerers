@@ -17,6 +17,7 @@ import { PromoteBox } from './promote';
 import { MagicPanel, showAuto, type MagicActions } from './magic-panel';
 import { buildHelp, BUILDING_NAMES, cap, KIND_NAMES, percent } from './names';
 import { PanelFit } from './panel-fit';
+import { commandCells, gridArea, type Command } from './command-grid';
 import { cargoText, holdLine, STANCE_UI } from './panel-text';
 import { gatherLabel, returnLabel } from './queue';
 import { Shop, type Offer } from './shop';
@@ -114,10 +115,12 @@ const switchText = (s: Switch): string => {
     + (s.onWayOn ? (fi ? ', päälle matkalla' : ', turning on') : '')
     + (s.onWayOff ? (fi ? ', pois matkalla' : ', turning off') : '');
 };
-function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch): void {
+/** Kapeaan nappiin, jonka paikka ja koko eivät vaihdu. Koko tila on napin vihjeessä. */
+const shortSwitch = (s: Switch): string => (s.onWayOn ? tr('on…', 'päälle…') : s.onWayOff ? tr('off…', 'pois…') : s.tally === 'some' ? `${s.count} / ${s.of}` : switchText(s));
+function setSwitch(b: HTMLElement, value: HTMLElement, s: Switch, short = false): void {
   setAttr(b, 'aria-pressed', s.tally === 'all' ? 'true' : s.tally === 'some' ? 'mixed' : 'false');
   b.classList.toggle('tulossa', s.onWayOn + s.onWayOff > 0);
-  setText(value, switchText(s));
+  setText(value, short ? shortSwitch(s) : switchText(s));
 }
 
 /** Näkymättömyyden jäljellä oleva aika: palkki ja sekunnit kunnon vieressä. null piilottaa. */
@@ -183,6 +186,10 @@ export class Panel {
   private awaiting = h('p', { class: 'matkalla', title: tr('The messenger will report back whether the order was delivered.', 'Viestinviejä kertoo palattuaan, menikö käsky perille.') });
   private farRow: HTMLElement;
   private combat = h('div', { class: 'taistelu' });
+  private commands: HTMLElement;
+  private cells: Record<Command, HTMLButtonElement>;
+  private repeatHelp: string;
+  private assistHelp: string;
   private stanceBtn: HTMLButtonElement;
   private stanceNote = h('small');
   private holdBtn: HTMLButtonElement;
@@ -278,6 +285,7 @@ export class Panel {
       help: tr('Then click your own finished building: workers take it down and all the wood spent on it, upgrades included, is returned. Gold is not returned: it was the workers\' wages. More workers dismantle faster.',
         'Klikkaa sitten omaa valmista rakennusta: työläiset purkavat sen, ja kaikki siihen päivityksineen käytetty puu palautetaan. Kultaa ei palauteta, koska se oli työläisten palkka. Useampi työläinen purkaa nopeammin.'),
     });
+    this.assistHelp = this.assistBtn.title;
     this.assistRow = h('div', {}, this.assistBtn, this.repairBtn, this.dismantleBtn);
     this.magic = new MagicPanel(faction, act);
     this.promote = new PromoteBox(() => act.promote(null), false);
@@ -293,6 +301,7 @@ export class Panel {
       ),
     });
     this.repeat.append(this.repeatState);
+    this.repeatHelp = this.repeat.title;
     this.burrow = button('', () => act.toggleBurrow(), { key: COMBAT_KEYS.burrow, toggle: true, help: tr('Underground, M.O.L.E travels beneath units, buildings, and walls. Switching takes 1 second.', 'Maan alla M.O.L.E kulkee joukkojen, rakennusten ja muurien ali. Vaihto kestää sekunnin.') });
     this.burrow.append(this.burrowState);
     this.shieldWall = button(tr('Shield wall', 'Kilpimuuri'), () => act.toggleShieldWall(), {
@@ -307,7 +316,7 @@ export class Panel {
     this.trapAll = button(tr('Messengers trigger too', 'Myös viestinviejät laukaisevat'), () => act.toggleTrap('trapAll'), { key: `Shift+${SPECIAL_KEYS.trap.toUpperCase()}`, toggle: true, cls: 'rivittyva', help: tr('Off: enemy messengers and scouts pass the trap without setting it off.', 'Pois: vihollisen viestinviejät ja tiedustelijat kulkevat ansan ohi laukaisematta sitä.') });
     this.trapAll.append(this.trapAllState);
     this.mineBtn = button(tr('Lay mines', 'Laske miinoja'), () => act.aim('mine'), { key: SPECIAL_KEYS.mine, toggle: true, help: tr(`Then click water or drag a row. A mine costs ${SEA_MINE.gold} gold when it is laid, and you can have ${SEA_MINE.max}. An idle or moving minelayer clears enemy mines within ${SEA_MINE.spotted} tiles.`, `Klikkaa sitten vettä tai vedä rivi. Miina maksaa laskettaessa ${SEA_MINE.gold} kultaa, ja niitä voi olla ${SEA_MINE.max}. Jouten oleva tai liikkuva miinalaiva raivaa vihollisen miinat ${SEA_MINE.spotted} ruudun päästä.`) });
-    const commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
+    const commands = this.commands = h('div', { class: 'kaskyt', role: 'group', 'aria-label': tr('Orders', 'Käskyt') },
       h('div', {}, this.aims.move, this.aims.attack, this.aims.ground, this.aims.fight, ...this.gathers),
       h('div', {}, this.aims.patrol, stop, this.repeat),
       h('div', {}, this.unload),
@@ -317,6 +326,8 @@ export class Panel {
       h('div', { class: 'lajin-oma' }, this.mineBtn),
       this.assistRow,
       h('div', {}, this.home)); // koko leveydellä alimpana
+    const [gold, wood] = this.gathers as [HTMLButtonElement, HTMLButtonElement], { move, attack, fight, patrol } = this.aims;
+    this.cells = { move, attack, fight, gold, patrol, stop, repeat: this.repeat, wood, assist: this.assistBtn, repair: this.repairBtn, dismantle: this.dismantleBtn, home: this.home };
     this.shops = BUILD_GROUPS.map((g) => new Shop(new Map(g.kinds.map((k) =>
       [k, { name: BUILDING_NAMES[k], help: buildHelp(k), picture: buildingPicture(k, faction), key: BUILD_KEYS[k] }])), (k) => act.build(k)));
     this.tabs = BUILD_GROUPS.map((g, i) => button(g.name, () => this.setTab(i), { key: BUILD_TAB_KEYS[i], cls: 'valinta' }));
@@ -591,7 +602,12 @@ export class Panel {
       setAttr(b, 'aria-pressed', String(isArea));
       b.classList.toggle('alue', isArea);
     });
-    show(this.assistBtn, (state.hasSite || areaMode === 'assist') && (!tut || tut.commands.assist));
+    const fixed = builders && !tut; // opetuksessa näkyy vain osa käskyistä, joten ne asetellaan peräkkäin
+    this.placeCommands(fixed, gather);
+    const canAssist = state.hasSite || areaMode === 'assist';
+    show(this.assistBtn, (fixed || canAssist) && (!tut || tut.commands.assist)); // paikka säilyy, kun työmaa valmistuu
+    setAttr(this.assistBtn, 'aria-disabled', String(!canAssist));
+    setAttr(this.assistBtn, 'title', (canAssist ? '' : tr('No building under construction. ', 'Yhtään rakennusta ei ole kesken. ')) + this.assistHelp);
     setAttr(this.assistBtn, 'aria-pressed', String(areaMode === 'assist'));
     this.assistBtn.classList.toggle('alue', areaMode === 'assist');
     show(this.repairBtn, !tut || tut.commands.repair); // näkyy ilman vaurioitakin, jotta automaattikorjauksen voi kytkeä etukäteen
@@ -618,7 +634,8 @@ export class Panel {
     setAttr(this.home, 'title', `${home.help} ${tr('Shortcut', 'Pikanäppäin')} ${UNIT_KEYS.returnHome.toUpperCase()}.`);
     setSwitch(this.home, this.homeState, s.returnHome);
     show(this.repeat, !tut || tut.commands.returnHome);
-    setSwitch(this.repeat, this.repeatState, s.repeat);
+    setSwitch(this.repeat, this.repeatState, s.repeat, fixed);
+    setAttr(this.repeat, 'title', `${fixed ? `${tr('Repeat', 'Toisto')}: ${switchText(s.repeat)}. ` : ''}${this.repeatHelp}`);
     this.updateBuild(state);
     if (!fighters || (tut && !tut.commands.stance)) return;
 
@@ -626,6 +643,17 @@ export class Panel {
     show(this.holdBtn, s.hold.of > 0);
     setSwitch(this.holdBtn, this.holdState, s.hold);
   }
+
+  /** Rakentajien käskyt ruudukkoon, jossa jokaisella on oma paikkansa. Muilla joukoilla napit ovat peräkkäin. */
+  private placeCommands(fixed: boolean, workers: boolean): void {
+    const layout = fixed ? (workers ? 'työläiset' : 'kuningas') : '';
+    if (this.layout === layout) return;
+    this.layout = layout;
+    this.commands.classList.toggle('vakio', fixed);
+    const cells = commandCells(workers);
+    for (const [k, b] of Object.entries(this.cells) as [Command, HTMLButtonElement][]) b.style.gridArea = fixed && cells[k] ? gridArea(cells[k]) : '';
+  }
+  private layout = '';
 
   /** Tulitilanappi: nimi ja palkki näyttävät yhteisen tilan, sekavalinnassa lukumäärät. */
   private updateStance(s: ReturnType<typeof summarize>): void {
