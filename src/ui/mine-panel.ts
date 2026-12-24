@@ -2,9 +2,7 @@
 import { getLang, tr } from '../i18n';
 import type { MineView } from '../sim/types';
 import { h, setAttr, setText, show } from './dom';
-import { percent } from './names';
-
-const fmtGold = (n: number): string => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+import { grouped, percent } from './names';
 
 export class MinePanel {
   readonly el: HTMLElement;
@@ -41,7 +39,7 @@ export class MinePanel {
       ? tr('The mine is visible: information updates in real time.', 'Kaivos on valossa: tiedot näkyvät reaaliajassa.')
       : tr('The mine is not currently visible: showing last observed info.', 'Kaivos ei ole nyt näkyvissä: tiedot ovat viimeisimmästä havainnosta.'));
 
-    setText(this.goldText, `${fmtGold(m.gold)} / ${fmtGold(m.maxGold)}`);
+    setText(this.goldText, `${grouped(m.gold, true)} / ${grouped(m.maxGold, true)}`);
     setAttr(this.goldBar, 'style', `width:${percent(m.gold, m.maxGold)}%`);
     this.el.classList.toggle('heikko', m.gold / m.maxGold <= 0.2);
     this.el.classList.toggle('taynna', full);

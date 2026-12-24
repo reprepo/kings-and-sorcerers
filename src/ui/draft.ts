@@ -9,6 +9,7 @@ import { idx, inMap, MAP_SIZE, mapSizeOf, overlaps, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
 import { buildingAt, placementTile } from './economy';
 import { KIND_ORDER } from './logic';
+import { grouped } from './names';
 import { wallLine } from './walls';
 
 /** Yksi kumottava vaihe. Luonnoksessa lisätyillä on negatiivinen id. */
@@ -151,8 +152,6 @@ export function eraseAction(chart: Chart, mark: Mark | null, p: Vec): (Action & 
   return b && { type: 'removeBuilding', id: b.id };
 }
 
-/** Suuri luku ryhmiteltynä: 2 000 tai 2,000. Väli on sitova, jotta luku ei katkea riville. */
-const grouped = (n: number, fi: boolean): string => String(n).replace(/\B(?=(\d{3})+$)/g, fi ? '\u00a0' : ',');
 /** Verkkopelissä yhteen väärennökseen mahtuu LIMITS.edits muutosta: jokainen maalattu ruutu, joukko ja rakennus on yksi. */
 export function editCount(n: number): { text: string; over: boolean } {
   const max = LIMITS.edits, fi = getLang() === 'fi', share = `${grouped(n, fi)}\u00a0/\u00a0${grouped(max, fi)}`;
