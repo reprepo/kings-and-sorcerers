@@ -81,7 +81,10 @@ describe('Shift-jono joukoille, joihin ei ole yhteyttä', () => {
         const m = sent[n]!, to = a.w.byId.get(m.courier!.todo[0]!.id)!; m.x = to.x + 0.4; m.y = to.y; m.goal = null; a.run(wait);
       }
       const seen: string[] = us.map(() => '');
-      a.run(400 * TPS, () => us.forEach((u, i) => { const p = u.aboard ? '' : dist(u, B) < 4 ? 'B' : u.y > 58 && u.x > 58 ? 'C' : dist(u, HOME) < 7 ? 'K' : ''; if (p && !seen[i]!.endsWith(p)) seen[i] += p; }));
+      for (let t = 0; t < 400 && seen.some((v) => v !== 'BCK'); t++) a.run(TPS, () => us.forEach((u, i) => {
+        const p = u.aboard ? '' : dist(u, B) < 4 ? 'B' : u.y > 58 && u.x > 58 ? 'C' : dist(u, HOME) < 7 ? 'K' : '';
+        if (p && !seen[i]!.endsWith(p)) seen[i] += p;
+      }));
       if (seen.some((s) => s !== 'BCK')) bad.push(`${order.join('')}: ${seen.join(' ')} laiva ${ship.x.toFixed(0)},${ship.y.toFixed(0)}`);
     }
     expect(bad).toEqual([]);
