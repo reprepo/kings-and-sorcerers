@@ -87,7 +87,7 @@ Tämä tiedosto sisältää vahvistetun pelisuunnitelman ja teknisen toteutussuu
 * **Kevään sulaminen:**
 
   * Talven päättyessä / kevään alussa tulee **\~20 sekunnin varoitus** ("Jää alkaa sulaa!", äänimerkki + loki-ilmoitus + visuaalinen sulamisilme).
-  * **Ampujat väistävät rantaan (käyttäjän päätös 23.12.2026):** varoituksen aikana jäällä ampuva tai jouten seisova jousimies, velho tai muu kaukaa ampuva maajoukko menee itsestään lähimpään rantaan ja jatkaa ampumista sieltä, jos kohde on kantamalla. Tämä koskee myös paikkansa pitäviä ja rantaruudun jäällä seisovia. Ampuja ei myöskään lähde rannalta jäälle kohteen perään. Käskyä kulkeva jatkaa matkaansa, ja lähitaistelijat toimivat kuten ennen (`src/sim/combat.ts`, `leavesIce`).
+  * **Ampujat väistävät rantaan (käyttäjän päätös 23.12.2026):** varoituksen aikana jäällä ampuva tai jouten seisova jousimies, velho tai muu kaukaa ampuva maajoukko menee itsestään lähimpään rantaan ja jatkaa ampumista sieltä, jos kohde on kantamalla. Tämä koskee myös paikkansa pitäviä ja rantaruudun jäällä seisovia. Jos rantaa ei ole 40 askeleen päässä, joukko jää paikalleen. Ampuja ei myöskään lähde rannalta jäälle kohteen perään: jos sen on käsketty hyökätä klikattuun kohteeseen jään takana, se odottaa jään reunalla tai kiertää sillan kautta. Muuta käskyä kulkeva jatkaa matkaansa, ja lähitaistelijat toimivat kuten ennen (`src/sim/combat.ts`, `leavesIce`, `waitsAtIce`).
   * Varoituksen päättyessä kaikki jäljellä oleva `T.ICE` sulaa `T.WATER`:ksi, ja jäälle jääneet maajoukot hukkuvat (roiske-efekti ja `iceBreak`-ääni). Rantaruudussa, jonka jokin sivu koskettaa avointa maata, joukko ei huku vaan jää kahlaamaan (`SAARISTO_JA_ILMASOTA.md`, "Laivoihin osuminen").
 
 ### 3.3 Talvi: lumijäljet ja taistelumerkit
