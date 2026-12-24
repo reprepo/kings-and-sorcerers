@@ -1592,10 +1592,10 @@ FFA:ssa viimeisen vihollisen etsintä alkaa sen tuhotun kodin raunioilta (`fledF
 
 Uusi testi `tests/ai-ffa-fled.test.ts` rakentaa tilanteen oikeaan otteluun (Manner 166): p2 kaadetaan heti, ja p0:n vaikea botti saa valmiin armeijan, löytää p1:n kodin ja tuhoaa sen itse. Kuningas siirretään 16 ruudun päähän raunioista ennen kuin armeija näkee sen, ja kodin tuhon jälkeen armeija siirretään omaan kotiinsa. Armeijan pitää olla raunioilla 5 minuutissa ja voittaa 20 minuutissa.
 
-| Siemen | Raunioilla (min) | Voitto (min) | Ilman sääntöä |
+| Siemen | Raunioilla (min) | Voitto (min) | Voitto ilman sääntöä (min) |
 |---|---|---|---|
-| a1 | 0,7 | 10,9 | ensin tyhjään aloituspaikkaan 83,29, voitto 20,4 |
-| a3 | 1,4 | 10,2 | ei raunioille, kuningas löytyy muuten 10,0 minuutissa |
-| a7 | 2,3 | 6,0 | ei raunioille eikä voittoa 20 minuutissa |
+| a1 | 0,7 | 2,1 | 2,4 |
+| a3 | 1,4 | 10,2 | 10,0 |
+| a7 | 1,4 | 1,4 | 7,5 |
 
-Kaikki kolme ovat punaisia, kun sääntö poistetaan. Siemen a4 jäi pois: armeija kulki raunioiden ohi 2,8 minuutissa myös ilman sääntöä. Vanha ottelu poistettiin tiedostosta `tests/ai-ffa-end.test.ts`. Testi vahtii vain etsinnän suuntaa. Se, ratkeaako FFA, mitataan sarjoilla.
+Luvut on mitattu mainista 957163a. Ilman sääntöä `fledFrom` palauttaa aina null (`src/ai/mind.ts`), ja armeija ei silloin käy raunioilla kertaakaan millään siemenellä, joten kaikki kolme ovat punaisia. Testi todistaa etsinnän suunnan, ei sitä, että sääntö nopeuttaisi voittoa: a3:ssa kuningas löytyi yhtä nopeasti ilman sääntöä. Tämän taulukon ensimmäinen versio oli osin koeohjelmasta ja mitattu ennen kaivoskorjausta. Siemen a4 jäi pois: armeija kulki raunioiden ohi 2,8 minuutissa myös ilman sääntöä. Vanha ottelu poistettiin tiedostosta `tests/ai-ffa-end.test.ts`. Testi vahtii vain etsinnän suuntaa. Se, ratkeaako FFA, mitataan sarjoilla.
