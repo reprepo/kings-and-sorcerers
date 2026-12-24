@@ -1,0 +1,122 @@
+// Shift pohjassa usean klikkauksen ajan: käyttöliittymä lähettää jonon, kun Shift nousee, ja lautta kutsutaan jokaiselle uudelle saarelle.
+// Oikea Input ja Match oikeaa simulaatiota vasten; piirto, ääni ja paneelit ovat tynkiä. (Dokumentoijan löytö 24.12.: ennen lautta
+// kutsuttiin vain ensimmäiseen kohteeseen, ja joukot jäivät ilmoituksetta matkasta.)
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+type Handler = (e: unknown) => void;
+const on = vi.hoisted(() => {
+  const all = new Map<string, ((e: unknown) => void)[]>();
+  const add = (k: string, f: (e: unknown) => void): void => { all.set(k, [...(all.get(k) ?? []), f]); };
+  Object.assign(globalThis, {
+    addEventListener: add, localStorage: { getItem: () => null, setItem: () => {} }, innerWidth: 1366, innerHeight: 768,
+    HTMLElement: class {}, HTMLInputElement: class {}, HTMLTextAreaElement: class {}, HTMLSelectElement: class {}, Node: class {},
+    document: { activeElement: null, documentElement: { addEventListener: () => {} } },
+  });
+  return { all, add };
+});
+import { setLang } from '../src/i18n';
+import { T, idx, type CommandSpec, type OwnView, type Vec } from '../src/sim/types';
+import type { Unit } from '../src/sim/world';
+import { knownTile } from '../src/ui/economy';
+import { Input } from '../src/ui/input';
+import { LineOrders } from '../src/ui/line-orders';
+import { Match } from '../src/ui/match';
+import { shoreLegs, type Step } from '../src/ui/queue';
+import { arena, type Arena } from './arena';
+
+beforeAll(() => setLang('fi'));
+const B = { x: 67.5, y: 35.5 }, C = { x: 67.5, y: 66.5 }, FAR = { x: 10.5, y: 32.5 }, NEAR = { x: 24.5, y: 28.5 }, B2 = { x: 71.5, y: 33.5 };
+const isles = (t: Uint8Array): void => {
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    const home = x >= 4 && x <= 28 && y >= 4 && y <= 36, b = x >= 60 && x <= 74 && y >= 30 && y <= 40, c = x >= 60 && x <= 74 && y >= 60 && y <= 72;
+    t[idx(x, y)] = home || b || c ? T.GRASS : T.WATER;
+  }
+};
+/** Mikä tahansa kutsu tai kenttä kelpaa, eikä mitään tapahdu. */
+const stub = (): unknown => new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => '' : stub()), apply: () => undefined });
+
+function start(kinds: ('swordsman' | 'worker')[] = ['swordsman', 'swordsman', 'swordsman'], ships = 1) {
+  const a = arena('true', isles, undefined, { mapKind: 'archipelago', seasons: false, dayNight: false }), k = a.me.king;
+  k.x = k.post.x = 22.5; k.y = k.post.y = 20.5; a.run(2);
+  for (let i = 0; i < 4; i++) a.put(0, 'messenger', 21.5, 17.5 + i);
+  for (let i = 0; i < ships; i++) a.put(0, 'transportShip', 31.5, 18.5 + 4 * i);
+  const us = kinds.map((kind, i) => a.put(0, kind, 24.5, 19.5 + i)); a.run(2);
+  const sent: CommandSpec[] = [], view = () => ({ ...a.view(0), hits: [] });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m: any = Object.create(Match.prototype);
+  for (const p of ['refresh', 'screenUnits', 'pickRadius']) Object.defineProperty(m, p, { writable: true, value: null });
+  Object.assign(m, {
+    game: { view, command: (c: CommandSpec) => { sent.push(c); a.command(c); }, canPlace: () => 'ok', missingFor: () => null },
+    view: view(), local: null, tutorial: null, tutorialState: null, net: null, editor: null, selected: new Set(us.map((u) => u.id)), chosen: [], mine: null, collected: [], requested: new Map(), aimMode: null, area: null, dragArea: null, lastAction: null, dragLine: null,
+    lineOrders: new LineOrders(), overlay: { flashes: [], queued: [], queuedBuilds: [] }, previewKey: '', placedKey: '', dragFrom: null, mineFrom: null, dragShift: false, spacing: 0, wallPlan: [], wallGates: [], wallCrew: new Set(), line: null, planned: new Map(),
+    menuOpen: false, ended: false, paused: false, ready: false, acc: 0, picking: null, placing: null, opening: null, unreachable: false, knownAt: (x: number, y: number) => knownTile(m.view, x, y),
+    hud: stub(), audio: stub(), minimap: stub(), panel: stub(),
+    renderer: { screenToTile: (x: number, y: number) => ({ x: x / 10, y: y / 10 }), tileToScreen: (p: Vec) => ({ x: p.x * 10, y: p.y * 10 }), zoom: 1, bodyOffset: () => 0, bodyReach: () => 0 },
+    refresh() { this.view = view(); }, screenUnits: () => [], pickRadius: () => 0,
+  });
+  on.all.clear();
+  m.input = new Input({ addEventListener: on.add, contains: () => true } as unknown as HTMLElement, m as Match);
+  const fire = (k: string, e: object): void => { for (const f of on.all.get(k) ?? []) (f as Handler)({ preventDefault: () => {}, target: null, altKey: false, ctrlKey: false, metaKey: false, buttons: 0, timeStamp: a.w.tick, ...e }); };
+  const key = (type: 'keydown' | 'keyup', shiftKey: boolean): void => fire(type, { key: 'Shift', code: 'ShiftLeft', shiftKey, repeat: false });
+  return {
+    a, us, sent, m,
+    /** Shift alas, oikea klikkaus jokaiseen paikkaan, Shift ylös. */
+    hold(...at: Vec[]): void {
+      key('keydown', true);
+      for (const p of at) for (const type of ['mousedown', 'mouseup']) fire(type, { button: 2, clientX: p.x * 10, clientY: p.y * 10, shiftKey: true, buttons: type === 'mousedown' ? 2 : 0 });
+      expect(sent).toEqual([]); // jono odottaa Shiftin nostoa
+      key('keyup', false);
+    },
+  };
+}
+const said = (a: Arena, k: string): number => a.b.log.filter((l) => l.msg?.k === k).length;
+const near = (us: Unit[], p: Vec, r = 9): boolean => us.every((u) => !u.dead && !u.aboard && Math.hypot(u.x - p.x, u.y - p.y) < r);
+const visits = (g: ReturnType<typeof start>, ...at: Vec[]): void => { for (const p of at) g.a.until(() => near(g.us, p), 500 * 20); };
+
+describe('Shift pohjassa usean klikkauksen ajan', () => {
+  it('kotisaaren kohta ja toinen saari: joukot käyvät ensin kotisaarella, ja lautta vie ne sitten perille', () => {
+    const g = start(); g.hold(FAR, B); g.a.run(5);
+    expect([said(g.a, 'ferryComing'), said(g.a, 'noFreeCarrier')]).toEqual([1, 0]);
+    visits(g, FAR, B);
+    expect(said(g.a, 'pathBlocked')).toBe(0);
+  });
+  it('kolme saarta: sama lautta kiertää ne järjestyksessä', () => {
+    const g = start(); g.hold(B, C, NEAR); visits(g, B, C, NEAR);
+    expect([said(g.a, 'noFreeCarrier'), said(g.a, 'pathBlocked')]).toEqual([0, 0]);
+  });
+  it('maa- ja merikohteita sekaisin: monta kohtaa samalla saarella on yksi käsky', () => {
+    const g = start(); g.hold(FAR, NEAR, B, B2, C);
+    expect(g.sent.map((c) => 1 + (c.then?.length ?? 0))).toEqual([2, 2, 1]);
+    visits(g, FAR, NEAR, B, C);
+    expect([said(g.a, 'noFreeCarrier'), said(g.a, 'pathBlocked')]).toEqual([0, 0]);
+  });
+  it('työläinen ja sotilaat yhdessä: kaikki pääsevät samalla lautalla molemmille saarille', () => {
+    const g = start(['worker', 'swordsman', 'swordsman']); g.hold(FAR, B, C); visits(g, FAR, B, C);
+    expect(said(g.a, 'noFreeCarrier')).toBe(0);
+  });
+  it('työläinen rakentaa saarelle B ja sotilaat vain siirtyvät: eri käskyt kulkevat samalla lautalla saari kerrallaan', () => {
+    const g = start(['worker', 'swordsman', 'swordsman']); g.a.w.players[0]!.gold = g.a.w.players[0]!.wood = 5000;
+    g.m.collected = [{ intent: { type: 'move', at: FAR } }, { intent: { type: 'build', building: 'farm', at: { x: 66, y: 34 } }, othersMove: true }, { intent: { type: 'move', at: C } }];
+    g.m.sendQueue();
+    expect(g.sent.map((c) => c.kind)).toEqual(['move', 'build', 'move', 'move']); // B:llä kaksi käskyä peräkkäin, C vasta niiden jälkeen
+    visits(g, FAR, B, C);
+    expect(said(g.a, 'noFreeCarrier')).toBe(0);
+    expect(g.a.w.buildings.some((b) => b.owner === 0 && b.kind === 'farm' && b.progress === 1)).toBe(true);
+  });
+  it('vapaata laivaa ei ole: siitä kerrotaan, ja kotisaaren käsky tehdään silti', () => {
+    const g = start(undefined, 0); g.hold(FAR, B); g.a.run(5);
+    expect(said(g.a, 'noFreeCarrier')).toBe(1);
+    visits(g, FAR);
+  });
+  it('vain yhden saaren kohteet lähtevät yhtenä käskynä kuten ennen', () => {
+    const g = start(); g.hold(FAR, NEAR); expect(g.sent.map((c) => c.then?.length)).toEqual([1]);
+  });
+});
+
+it('tyhjien laivojen ja lentävien jono pysyy yhtenä käskynä, lastissa olevan laivan ei', () => {
+  const map = new Uint8Array(96 * 96); isles(map);
+  const steps: Step[] = [B, C, NEAR].map((at) => ({ intent: { type: 'move', at } }));
+  const legs = (...us: Partial<OwnView>[]): number => shoreLegs(us as OwnView[], steps, map).length;
+  expect(legs({ kind: 'transportShip', cargo: [] }, { kind: 'griffinRider' })).toBe(1);
+  expect(legs({ kind: 'transportShip', cargo: [7] })).toBe(3);
+  expect(legs({ kind: 'swordsman' })).toBe(3);
+});

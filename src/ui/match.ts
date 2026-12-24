@@ -63,7 +63,7 @@ import {
   clampUiAreaRadius, scanAreaTargets, type AreaAction, type AreaScan,
 } from './area';
 import { costText, judgeCast, judgeDismantle, judgeRepair, type PickMode, type RepairMachineTarget, type Verdict } from './picking';
-import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
+import { buildSpecs, buildTiles, carriersLast, clickMates, gateFirstSteps, isEndless, knownQueue, overlapsQueued, pathFrom, plannedAt, plannedBeside, queuedBuildGhosts, shoreLegs, stepLabel, stepPlace, uncollect, unreserved, type Step } from './queue';
 import { SPEEDS } from './settings';
 import { SketchMode } from './sketch-mode';
 import { ordersUnfinished } from './tutorial-wait';
@@ -2171,7 +2171,9 @@ export class Match {
     const steps = this.collected;
     this.cancelAim();
     if (this.tutorial && steps.length >= 2) this.tutorial.notifyTutorial('queue');
-    this.send(buildSpecs(this.units(), steps, true, this.mapSize));
+    const units = this.units(), N = this.mapSize;
+    const legs = steps.length > 1 && this.view.mapKind === 'archipelago' ? shoreLegs(units, steps, Uint8Array.from({ length: N * N }, (_, i) => this.knownAt(i % N, Math.floor(i / N)))) : [steps];
+    this.send(legs.flatMap((leg) => buildSpecs(units, leg, true, N)));
   }
   clearQueue(): void { if (this.collected.length) this.cancelAim(); }
 
