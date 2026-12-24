@@ -2,6 +2,7 @@
 import { TERRAIN_NAMES_EN, TERRAIN_NAMES_FI, getLang, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, forgeReaches, isShip, PUPIL_FORGE, TRAINING } from '../sim/data';
 import { bared, wetIn } from '../sim/forge';
+import { tilesOf } from '../sim/places';
 import { isTrainable } from '../sim/units';
 import { idx, inMap, MAP_SIZE, mapSizeOf, overlaps, T } from '../sim/types';
 import type { BuildingKind, Chart, Faction, ForgeResult, MapEdit, Mark, UnitKind, Vec } from '../sim/types';
@@ -42,11 +43,6 @@ export function strokeTiles(from: Vec, to: Vec, size: 1 | 3, mapSize = MAP_SIZE)
 }
 
 // ---- Luonnos kartalla ----
-const footprint = (b: { x: number; y: number; size: number }, mapSize = MAP_SIZE): number[] => {
-  const out: number[] = [];
-  for (let y = b.y; y < b.y + b.size; y++) for (let x = b.x; x < b.x + b.size; x++) out.push(idx(x, y, mapSize));
-  return out;
-};
 /** Maalattavat ruudut: rakennusten alle ei maalata, eikä ruutuun, jossa on jo sama maasto. */
 export function paintable(chart: Chart, tiles: readonly number[], value: number): number[] {
   const size = mapSizeOf(chart.terrain) || MAP_SIZE;
@@ -58,7 +54,6 @@ export function paintable(chart: Chart, tiles: readonly number[], value: number)
 export function applyDraft(base: Chart, actions: readonly Action[], tick: number): Chart {
   const size = mapSizeOf(base.terrain) || MAP_SIZE;
   const out: Chart = { terrain: base.terrain.slice(), seenAt: base.seenAt, marks: new Map(base.marks), buildings: new Map(base.buildings), mines: base.mines.map((m) => ({ ...m })), seaMines: new Map(base.seaMines) };
-  const ground = (b: { x: number; y: number; size: number; wet?: number }): void => { for (const [i, value] of bared(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = value; };
   // Miina katoaa, kun sen ruutu maalataan muuksi kuin vedeksi tai sen päälle tulee rakennus: uuden takia palvelin hylkäisi kaiken, ja maalle jäänyt vanha paljastaisi väärennöksen.
   const sink = (tiles: readonly number[]): void => { for (const m of [...out.seaMines.values()]) if (tiles.includes(idx(Math.floor(m.x), Math.floor(m.y), size))) out.seaMines.delete(m.id); };
   for (const a of actions) switch (a.type) {
@@ -72,13 +67,14 @@ export function applyDraft(base: Chart, actions: readonly Action[], tick: number
       const { size: wide } = BUILDINGS[a.kind], wet = wetIn(out.terrain, a.kind, a.x, a.y, wide);
       const b = { id: a.id, kind: a.kind, x: a.x, y: a.y, size: wide, tick, ...(wet ? { wet } : {}) };
       out.buildings.set(a.id, b);
-      sink(footprint(b, size));
+      sink(tilesOf(b, size));
       break;
     }
     case 'removeBuilding': {
       const b = out.buildings.get(a.id);
       if (!b || !out.buildings.delete(a.id) || a.id < 0) break; // luonnoksessa lisätyn alla maasto on ennallaan
-      if (b.under) footprint(b, size).forEach((i, n) => { out.terrain[i] = b.under![n]!; }); else ground(b);
+      if (b.under) tilesOf(b, size).forEach((i, n) => { out.terrain[i] = b.under![n]!; });
+      else for (const [i, value] of bared(b, size)) if (out.terrain[i] !== T.UNKNOWN) out.terrain[i] = value;
       break;
     }
     case 'addMine': out.seaMines.set(a.id, { id: a.id, x: a.x, y: a.y }); break;
