@@ -70,8 +70,8 @@ const LIE_ZOOM = 30;      // näin läheltä yksittäinen väärennös korkeinta
 const SLACK = 320;        // pikseleitä, jotka kartan reunan yli voi siirtyä, jotta paneelit ja leveä tutoriaalikortti eivät peitä kulmia
 
 /** Kuinka monta pikseliä paneelit peittävät näkymän reunoista. */
-export interface Cover { left: number; top: number; right: number }
-const NO_COVER: Cover = { left: 0, top: 0, right: 0 };
+export interface Cover { left: number; top: number; right: number; bottom: number }
+const NO_COVER: Cover = { left: 0, top: 0, right: 0, bottom: 0 };
 
 export class Renderer {
   private stage = new Container();
@@ -215,9 +215,9 @@ export class Renderer {
   // ---- Kamera ----
 
   private minZoom(): number {
-    const { left, top, right } = this.cover, n = this.mapSize + 2 * MARGIN;
+    const { left, top, right, bottom } = this.cover, n = this.mapSize + 2 * MARGIN;
     // Lopun koko kartta mahtuu paneelien väliin. Ilman niitä riittää, että kartta mahtuu ikkunaan.
-    return Math.min(MAX_ZOOM, Math.max(1, Math.min(this.size.w - left - right, this.size.h - top)) / n);
+    return Math.min(MAX_ZOOM, Math.max(1, Math.min(this.size.w - left - right, this.size.h - top - bottom)) / n);
   }
 
   /** Alue, jolle valot sekä puut ja vuoret lasketaan: näkymä ja sen ympäriltä sen verran, ettei kameran liike uusi sitä joka kuvassa. */
@@ -239,7 +239,7 @@ export class Renderer {
       const half = px / 2 / c.zoom, lo = half - MARGIN - slack - before / c.zoom, hi = this.mapSize + MARGIN - half + slack + after / c.zoom;
       return lo > hi ? this.mapSize / 2 - (before - after) / 2 / c.zoom : Math.max(lo, Math.min(hi, v));
     };
-    c.x = axis(c.x, this.size.w, this.cover.left, this.cover.right); c.y = axis(c.y, this.size.h, this.cover.top);
+    c.x = axis(c.x, this.size.w, this.cover.left, this.cover.right); c.y = axis(c.y, this.size.h, this.cover.top, this.cover.bottom);
   }
 
   screenToTile(sx: number, sy: number): Vec {
@@ -334,7 +334,7 @@ export class Renderer {
     this.orders.lies.pick(i);
     const lie = i === null ? undefined : this.revealView?.fakes?.[i], b = lie && lieBounds(lie, this.mapSize);
     if (!b) { this.setCamera(this.mapSize / 2, this.mapSize / 2, 0); return; }
-    const w = this.size.w - cover.left - cover.right, h = this.size.h - cover.top, room = 0.72; // reunoille jää tilaa kehälle ja leimalle
+    const w = this.size.w - cover.left - cover.right, h = this.size.h - cover.top - cover.bottom, room = 0.72; // reunoille jää tilaa kehälle ja leimalle
     this.cam.zoom = Math.max(this.minZoom(), Math.min(LIE_ZOOM, (w * room) / (b.x1 - b.x0), (h * room) / (b.y1 - b.y0)));
     this.centerOn({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, { x: cover.left + w / 2, y: cover.top + h / 2 });
   }

@@ -125,7 +125,8 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 /* ---- Ottelu ---- */
 /* Yläpalkki on keskellä, mutta kapealla näytöllä se väistää vasemman yläkulman pikkukarttaa oikealle. */
 .hud { --pk: 192px; }
-.ylarivi { position: absolute; top: 10px; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: minmax(calc(var(--pk) + 40px), 1fr) auto minmax(var(--oikea-vara, 10px), 1fr); align-items: start; }
+.ylarivi { position: absolute; top: 10px; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: minmax(var(--vasen-vara, calc(var(--pk) + 40px)), 1fr) auto minmax(var(--oikea-vara, 10px), 1fr); align-items: start; }
+.paattynyt:has(> .loppu.sivussa) .ylarivi { --vasen-vara: 462px; } /* loppukortti on pikkukartan paikalla ja sitä leveämpi */
 .ylapalkki { grid-column: 2; position: relative; display: flex; align-items: center; gap: 11px; padding: 6px 12px; white-space: nowrap; }
 .hud-puoli { position: relative; display: inline-flex; align-items: center; padding-right: 10px; background: no-repeat right center / 3px 100% var(--viiva-pysty); }
 .hud-puoli .puolinappi { gap: 6px; padding: 3px 9px 3px 5px; font-weight: 600; }
@@ -1480,7 +1481,7 @@ input::placeholder { color: #75603f; }
 /* Rivistä näkyy kaksi riviä tekstiä, valitusta kaikki */
 .valherivi .teksti { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .valherivi[aria-pressed='true'] .teksti { display: block; }
-.valherivi small { max-width: 4.2em; align-self: center; font-size: 12px; font-style: italic; line-height: 1.15; text-align: right; }
+.valherivi small { width: min-content; align-self: center; font-size: 12px; font-style: italic; line-height: 1.15; text-align: right; }
 button.valherivi:hover { background: #3b2a1a1f; }
 button.valherivi[aria-pressed='true'] { background: var(--muste); color: var(--pergamentti-vaalea); }
 
