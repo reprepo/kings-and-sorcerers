@@ -1549,3 +1549,20 @@ Kaikki rajat täyttyvät. Ensimmäinen maihinnousu ja ensimmäinen uusi saari tu
 
 - t13-s1–s8: ilman alusta pohja 4/16, korjaus 0/16. Ratkenneita 8/8 ja 7/8: t13-s2 päättyi pohjalla minuutilla 22,8 ja jäi korjauksella ratkeamatta. Syytä ei selvitetty.
 - laivasto1: noble laajensi tiheään (7 päärakennusta minuutilla 26), ja ensimmäinen alus tuli vasta minuutilla 34,3. Siksi `tests/ai-fleet.test.ts`:n oikea ottelu pelataan siemenellä laivasto5.
+
+## Kaivos, josta on nähty vain osa (24.12.2026)
+
+FFA-ottelussa j9-f5 (main d223279) botilta loppui kulta, ja 13 työläistä seisoi jouten yli 20 minuuttia, vaikka tunnetuissa kaivoksissa oli kultaa. Kaivoksen 23,53 vasen yläruutu oli botin kartalla tuntematon. Tekoäly piti ensimmäistä nähtyä kaivosruutua kulmana, joten se laski keskipisteen ruudun sivuun eikä löytänyt kaivoksen tietoja. Keräyskäsky osui kaivoksen viereen, ja sellainen käsky raukeaa ilman ilmoitusta. Botti antoi saman käskyn noin 325 kertaa minuutissa eikä kokeillut toista kaivosta (94,109), jossa oli vielä 2 100 kultaa.
+
+**Korjaus** (`src/ai/mines.ts`, `economy.ts`, `naval.ts`):
+
+- Kaivoksen paikka, koko ja kulta luetaan näkymän tiedoista, kun jokin kartan kaivosruutu kuuluu tunnettuun kaivokseen. Jos tietoja ei ole, vierekkäiset kaivosruudut ovat sama kaivos.
+- Keräyskäsky annetaan aina ruutuun, joka on omalla kartalla kaivosta. Etäisyydet ja rakennuspaikat lasketaan yhä keskipisteestä.
+- Jos työläinen seisoo paikallaan kuuden peräkkäisen keräyskäskyn jälkeen, se ei yritä samaan kaivokseen kahteen minuuttiin vaan kokeilee muuta. Laskuri on työläiskohtainen, joten yhden jumi ei sulje kaivosta muilta.
+- Sama päättely koskee kultaa etsiviä työläisiä, laajennuksen paikkaa ja laivaston saarikartoitusta.
+
+Testi `tests/ai-mine-corner.test.ts` toistaa tilanteen: kaikki kahdeksan kohtaa olivat punaisia ennen korjausta.
+
+**Laajennukset** (Manner, vaikea Brute vastaan tavallinen, 14 min, k9-l0–l11): vaikean päärakennuksia keskimäärin 3,42 korjauksella ja 3,42 ilman (pohja 80f3703), mainissa d223279 3,33. Luvut olivat jokaisella siemenellä samat korjauksella ja ilman.
+
+**j9-f5 korjauksella** (09d0174) ratkesi 29,5 minuutissa. Se ei todista korjausta, koska ottelu kulki alusta asti eri tavalla eikä samaa tilannetta syntynyt.
