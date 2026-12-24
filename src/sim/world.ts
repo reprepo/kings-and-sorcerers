@@ -380,6 +380,7 @@ export interface Unit {
   shuttle: Shuttle | null; // autolautta sukkuloi keräävien työläisten kuormia kotisaarelle (ferry.ts)
   loads: Hold | null; // kuljetuksen ruumassa olevat kuormat, jotka se purkaa kotisaaren rantaan (ferry.ts)
   unqueued?: (Unqueue & { seq: number })[]; // jonosta poistetut rakennukset, joiden rakennuskäsky on vielä matkalla (orders.ts)
+  rode?: Step;             // nousu, jolla joukko on autolautan kyydissä: aiemmin annettu käsky voi tulla perille vasta kyydissä (orders.ts)
   courier: Courier | null; // viestinviejän käskymatka
   dispatches: Dispatch[];  // kuninkaan/komentajan jonossa olevat käskyt, jotka ojennetaan viestinviejille
   meetChiefId: number;     // viestinviejä kävelee tämän kuninkaan/komentajan luo hakemaan käskyä, 0 = vapaa
