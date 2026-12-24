@@ -3,7 +3,7 @@ import { getLang, tr } from '../i18n';
 import type { SketchHover } from '../render/renderer';
 import { forgeReaches } from '../sim/data';
 import { idx, inMap, MAP_SIZE, mapSizeOf, T } from '../sim/types';
-import type { BuildingKind, Chart, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
+import type { BuildingKind, Chart, ForgeResult, GameView, MapEdit, Mark, OwnView, UnitKind, Vec } from '../sim/types';
 import { button, h, setAttr, setText, show } from './dom';
 import {
   applyDraft, brushTiles, eraseAction, houseKinds, houseSpot, markKinds, landed, mineFail, paintable, reachFail, strokeTiles, TERRAINS, toEdits,
@@ -81,6 +81,10 @@ export class SketchMode extends Editor {
   protected get changed(): boolean { return this.edits.length > 0 || this.actions.length > 0; }
   private setTool(t: Tool): void { this.tool = t; this.stroke = null; this.sync(); }
 
+  override answer(result: ForgeResult): void {
+    this.posted = null; // vastaus tuli: hylätty lähetys ei saa myöhemmin näyttää menneen läpi
+    super.answer(result);
+  }
   protected refresh(): string | null {
     const sketch = this.host.game.openSketch(this.unit.id);
     if (this.gone(sketch)) return tr('The map can no longer be edited. No changes were made.', 'Karttaa ei voi enää muuttaa. Muutoksia ei tehty.');
