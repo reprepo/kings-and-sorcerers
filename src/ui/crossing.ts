@@ -3,7 +3,8 @@
 // oma kartta ja omat joukot. Jos lauttaa ei saa, viiva päättyy oman saaren rantaan, vaikka saarten välissä olisi tutkimatonta.
 import { isCarrier } from '../sim/data';
 import { ferryDrop, planFerry, sameShore, type Carrier, type FerryPlan, type Fields, type Rider } from '../sim/ferry';
-import { mapSizeOf, type GameView, type OwnView, type Vec } from '../sim/types';
+import { isSea } from '../sim/regions';
+import { mapSizeOf, T, type GameView, type OwnView, type Vec } from '../sim/types';
 import { STATS } from '../sim/units';
 import { isLeader, type StepIntent } from './logic';
 import { stepPlace, takesFerry } from './queue';
@@ -59,20 +60,39 @@ function ashore(map: Uint8Array, drop: Vec, to: Vec): Vec {
   return beside.filter((p) => p.x > 0 && p.y > 0 && p.x < N && p.y < N && sameShore(map, p, to)).sort((a, b) => gap(a, to) - gap(b, to))[0] ?? drop;
 }
 
-/** Polku siihen asti, missä se jättää lähtösaarensa. */
-function untilShore(map: Uint8Array, path: readonly Vec[]): Vec[] {
+const groundAt = (map: Uint8Array, p: Vec): number => map[Math.floor(p.y) * mapSizeOf(map) + Math.floor(p.x)] ?? T.UNKNOWN;
+
+/**
+ * Polku siihen asti, missä se jättää lähtösaarensa. Tutkimaton lasketaan saaren jatkeeksi (sameShore), joten polku voi lähteä saarelta
+ * sen kautta: silloin se katkeaa viimeiseen tunnettuun kohtaan, ja dark = true.
+ */
+function untilShore(map: Uint8Array, path: readonly Vec[]): { path: Vec[]; dark: boolean } {
   const out = path.slice(0, 1);
+  let known = out.slice(), dark = false; // known = polku viimeiseen tunnettuun kohtaan
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!, n = Math.max(1, Math.ceil(gap(a, b) * 2));
     for (let k = 1; k <= n; k++) {
       const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-      if (sameShore(map, path[0]!, p)) continue;
-      if (k > 1) out.push({ x: a.x + ((b.x - a.x) * (k - 1)) / n, y: a.y + ((b.y - a.y) * (k - 1)) / n });
-      return out;
+      if (!sameShore(map, path[0]!, p)) return { path: known, dark };
+      dark = groundAt(map, p) === T.UNKNOWN;
+      if (!dark) known = [...out, p];
     }
     out.push(b);
   }
-  return out;
+  return { path: known, dark };
+}
+
+/** Kohdetta to lähin tunnettu rantaruutu sillä saarella, jolla from on. */
+function coastToward(map: Uint8Array, from: Vec, to: Vec): Vec | null {
+  const N = mapSizeOf(map);
+  let best: Vec | null = null, least = Infinity;
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    const t = y * N + x, p = { x: x + 0.5, y: y + 0.5 }, d = gap(p, to);
+    if (d >= least || map[t] === T.UNKNOWN || isSea(map[t]!)) continue;
+    if (![t - 1, t + 1, t - N, t + N].some((o) => isSea(map[o]!)) || !sameShore(map, from, p)) continue;
+    best = p; least = d;
+  }
+  return best;
 }
 
 /** Missä joukon tai laivan tiedetyt käskyt päättyvät. */
@@ -114,7 +134,9 @@ export function ferryParts(v: CrossingView, units: readonly OwnView[], start: Ve
     return path.at(-1) ?? from ?? to;
   };
   const stranded = (to: Vec): RoutePart[] => { // lauttaa ei tule: joukot jäävät oman saaren rantaan
-    const path = untilShore(v.map, v.route(group.map((u) => u.id), [to], at));
+    const reach = (p: Vec): { path: Vec[]; dark: boolean } => untilShore(v.map, v.route(group.map((u) => u.id), [p], at));
+    const straight = reach(to), coast = straight.dark ? coastToward(v.map, at ?? spot(group[0]!), to) : null;
+    const path = (coast ? reach(coast) : straight).path; // reitti ei jää tutkimattomaan, vaan rasti on tunnetussa rannassa
     return [...parts, { path: path.length ? path : [at ?? spot(group[0]!)], sea: false }];
   };
   for (const step of steps) {

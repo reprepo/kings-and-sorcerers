@@ -660,21 +660,39 @@ function escorts(unload: Step, first: QueueStep | undefined, at: Vec): void {
  * Määränpää, johon tyhjän kaukaisen kuljetuksen arvioidaan jo ehtineen, tai null. Siitä ei ole kuultu, mutta sen voi kutsua lautaksi:
  * viejä etsii sitä matkan varrelta ja määränpäästä. Vain pelkkä siirto kelpaa, sillä muu tehtävä (nouto, purku, partio) voi olla kesken.
  */
-function berthed(w: World, b: Belief, g: Ghost): Vec | null {
+function berthed(w: World, b: Belief, g: Ghost, ticks = estimateReturnTicks): Vec | null {
   if (g.live || g.lost || g.route.length === 0 || !g.trip) return null;
   if (g.trip.stop.kind !== 'move' || g.trip.stop.patrol || g.trip.lift || g.queue.some((s) => s.kind !== 'move' || s.patrol)) return null;
-  if (w.tick < heardOf(g) + estimateReturnTicks(w, b, g)) return null;
+  if (w.tick < heardOf(g) + ticks(w, b, g)) return null;
   return g.route.at(-1)!.points.at(-1) ?? null;
+}
+
+const SAIL_RECHECK = 5 * TPS; // näin usein muistettu matka-aika lasketaan uudestaan (sää ja matkatoverit voivat muuttua)
+let sailTimes = new WeakMap<Ghost, { key: string; leg: RouteLeg | undefined; ticks: number }>();
+/** Unohtaa näkymän muistamat matka-ajat, kun maailmaa on muutettu tai ottelua jatketaan kuvasta (dev.ts). */
+export function forgetSailTimes(): void { sailTimes = new WeakMap(); }
+/** Kuljetuksen matka-aika näkymää varten: reittiä ei haeta joka askeleella. Käskyt eivät saa käyttää tätä, sillä muuten simulaation
+ *  tulos riippuisi siitä, milloin näkymä on rakennettu. Ennen kuin laiva olisi ehtinyt perille edes linnuntietä, reittiä ei haeta
+ *  lainkaan: yhtä aikaa yhteydestä katoavan laivaston haut eivät siksi osu samaan askeleeseen. */
+function sailTicks(w: World, b: Belief, g: Ghost): number {
+  let at: Vec = g, straight = 0;
+  for (const l of g.route) for (const p of l.points) { straight += dist(at, p); at = p; }
+  const least = Math.ceil((straight / speedOf(walking(g))) * LATE_FACTOR) + LATE_EXTRA; // arvio on aina vähintään tämä
+  if (w.tick < heardOf(g) + least) return least;
+  const leg = g.route.at(-1), key = `${heardOf(g)}|${g.trip?.id}|${g.queue.length}|${g.route.length}|${leg?.points.length}|${Math.floor((w.tick + g.id) / SAIL_RECHECK)}`;
+  let known = sailTimes.get(g);
+  if (known?.key !== key || known.leg !== leg) sailTimes.set(g, known = { key, leg, ticks: estimateReturnTicks(w, b, g) });
+  return known.ticks;
 }
 
 /** Vapaa kuljetus pelaajan tiedon mukaan: oma, ei käskyä matkalla eikä tekemässä mitään, ei lastia eikä sukkulointia.
  *  Myös tyhjäksi jäänyt lautta, joka on vasta palaamassa lähtöpaikkaansa: muuten uusi käsky ei saisi sitä, vaikka se on joutilas.
  *  picked = kuljetus on itse valittuna: klikkaus korvaa sen oman käskyn joka tapauksessa, joten tyhjä laiva kelpaa liikkeeltäkin. */
-function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
+function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean, ticks = estimateReturnTicks): boolean {
   if (!ownCarrier(g) || g.aboard !== 0 || g.cargo.length > 0 || g.duty) return false;
   if (picked) return cargoOf(w, b, g).length === 0 && !(g.live && w.byId.get(g.id)?.shuttle) && !legsOf(w, b, g).some((s) => s.riders);
   if (movesTo(b, g.id).length > 0) return false;
-  if (!g.live) return (g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0) || berthed(w, b, g) !== null;
+  if (!g.live) return (g.state === 'idle' ? g.route.length === 0 && !g.trip : returning(g.trip) && g.queue.length === 0) || berthed(w, b, g, ticks) !== null;
   const u = w.byId.get(g.id);
   if (!u || u.dead || u.cargo.length > 0 || u.queue.length > 0 || u.followId !== 0 || u.shuttle) return false;
   return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
@@ -684,7 +702,7 @@ function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
 export function liftOf(w: World, b: Belief, g: Ghost): 'free' | number[] | null {
   if (w.mapKind !== 'archipelago' || !ownCarrier(g)) return null;
   const last = legsOf(w, b, g).at(-1), riders = !last && lifting(b, g) ? cargoOf(w, b, g) : last?.riders?.ids;
-  return riders ? [...riders] : freeCarrier(w, b, g, false) ? 'free' : null;
+  return riders ? [...riders] : freeCarrier(w, b, g, false, sailTicks) ? 'free' : null;
 }
 
 /** Onko kuljetuksella omistajan tiedon mukaan jäljellä vain tavallisia liikekäskyjä (ei partiota, seuraamista eikä muuta työtä). */

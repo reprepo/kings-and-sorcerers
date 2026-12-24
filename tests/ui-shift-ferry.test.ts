@@ -15,6 +15,8 @@ const on = vi.hoisted(() => {
 });
 import { setLang } from '../src/i18n';
 import { planRoute } from '../src/sim/belief';
+import { forgetCaches } from '../src/sim/dev';
+import { openImage, takeImage } from '../src/sim/image';
 import { T, idx, type CommandSpec, type MineSpec, type OwnView, type Vec } from '../src/sim/types';
 import type { Unit } from '../src/sim/world';
 import { knownTile } from '../src/ui/economy';
@@ -221,6 +223,12 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
     // Saarten välissä on tutkimatonta: ilman lauttaa viiva ei kulje sen yli.
     const gapped = start(undefined, 0); gapped.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 > 29 && i % 96 < 59) t[i] = T.UNKNOWN; }); gapped.a.b.planning = null; gapped.m.shores = undefined;
     expect(end(look(gapped, B, [FAR])).x).toBeLessThan(34);
+    // Kotisaaren eteläreuna on tutkimatonta, joka jatkuu merelle (testaajan havainto 24.12.): viiva ei mene sen kautta tutkitun meren
+    // reunaan, vaan rasti on kohdetta lähimmässä tunnetussa rannassa.
+    const dim = start(undefined, 0); dim.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 < 45 && i >= 34 * 96 && i < 60 * 96) t[i] = T.UNKNOWN; });
+    dim.a.b.planning = null; dim.m.shores = undefined;
+    const stop = end(look(dim, B, [NEAR]));
+    expect([seas(look(dim, B, [NEAR])), close(stop, { x: 28.5, y: 33.5 })]).toEqual(['mm', true]);
     const busy = start(), ship = busy.a.w.units.find((u) => u.kind === 'transportShip')!;
     busy.a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 45.5, y: 80.5 }] }); busy.a.run(5);
     expect(seas(look(busy, B, [FAR]))).toBe('mm');
@@ -228,6 +236,38 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
     const dark = start(); dark.a.b.chart.terrain.forEach((_, i, t) => { if (i % 96 > 50) t[i] = T.UNKNOWN; }); dark.a.b.planning = null;
     dark.m.shores = undefined;
     expect(look(dark, B, [FAR])!.parts).toBeUndefined();
+  });
+  it('yhteyden ulkopuolella purjehtiva laiva vapautuu näkymässä samaan aikaan kuin käskyssä, vaikka näkymä muistaa sen matka-ajan', () => {
+    const freedAt = (fresh: boolean): number => {
+      const { a } = start(), ship = a.w.units.find((u) => u.kind === 'transportShip')!;
+      a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 50.5, y: 50.5 }] });
+      a.until(() => !a.b.ghosts.get(ship.id)!.live, 120 * 20);
+      for (let i = 0; i < 180 * 20; i++) {
+        if (fresh) forgetCaches(); // ilman muistia arvio on joka askeleella sama kuin käskyssä
+        const free = a.view(0).own.find((u) => u.id === ship.id)!.lift === 'free';
+        if (free) { expect([i > 0, a.b.ghosts.get(ship.id)!.live]).toEqual([true, false]); return a.w.tick; }
+        a.run(1);
+      }
+      return -1;
+    };
+    const at = freedAt(true);
+    expect(at).toBeGreaterThan(0);
+    expect(freedAt(false)).toBe(at);
+  });
+  it('kuvasta jatkettu ottelu antaa saman näkymän, vaikka laivan matka-aika oli muistissa', () => {
+    const sail = (): Arena => {
+      const { a } = start(), ship = a.w.units.find((u) => u.kind === 'transportShip')!;
+      a.command({ unitIds: [ship.id], kind: 'move', points: [{ x: 50.5, y: 50.5 }] });
+      a.until(() => !a.b.ghosts.get(ship.id)!.live, 120 * 20);
+      return a;
+    };
+    const first = sail(), other = sail();
+    first.run(50, () => first.view(0)); // muistissa on matka-aika
+    openImage(takeImage([first.s]), [other.s]); forgetCaches();
+    const seen = (a: Arena): string[] => { const out: string[] = []; a.run(60 * 20, () => out.push(JSON.stringify(a.view(0).own))); return out; };
+    const kept = seen(first), resumed = seen(other);
+    expect(kept.some((v) => v.includes('"lift":"free"'))).toBe(true);
+    expect(resumed.findIndex((v, i) => v !== kept[i])).toBe(-1);
   });
   it('viiva vaihtuu rastiin, kun ainoa laiva lähtee muualle hiiren pysyessä paikallaan', () => {
     const g = start(); expect(look(g, B, [FAR])!.parts).toBeDefined();
