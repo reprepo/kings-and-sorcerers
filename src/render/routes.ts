@@ -60,6 +60,13 @@ function trace(path: readonly Vec[]): { p: Vec; s: number }[] {
   return out;
 }
 
+/** Matkan puoliväli, johon laivan kuva tulee. half = matka siihen. */
+function halfway(path: readonly Vec[]): { p: Vec; half: number } | null {
+  if (path.length < 2) return null;
+  const pts = trace(path), half = pts[pts.length - 1].s / 2, n = Math.max(1, pts.findIndex((q) => q.s >= half)), a = pts[n - 1], b = pts[n] ?? a, t = b.s > a.s ? (half - a.s) / (b.s - a.s) : 0;
+  return { p: { x: a.p.x + (b.p.x - a.p.x) * t, y: a.p.y + (b.p.y - a.p.y) * t }, half };
+}
+
 // ---- Saman jonon yhdistäminen ----
 
 type Stop = RouteView['stops'][number];
@@ -130,6 +137,24 @@ export function bySea(path: readonly Vec[], sea: readonly { from: Vec; to: Vec }
     at = j;
   }
   if (at < path.length - 1 || out.length === 0) out.push({ path: path.slice(at), sea: false });
+  return out;
+}
+
+/** Reitistä route piirrettävä pätkä osiin: maalla ja lautan kyydissä. Pätkä voi alkaa tai loppua kesken lauttamatkan, koska joinTo lyhentää
+ *  sitä toisen viivan kohdalta. Siksi osat tunnistetaan paikasta eikä taitekohdista. wet = reitin lauttamatkat (bySea). */
+export function seaRuns(leg: readonly Vec[], route: readonly Vec[], wet: readonly Vec[][]): { path: Vec[]; sea: boolean }[] {
+  if (wet.length === 0 || leg.length < 2) return [{ path: [...leg], sea: false }];
+  const kinds = leg.slice(1).map((b, i): boolean | null => {
+    const mid = { x: (leg[i].x + b.x) / 2, y: (leg[i].y + b.y) / 2 };
+    return nearestOn(wet, mid).d < 0.05 ? true : nearestOn([[...route]], mid).d < 0.05 ? false : null; // null = väli toisen viivan luo: kuuluu naapuriinsa
+  });
+  const out: { path: Vec[]; sea: boolean }[] = [];
+  let sea = kinds.find((k) => k !== null) ?? false;
+  kinds.forEach((k, i) => {
+    sea = k ?? sea;
+    const last = out.at(-1);
+    if (last?.sea === sea) last.path.push(leg[i + 1]); else out.push({ path: [leg[i], leg[i + 1]], sea });
+  });
   return out;
 }
 
@@ -236,17 +261,20 @@ export class RouteLayer {
     const shown = view.routes.map((r) => ({ r, chosen: r.unitIds.some((id) => o.selected.has(id)) }))
       .filter(({ r, chosen }) => r.path.length > 0 && (chosen || !r.confirmed))
       .sort((a, b) => Number(b.chosen) - Number(a.chosen) || (b.r.stops?.length ?? 0) - (a.r.stops?.length ?? 0) || Number(b.r.confirmed) - Number(a.r.confirmed));
-    const queues: Queue[] = [], ferries: Vec[] = []; // ferries = laiturit, joiden matkalla on jo laivan kuva
+    const queues: Queue[] = [], ferries: Vec[] = []; // ferries = piirretyt laivan kuvat
     for (const { r, chosen } of shown) {
       const ids = new Set(r.unitIds), from = this.origin(view, ids, r.path, alpha);
       const path = r.path.length > 1 && from ? startAt(r.path, from) : r.path;
       const e = path[path.length - 1], attack = r.kind === 'attack', stops = r.stops ?? [];
+      const wet = r.sea ? bySea(r.path, r.sea).filter((p) => p.sea).map((p) => [...p.path]) : [];
+      for (const leg of wet) { // kuva jokaiselle lauttamatkalle. Samaa matkaa kulkevat joukot saavat yhteisen
+        const at = halfway(leg);
+        if (!at || at.half <= 1.2 * mark || ferries.some((f) => gap(f, at.p) < 1.2 * mark)) continue;
+        ferries.push(at.p); this.ends.put('ferry.preview', at.p.x, at.p.y, mark * 1.1, chosen ? 1 : 0.68);
+      }
       const line = (whole: readonly Vec[], end: number): void => {
-        const parts = bySea(whole, r.sea ?? []);
-        parts.forEach(({ path: pts, sea }, i) => {
-          if (pts.length > 1) stroke(pts, i === parts.length - 1 ? end : 0, sea);
-          if (sea && !ferries.some((f) => gap(f, pts[0]) < 0.1)) { ferries.push(pts[0]); this.boat(pts, mark, chosen ? 1 : 0.68); }
-        });
+        const parts = seaRuns(whole, r.path, wet);
+        parts.forEach(({ path: pts, sea }, i) => { if (pts.length > 1) stroke(pts, i === parts.length - 1 ? end : 0, sea); });
       };
       const stroke = (pts: readonly Vec[], end: number, sea: boolean): void => {
         this.draw(pts, {
@@ -317,7 +345,10 @@ export class RouteLayer {
           ...(sea ? { wave: Math.max(0.24, 5 * px) } : {}),
         }, 0.3, i === parts.length - 1 ? tail : 0);
       });
-      for (const { path, sea } of parts) if (sea) this.boat(path, mark, 1);
+      for (const { path, sea } of parts) {
+        const at = sea ? halfway(path) : null;
+        if (at && at.half > 1.2 * mark) this.ends.put('ferry.preview', at.p.x, at.p.y, mark * 1.1, 1);
+      }
       // Kun hiiri ei osoita uutta kohtaa, viiva päättyy viimeiseen kerättyyn vaiheeseen.
       const tip = o.queued[o.queued.length - 1];
       if (!tip || gap(tip.at, e) > 0.6) this.ends.put(`goal.preview.${pre.kind}`, e.x, e.y, mark * (1 + 0.07 * Math.sin(now / 170)), 1);
@@ -325,12 +356,6 @@ export class RouteLayer {
     o.queued.forEach((q, i) => numbered(known + i + 1, q, null, 1));
     this.ends.end(); this.numbers.end();
     this.commit();
-  }
-
-  /** Laivan kuva lauttamatkan puolivälissä. */
-  private boat(path: readonly Vec[], mark: number, alpha: number): void {
-    const pts = trace(path), half = pts[pts.length - 1].s / 2, n = Math.max(1, pts.findIndex((q) => q.s >= half)), a = pts[n - 1], b = pts[n] ?? a, t = b.s > a.s ? (half - a.s) / (b.s - a.s) : 0;
-    if (half > 1.2 * mark) this.ends.put('ferry.preview', a.p.x + (b.p.x - a.p.x) * t, a.p.y + (b.p.y - a.p.y) * t, mark * 1.1, alpha);
   }
 
   private commit(): void {

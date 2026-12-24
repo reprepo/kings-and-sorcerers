@@ -1,5 +1,5 @@
 // Vasemman alakulman paneeli: valitut joukot tai rakennus, ja pikavalinnat.
-import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, localizedRecord, tr } from '../i18n';
+import { UPGRADE_GENITIVE_FI, UPGRADE_NAMES_EN, getLang, grouped, localizedRecord, tr } from '../i18n';
 import { AUTO_REPAIR, BUILDINGS, CATAPULT_TREE_HITS, SHIELD_WALL, isCarrier, isShip, SEA_MINE } from '../sim/data';
 import { sketches, usesBow } from '../sim/units';
 import type { BuildingKind, Faction, GameView, MapKind, MineView, OwnView, SpellKind, TutorialPermissions, UnitKind, UpgradeKind } from '../sim/types';
@@ -493,7 +493,7 @@ export class Panel {
     // Yhden joukon kunto mahtuu tilan viereen.
     show(this.solo, s.total === 1);
     if (s.total === 1) {
-      setText(this.soloHp, `${Math.ceil(s.hp)} / ${s.maxHp}`);
+      setText(this.soloHp, `${grouped(Math.ceil(s.hp))} / ${grouped(s.maxHp)}`);
       setAttr(this.soloFill, 'style', `width:${percent(s.hp, s.maxHp)}%`);
       this.soloCloak.set(cloakLeft(units, state.tick));
       this.solo.classList.toggle('heikko', s.hp / s.maxHp <= 0.35);
