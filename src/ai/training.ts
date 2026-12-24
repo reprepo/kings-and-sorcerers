@@ -7,7 +7,7 @@ import { SECOND, sum } from './geo';
 import { griffinWanted } from './griffins';
 import { layerWanted } from './minelayer';
 import { isGone, minute, ownCount, ready, unitCount, type Mind } from './mind';
-import { warshipProduct } from './fleet';
+import { firstWarship, warshipProduct } from './fleet';
 import { glutted, settledIsles, shipProduct, shipsWanted } from './naval';
 import { pigeonLoft } from './post';
 import { researchWish } from './research';
@@ -118,14 +118,22 @@ export function runTraining(m: Mind, t: Training): void {
   // Suuri armeija ja kertyvä kulta, mutta laivoja puuttuu: laiva menee uuden päärakennuksen varauksen edelle, ja sille säästetään
   // puuta. Ennen 200–360 puun varaus esti laivat koko loppuottelun, ja 130 sotilasta odotti kotona, vaikka vihollisella oli 11
   // (saari3, docs/VAIHE6.md, Saariston maihinnousut 2).
-  let bought = 0;
+  const bought = new Set<number>(); // tällä kierroksella tilanneet telakat: näkymän jono ei vielä näytä tilausta
+  const first = m.isles && !danger ? firstWarship(m) : null, dock = first ? ready(m, 'shipyard').find((b) => b.queue.length === 0) : undefined;
+  if (first && dock) {
+    // Matkalla olevan retken päärakennuksen rahoihin (pledge) ei kosketa: uusi saari on alusta tärkeämpi.
+    const { cost } = trainInfo(first, v.faction), why = game.canTrain(dock.id, first);
+    const spare = v.resources.gold - cost.gold >= m.pledge.gold && v.resources.wood - cost.wood >= m.pledge.wood;
+    if (why === 'ok' && spare && game.train(dock.id, first) === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought.add(dock.id); }
+    else if (why === 'food' && spare) fleetKeep = Math.max(fleetKeep, foodOf(first));
+  }
   if (m.isles && glutted(m) && shipsWanted(m) > 0) {
-    const yard = ready(m, 'shipyard').find((b) => b.queue.length === 0), { cost } = trainInfo('transportShip', v.faction);
-    if (yard && game.train(yard.id, 'transportShip') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought = yard.id; }
+    const yard = ready(m, 'shipyard').find((b) => b.queue.length === 0 && !bought.has(b.id)), { cost } = trainInfo('transportShip', v.faction);
+    if (yard && game.train(yard.id, 'transportShip') === 'ok') { v.resources.gold -= cost.gold; v.resources.wood -= cost.wood; bought.add(yard.id); }
     else if (yard) m.reserve = { gold: m.reserve.gold, wood: m.reserve.wood + cost.wood };
   }
   if (m.isles) for (const b of ready(m, 'shipyard')) {
-    if (b.queue.length > 0 || b.id === bought) continue;
+    if (b.queue.length > 0 || bought.has(b.id)) continue;
     if (!shipProduct(m)) {
       const war = danger ? null : layerWanted(m, army) ? 'minelayer' as const : warshipProduct(m);
       if (!war) continue;

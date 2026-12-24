@@ -11,6 +11,7 @@ import { beaches, createNaval, embark, runNaval, type Naval } from '../src/ai/na
 import { Dice } from '../src/ai/rng';
 import { createTraining, runTraining } from '../src/ai/training';
 import { createWar } from '../src/ai/war';
+import { FOOD_MAX } from '../src/sim/data';
 import { MAP_SIZES, T, TPS, type CommandSpec, type GameView, type OwnView, type UnitKind, type Vec } from '../src/sim/types';
 import { playAis } from './ai-match';
 import { N, building, enemy, harbour, stage, unit, type Stage } from './ai-stage';
@@ -95,9 +96,9 @@ describe('laivaston koostumus', () => {
     expect(warshipProduct(m)).toBe('fighterShip');
     runTraining(m, createTraining(m));
     expect(s.trained).toContainEqual({ id: 52, kind: 'fighterShip' });
-    // Köyhänä ei osteta: kulta menee maihinnousujen joukkoihin.
+    // Köyhänä ei osteta toista: kulta menee maihinnousujen joukkoihin (ensimmäinen ostetaan silti, ks. seuraava testi).
     const poor = port('hard', (v) => { v.own.push(ship(v, 301, 'transportShip', 53.5, 80.5)); v.resources.gold = 300; });
-    runNaval(poor.m, poor.nav, null); poor.nav.shipGoal = 2;
+    runNaval(poor.m, poor.nav, null); poor.nav.shipGoal = 2; poor.nav.fleet.stats.built.fighterShip = 1;
     runTraining(poor.m, createTraining(poor.m));
     expect(poor.s.trained.some((t) => t.kind === 'fighterShip')).toBe(false);
     // Sota-alusten ruokaraja: täynnä oleva laivasto ei kasva.
@@ -107,6 +108,63 @@ describe('laivaston koostumus', () => {
     });
     runNaval(full.m, full.nav, null); full.nav.shipGoal = 2;
     expect(warshipProduct(full.m)).toBeNull();
+  });
+
+  it('vaikean ensimmäinen sota-alus ostetaan ennen kolmatta kuljetusta ja varausten ohi, seuraavat tavallisilla ehdoilla', () => {
+    const yard = (level: Level, transports: number, change: (m: Mind, nav: Naval) => void = () => {}, minutes = 14) => {
+      const { s, m, nav } = port(level, (v) => { for (let i = 1; i < transports; i++) v.own.push(ship(v, 300 + i, 'transportShip', 52.5 + i, 80.5)); v.resources.gold = 300; }, 0, minutes);
+      runNaval(m, nav, null);
+      nav.shipGoal = 4; nav.saving = false; m.pledge = { gold: 0, wood: 0 }; m.reserve = { gold: 400, wood: 0 };
+      change(m, nav);
+      runTraining(m, createTraining(m));
+      return s.trained.filter((t) => t.id === 52).map((t) => t.kind);
+    };
+    expect(yard('hard', 2)).toEqual(['fighterShip']);
+    expect(yard('normal', 2)).not.toContain('fighterShip');
+    expect(yard('hard', 1)).not.toContain('fighterShip'); // toinen kuljetus ensin
+    expect(yard('hard', 2, () => {}, 10)).not.toContain('fighterShip');
+    expect(yard('hard', 2, (_m, nav) => { nav.saving = true; })).not.toContain('fighterShip'); // uusi saari ensin
+    expect(yard('hard', 2, (_m, nav) => { nav.fleet.stats.built.fighterShip = 1; })).not.toContain('fighterShip');
+    // Matkalla olevan retken päärakennuksen rahat säästetään, ylijäämällä alus ostetaan.
+    const voyage = (gold: number) => yard('hard', 2, (m) => { m.v.resources.gold = gold; m.v.resources.wood = 1000; m.pledge = { gold: 400, wood: 200 }; });
+    expect(voyage(450)).not.toContain('fighterShip');
+    expect(voyage(600)).toEqual(['fighterShip']);
+    // Kotia puolustettaessa kulta menee sotilaisiin.
+    expect(yard('hard', 2, (m) => { m.alarm = m.tick; })).not.toContain('fighterShip');
+  });
+});
+
+describe('ruoka on täynnä', () => {
+  it('kasarmi jättää ruokaa ensimmäiselle sota-alukselle vasta, kun matkalla olevan retken rahat eivät estä ostoa', () => {
+    const troops = (gold: number): number => {
+      const { s, m, nav } = port('hard', (v) => {
+        v.own.push(ship(v, 301, 'transportShip', 53.5, 80.5));
+        v.resources = { gold, wood: 1000, foodUsed: 148, foodCap: 150 }; // alus vie 3 ruokaa
+      });
+      s.game.canTrain = (_id, kind) => (kind === 'fighterShip' ? 'food' : 'ok');
+      runNaval(m, nav, null);
+      nav.shipGoal = 2; nav.saving = false; m.pledge = { gold: 400, wood: 200 }; m.reserve = { gold: 300, wood: 200 };
+      runTraining(m, createTraining(m));
+      expect(s.trained.some((t) => t.id === 52)).toBe(false);
+      return s.trained.filter((t) => t.id === 51).length;
+    };
+    expect(troops(450)).toBeGreaterThan(0);
+    expect(troops(600)).toBe(0);
+  });
+});
+
+describe('kaksi telakkaa', () => {
+  it('sama telakka ei saa kahta tilausta samalla kierroksella', () => {
+    const { s, m, nav } = port('hard', (v) => {
+      v.own.push(ship(v, 301, 'transportShip', 53.5, 80.5));
+      const one = v.buildings.find((b) => b.id === 52)!;
+      v.buildings.push({ ...one, id: 53, y: one.y - 6, queue: [] });
+      v.resources.gold = 3000; v.resources.wood = 2000;
+      v.resources.foodUsed = v.resources.foodCap = FOOD_MAX;
+    });
+    runNaval(m, nav, null);
+    runTraining(m, createTraining(m));
+    expect(s.trained.filter((t) => t.id === 52 || t.id === 53)).toEqual([{ id: 52, kind: 'fighterShip' }, { id: 53, kind: 'transportShip' }]);
   });
 });
 
@@ -448,10 +506,9 @@ describe('Manner ja oikeat ottelut', () => {
 
   it('vaikeat tekoälyt käyttävät sota-aluksia oikeassa ottelussa nopeasti ajatellen', () => {
     const most: Record<string, number>[] = [{}, {}];
-    // TUNNETTU VIKA, avoin (docs/VAIHE6.md, Tuntematon tukikohta): vaikea botti jää Saaristossa usein ilman yhtään sota-alusta
-    // (26 minuutissa 8/26 bottia uudella kartalla, 5/26 vanhalla). Siemen oli laivasto1,
-    // jossa noble ei uudella kartalla (pelaajat + 2 aloitussaarta) tee yhtään. Siemenistä laivasto2–5 vasta laivasto5 kelpasi: tämä testi näyttää,
-    // että laivasto toimii silloin, kun se rakennetaan, ei sitä, että se rakennetaan aina. Siemen laivasto1 palaa korjauksen mukana.
+    // Siemen on laivasto5, koska siemenellä laivasto1 noble laajentaa niin tiheään (7 päärakennusta 26 minuutissa), että kulta on
+    // sidottu retkiin ja ensimmäinen sota-alus tulee vasta 34. minuutilla. Kehityksessä käytetyistä 24 vaikeasta botista muut 23
+    // rakensivat aluksen 26 minuutissa (docs/VAIHE6.md, Vaikean ensimmäinen sota-alus).
     const r = playAis('laivasto5', [{ faction: 'brute', level: 'hard' }, { faction: 'noble', level: 'hard' }], 26, {
       mapKind: 'archipelago', mapSize: MAP_SIZES.large,
       each: (views) => views.forEach((v, p) => { for (const u of v.own) if (/Ship$|^battleship$|^flagship$|^submarine$/.test(u.kind)) most[p][u.kind] = Math.max(most[p][u.kind] ?? 0, v.own.filter((o) => o.kind === u.kind).length); }),
