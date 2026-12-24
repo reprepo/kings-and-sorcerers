@@ -512,7 +512,8 @@ function callFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec,
   }
 }
 
-/** Jonoon lisätyn käskyn lautta. ends = missä ja monenko askeleen päästä kukin joukko on tehnyt aiemmat käskynsä, own = ryhmän jo kutsutut lautat. */
+/** Jonoon lisätyn käskyn lautta. ends = missä ja monenko askeleen päästä kukin joukko (ja itse valittu laiva) on tehnyt aiemmat käskynsä,
+ *  own = lautat, joiden uusi matka lisätään jonon perään: ryhmän jo kutsutut ja itse valitut. */
 interface Queued { ends: ReadonlyMap<number, { at: Vec; ticks: number }>; own: ReadonlySet<number> }
 
 /** Missä joukko on, kun se on tehnyt tähän asti annetut käskyt, ja väljä arvio siitä, montako askelta niihin menee. */
@@ -548,6 +549,11 @@ function queueFerries(w: World, b: Belief, given: CommandSpec, spec: CommandSpec
     // Keräämään menevien lautta jää heidän sukkulakseen: sitä ei viedä pois.
     if (mine && !riders.some((r) => legsOf(w, b, b.ghosts.get(r.id)!).some((s) => s.gather))) { own.add(c.id); carriers.push({ id: c.id, kind: c.kind, x: drop!.x, y: drop!.y, own: true }); }
     else if (!mine && freeCarrier(w, b, c, false)) carriers.push(riderOf(w, b, c));
+    // Itse valittu tyhjä laiva liikkuu ensin saman jonon aiempiin kohtiin: se noutaa joukot, kun se on tehnyt ne.
+    else if (!mine && chosen.includes(c) && freeCarrier(w, b, c, true) && onlyMoves(w, b, c)) {
+      const e = queueEnd(w, b, c), at = isShip(c.kind) && !isSea(map[tileOf(e.at, w.mapSize)]!) ? riderOf(w, b, c) : e.at; // klikattu maa: laiva pysähtyy sen lähivesille
+      own.add(c.id); ends.set(c.id, e); carriers.push({ id: c.id, kind: c.kind, x: at.x, y: at.y, picked: true });
+    }
   }
   const plan = planFerry(map, goal, riders, carriers);
   if (!plan) return group;
@@ -672,6 +678,13 @@ function freeCarrier(w: World, b: Belief, g: Ghost, picked: boolean): boolean {
   const u = w.byId.get(g.id);
   if (!u || u.dead || u.cargo.length > 0 || u.queue.length > 0 || u.followId !== 0 || u.shuttle) return false;
   return returning(u.current) || (g.state === 'idle' && !u.active && !u.current);
+}
+
+/** Onko kuljetuksella omistajan tiedon mukaan jäljellä vain tavallisia liikekäskyjä (ei partiota, seuraamista eikä muuta työtä). */
+function onlyMoves(w: World, b: Belief, g: Ghost): boolean {
+  const u = g.live ? w.byId.get(g.id) : undefined;
+  if (u ? u.followId !== 0 : g.trip && g.trip.stop.kind !== 'move') return false;
+  return legsOf(w, b, g).every((s) => s.kind === 'move' && !s.patrol);
 }
 
 /** Lautan laituri: paikka, johon se palaa, jos kukaan ei tule kyytiin. Jo kutsutulla tai kotiin palaavalla lautalla se on
@@ -858,7 +871,7 @@ function joinFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], 
  */
 function sendFerry(w: World, b: Belief, given: CommandSpec, steps: QueueStep[], t: FerryTrip, goal: Vec, queued?: Queued): 'sent' | 'none' | 'carrier' | 'plain' {
   const map = planningMap(b), riders = t.riders.map((r) => b.ghosts.get(r.id)!), carrier = b.ghosts.get(t.carrier.id)!;
-  const on = queued?.own.has(carrier.id) ?? false, ready = queued ? Math.max(0, ...riders.map((g) => queued.ends.get(g.id)?.ticks ?? 0)) : 0;
+  const on = queued?.own.has(carrier.id) ?? false, ready = queued ? Math.max(0, ...[...riders, carrier].map((g) => queued.ends.get(g.id)?.ticks ?? 0)) : 0;
   const lift = makeOrder(w, b.me, { unitIds: [carrier.id], kind: 'move', ...(on ? { append: true } : {}), points: [t.pickup], then: [{ kind: 'unload', points: [t.drop] }] }, [carrier], map);
   const ride = rideOrder(w, b, given, steps, riders, carrier.id, t.board);
   const unload = lift.steps.find((s) => s.kind === 'unload'), board = ride.steps[0];

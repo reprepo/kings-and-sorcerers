@@ -111,6 +111,11 @@ describe('Shift pohjassa usean klikkauksen ajan', () => {
     g.a.until(() => g.us.some((u) => u.carrying === 'gold' && u.x > 55), 500 * 20);
     expect(said(g.a, 'noFreeCarrier')).toBe(0);
   });
+  for (const at of [[FAR, B, C], [B, C, NEAR], [FAR, NEAR, B, B2, C]]) it(`laiva on itse mukana valinnassa, ${at.length} kohtaa: se vie joukot jokaiselle saarelle`, () => {
+    const g = start(); g.m.selected.add(g.a.w.units.find((u) => u.kind === 'transportShip')!.id);
+    g.hold(...at); visits(g, ...at);
+    expect([said(g.a, 'noFreeCarrier'), said(g.a, 'pathBlocked')]).toEqual([0, 0]);
+  });
   it('vapaata laivaa ei ole: siitä kerrotaan, ja kotisaaren käsky tehdään silti', () => {
     const g = start(undefined, 0); g.hold(FAR, B); g.a.run(5);
     expect(said(g.a, 'noFreeCarrier')).toBe(1);
