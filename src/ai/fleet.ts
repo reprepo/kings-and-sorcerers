@@ -253,11 +253,12 @@ function retreat(m: Mind, f: Fleet, all: readonly OwnView[], port: Vec | null): 
 const STRIKER_NEAR = 8;
 /** Näin kaukana kuljettavasta maasta laivaan ei ylletä: kahlaaja pääsee vain rannan viereiseen ruutuun, ja lyönti yltää siitä vajaat kaksi ruutua. */
 const DEEP = 3.6, BERTH_SEARCH = 9;
+const MENDER_NEAR = 4; // näin lähellä oleva työläinen korjaa juuri tätä laivaa (sim/workers.ts, SHIP_REPAIR_REACH)
 /**
  * Joutilas laiva ei jää rantaan, josta lyövät joukot kahlaavat sen kimppuun: se siirtyy lähimpään veteen, johon ne eivät yllä. Laiva
  * on joutilas myös, kun se ampuu itsestään (tila fighting): käskyn saaneet laivat ovat matkoilla, saattueissa tai rannan tyhjennyksessä,
  * eikä niihin kosketa. Tyhjä kuljetuslaiva odottaa ulompana jo valmiiksi, koska pimeässä olevaa laivaa ei ehdi varoittaa. Vaurioitunut
- * jää rantaan, jossa työläinen korjaa sen (repairShips).
+ * jää rantaan, kunnes työläinen on korjannut sen valmiiksi (repairShips): ulapalle työläinen ei yllä.
  */
 function offShore(m: Mind, nav: Naval, f: Fleet, port: Vec | null): void {
   const near = [...m.foes.values()].filter((o) => o.seen && m.tick - o.tick <= 3 * SECOND && wadesToShips(o.kind)), busy = busyIds(nav);
@@ -265,7 +266,8 @@ function offShore(m: Mind, nav: Naval, f: Fleet, port: Vec | null): void {
     if (!isShip(u.kind) || u.thrall || !u.live || (u.state !== 'idle' && u.state !== 'fighting') || busy.has(u.id) || (u.cargo?.length ?? 0) > 0) continue;
     const duty = f.duty.get(u.id);
     if (duty && duty !== 'guard' && duty !== 'repair') continue;
-    const danger = near.some((o) => gap(o, u) < STRIKER_NEAR), waits = u.kind === 'transportShip' && u.state === 'idle' && u.hp >= u.maxHp * 0.6;
+    const danger = near.some((o) => gap(o, u) < STRIKER_NEAR), mending = u.hp < u.maxHp && m.workers.some((o) => o.job === 'repair' && gap(o, u) < MENDER_NEAR);
+    const waits = u.kind === 'transportShip' && u.state === 'idle' && u.hp >= u.maxHp * 0.6 && !mending;
     if ((!danger && !waits) || deep(m, u)) continue;
     const to = port && !danger && gap(u, port) < BERTH_SEARCH + 4 ? port : berth(m, u, near);
     if (to) tell(m, f, [u], 'offshore', danger ? 2 : 20, (us) => order(m, us, 'move', [to]));

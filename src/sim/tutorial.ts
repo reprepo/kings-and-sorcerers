@@ -1265,8 +1265,8 @@ export class TutorialDirector {
           1,
           'Deception I: forge an enemy Messenger’s order!',
           'Huijaaminen I: väärennä vihollisen viestinviejän käsky!',
-          'An enemy Messenger is carrying an attack order right past your base! Your Sorcerer’s apprentice cannot fight, but it can take over those who carry information. Select the apprentice, press Mind Control [I] and click the Messenger. The spell reaches only 6 tiles, so the apprentice walks closer first. Then select the Messenger, click Forge order, turn the arrow elsewhere or change the order to Stop, save it and click Release.',
-          'Vihollisen viestinviejä vie hyökkäyskäskyä aivan tukikohtasi ohi! Velhon oppilas ei osaa taistella, mutta se voi ottaa hallintaan ne, jotka kuljettavat tietoa. Valitse oppilas, paina Mielenhallinta [I] ja klikkaa viestinviejää. Loitsu kantaa vain 6 ruutua, joten oppilas kävelee ensin lähemmäs. Valitse sitten viestinviejä, paina Väärennä käsky, käännä nuoli muualle tai vaihda käsky Seis-tilaan, tallenna ja paina Vapauta.',
+          'An enemy Messenger is carrying an attack order right past your base! Your Sorcerer’s apprentice cannot fight, but it can take over those who carry information. Select the apprentice, press Mind Control [I] and click the Messenger. The spell reaches only 6 tiles, so the apprentice walks closer first. Then select the Messenger, click Forge order [Z], turn the arrow elsewhere or change the order to Stop, save it and click Release [R].',
+          'Vihollisen viestinviejä vie hyökkäyskäskyä aivan tukikohtasi ohi! Velhon oppilas ei osaa taistella, mutta se voi ottaa hallintaan ne, jotka kuljettavat tietoa. Valitse oppilas, paina Mielenhallinta [I] ja klikkaa viestinviejää. Loitsu kantaa vain 6 ruutua, joten oppilas kävelee ensin lähemmäs. Valitse sitten viestinviejä, paina Väärennä käsky [Z], käännä nuoli muualle tai vaihda käsky Seis-tilaan, tallenna ja paina Vapauta [R].',
           [
             { id: 'capture', done: controlled || this.messengerForged, labelEn: 'Mind Control [I] the enemy Messenger with the apprentice', labelFi: 'Ota vihollisen viestinviejä oppilaan mielenhallintaan [I]' },
             { id: 'forge', done: this.messengerForged, labelEn: 'Open Forge order and save a forged order', labelFi: 'Avaa Väärennä käsky ja tallenna väärennös' },
@@ -1288,8 +1288,8 @@ export class TutorialDirector {
           1,
           'Deception II: forge an enemy Scout’s map!',
           'Huijaaminen II: väärennä vihollisen tiedustelijan kartta!',
-          'An enemy Scout has sketched your whole base and is leaving for home! Catch it with the apprentice’s Mind Control [I], select the Scout and click Forge map. A controlled Scout no longer sees your own units and buildings, so the base around it vanishes from the sketch by itself. Make the lie better: paint terrain or add fake units and buildings. Save it and click Release, and the Scout carries your lie home. The enemy has no idea!',
-          'Vihollisen tiedustelija on piirtänyt koko tukikohtasi ja lähtee kotiin! Nappaa se oppilaan Mielenhallinnalla [I], valitse tiedustelija ja paina Väärennä kartta. Hallittu tiedustelija ei enää näe omia joukkojasi eikä rakennuksiasi, joten tukikohta sen ympäriltä katoaa piirroksesta itsestään. Paranna valhetta: maalaa maastoa tai lisää valejoukkoja ja -rakennuksia. Tallenna ja paina Vapauta, niin tiedustelija vie valheesi kotiin. Vihollinen ei aavista mitään!',
+          'An enemy Scout has sketched your whole base and is leaving for home! Catch it with the apprentice’s Mind Control [I], select the Scout and click Forge map [Z]. A controlled Scout no longer sees your own units and buildings, so the base around it vanishes from the sketch by itself. Make the lie better: paint terrain or add fake units and buildings. Save it and click Release [R], and the Scout carries your lie home. The enemy has no idea!',
+          'Vihollisen tiedustelija on piirtänyt koko tukikohtasi ja lähtee kotiin! Nappaa se oppilaan Mielenhallinnalla [I], valitse tiedustelija ja paina Väärennä kartta [Z]. Hallittu tiedustelija ei enää näe omia joukkojasi eikä rakennuksiasi, joten tukikohta sen ympäriltä katoaa piirroksesta itsestään. Paranna valhetta: maalaa maastoa tai lisää valejoukkoja ja -rakennuksia. Tallenna ja paina Vapauta [R], niin tiedustelija vie valheesi kotiin. Vihollinen ei aavista mitään!',
           [
             { id: 'capture', done: controlled || this.scoutForged, labelEn: 'Mind Control [I] the enemy Scout with the apprentice', labelFi: 'Ota vihollisen tiedustelija oppilaan mielenhallintaan [I]' },
             { id: 'forge', done: this.scoutForged, labelEn: 'Open Forge map and save a forgery', labelFi: 'Avaa Väärennä kartta ja tallenna väärennös' },
@@ -1370,11 +1370,11 @@ export class TutorialDirector {
           3,
           'Upgrade to Fortress & research at Blacksmith',
           'Päivitä Linnoitukseksi ja kehitä sepän pajassa',
-          'Click your Town Hall and upgrade it to a Fortress (unlocks advanced buildings!). Then select a worker, open the Tech tab, build a Blacksmith, and research either Weapons or Armor.',
-          'Klikkaa päärakennusta ja päivitä se Linnoitukseksi (avaa edistyneemmät rakennukset!). Valitse sitten työläinen, avaa Kehitys-välilehti, rakenna Sepän paja ja tutki joko ase- tai haarniskapäivitys.',
+          'Click your Town Hall and upgrade it to a Fortress (unlocks advanced buildings!). Then select a worker, open the Tech tab [X], build a Blacksmith, and research either Weapons or Armor.',
+          'Klikkaa päärakennusta ja päivitä se Linnoitukseksi (avaa edistyneemmät rakennukset!). Valitse sitten työläinen, avaa Kehitys-välilehti [X], rakenna Sepän paja ja tutki joko ase- tai haarniskapäivitys.',
           [
             { id: 'fortress', done: fortDone, labelEn: 'Upgrade Town Hall to Fortress', labelFi: 'Päivitä päärakennus Linnoitukseksi' },
-            { id: 'blacksmith', done: smithDone, labelEn: 'Build a Blacksmith (Tech tab)', labelFi: 'Rakenna sepän paja (Kehitys-välilehti)' },
+            { id: 'blacksmith', done: smithDone, labelEn: 'Build a Blacksmith (Tech tab [X])', labelFi: 'Rakenna sepän paja (Kehitys-välilehti [X])' },
             { id: 'upgrade', done: upgDone, labelEn: 'Research Weapons or Armor', labelFi: 'Kehitä ase- tai haarniskapäivitys' },
           ],
           spot,
@@ -1476,13 +1476,13 @@ export class TutorialDirector {
           'Magical Sanctum & the apprentice’s promotion',
           'Taian pyhäkkö ja oppilaan ylennys',
           trains
-            ? 'Select a worker, open the Tech tab, and build a Magical Sanctum. Each player gets only one Sorcerer’s apprentice in the whole match, and yours is gone. Click the finished Sanctum and train a Sorcerer instead. Mana returns quickly within 6 tiles of a Sanctum.'
-            : 'Select a worker, open the Tech tab, and build a Magical Sanctum. Then click the Sanctum and press Promote [P]: your apprentice walks inside and comes out as a full Sorcerer. Promotion costs less than training a new Sorcerer. You get only one apprentice in the whole match, so keep it alive! Mana returns quickly within 6 tiles of a Sanctum.',
+            ? 'Select a worker, open the Tech tab [X], and build a Magical Sanctum. Each player gets only one Sorcerer’s apprentice in the whole match, and yours is gone. Click the finished Sanctum and train a Sorcerer instead. Mana returns quickly within 6 tiles of a Sanctum.'
+            : 'Select a worker, open the Tech tab [X], and build a Magical Sanctum. Then click the Sanctum and press Promote [P]: your apprentice walks inside and comes out as a full Sorcerer. Promotion costs less than training a new Sorcerer. You get only one apprentice in the whole match, so keep it alive! Mana returns quickly within 6 tiles of a Sanctum.',
           trains
-            ? 'Valitse työläinen, avaa Kehitys-välilehti ja rakenna Taian pyhäkkö. Velhon oppilaita saa vain yhden koko ottelussa, ja sinun oppilaasi on poissa. Klikkaa valmista pyhäkköä ja kouluta sen sijaan Velho. Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.'
-            : 'Valitse työläinen, avaa Kehitys-välilehti ja rakenna Taian pyhäkkö. Klikkaa sitten pyhäkköä ja paina Ylennä [P]: oppilas kävelee sisään ja tulee ulos täytenä velhona. Ylennys on halvempi kuin uuden velhon koulutus. Oppilaita saa vain yhden koko ottelussa, joten pidä se elossa! Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.',
+            ? 'Valitse työläinen, avaa Kehitys-välilehti [X] ja rakenna Taian pyhäkkö. Velhon oppilaita saa vain yhden koko ottelussa, ja sinun oppilaasi on poissa. Klikkaa valmista pyhäkköä ja kouluta sen sijaan Velho. Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.'
+            : 'Valitse työläinen, avaa Kehitys-välilehti [X] ja rakenna Taian pyhäkkö. Klikkaa sitten pyhäkköä ja paina Ylennä [P]: oppilas kävelee sisään ja tulee ulos täytenä velhona. Ylennys on halvempi kuin uuden velhon koulutus. Oppilaita saa vain yhden koko ottelussa, joten pidä se elossa! Mana palautuu nopeasti 6 ruudun säteellä pyhäköstä.',
           [
-            { id: 'sanctum', done: hasSanctum, labelEn: 'Build a Magical Sanctum (Tech tab)', labelFi: 'Rakenna taian pyhäkkö (Kehitys-välilehti)' },
+            { id: 'sanctum', done: hasSanctum, labelEn: 'Build a Magical Sanctum (Tech tab [X])', labelFi: 'Rakenna taian pyhäkkö (Kehitys-välilehti [X])' },
             trains
               ? { id: 'sorcerer', done: hasSorc, labelEn: 'Train a Sorcerer', labelFi: 'Kouluta velho' }
               : { id: 'promote', done: hasSorc, labelEn: 'Promote the apprentice to a Sorcerer [P]', labelFi: 'Ylennä oppilas velhoksi [P]' },
@@ -1569,11 +1569,11 @@ export class TutorialDirector {
           6,
           'Castle, Workshop, Decoys & Catapults',
           'Linna, työpaja, valejoukot ja katapultit',
-          'Upgrade your Fortress to a Castle (it shoots arrows and unlocks Cannon Towers & Workshop!). Build a Workshop (Tech tab), train a Decoy and a Catapult:\n• Select the Decoy and change its disguise so enemies see a fake threat.\n• Select the Catapult, press Attack ground [G], and bombard the spotlighted trees (3 hits clear a tree!).',
-          'Päivitä Linnoitus Linnaksi (se ampuu nuolia ja avaa tykkitornit sekä työpajan!). Rakenna Työpaja (Kehitys-välilehti) ja kouluta Valejoukko sekä Katapultti:\n• Valitse valejoukko ja vaihda sen ulkoasua paneelista.\n• Valitse katapultti, paina Ammu kohtaan [G] ja pommita valaistuja puita (3 osumaa kaataa puun!).',
+          'Upgrade your Fortress to a Castle (it shoots arrows and unlocks Cannon Towers & Workshop!). Build a Workshop (Tech tab [X]), train a Decoy and a Catapult:\n• Select the Decoy and change its disguise so enemies see a fake threat.\n• Select the Catapult, press Attack ground [G], and bombard the spotlighted trees (3 hits clear a tree!).',
+          'Päivitä Linnoitus Linnaksi (se ampuu nuolia ja avaa tykkitornit sekä työpajan!). Rakenna Työpaja (Kehitys-välilehti [X]) ja kouluta Valejoukko sekä Katapultti:\n• Valitse valejoukko ja vaihda sen ulkoasua paneelista.\n• Valitse katapultti, paina Ammu kohtaan [G] ja pommita valaistuja puita (3 osumaa kaataa puun!).',
           [
             { id: 'castle', done: castleDone, labelEn: 'Upgrade Fortress to Castle', labelFi: 'Päivitä Linnoitus Linnaksi' },
-            { id: 'workshop', done: wsDone, labelEn: 'Build a Workshop (Tech tab)', labelFi: 'Rakenna työpaja (Kehitys-välilehti)' },
+            { id: 'workshop', done: wsDone, labelEn: 'Build a Workshop (Tech tab [X])', labelFi: 'Rakenna työpaja (Kehitys-välilehti [X])' },
             { id: 'decoy', done: this.decoyChangedLooks, labelEn: 'Train a Decoy and change its disguise', labelFi: 'Kouluta valejoukko ja vaihda sen ulkoasu' },
             { id: 'catapult', done: this.catapultClearedTree, labelEn: 'Clear a tree with Catapult Attack ground [G]', labelFi: 'Raivaa puu katapultin Ammu kohtaan [G] -käskyllä' },
           ],

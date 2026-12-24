@@ -448,7 +448,10 @@ export function commandUnits(w: World, b: Belief, given: CommandSpec): void {
     group = group.filter((g) => !riding.has(g.id));
     const left = plan.noShore ? plan.stranded : joinFerry(w, b, given, steps, plan.target, plan.stranded);
     group = group.filter((g) => left.some((r) => r.id === g.id) || !plan.stranded.some((r) => r.id === g.id));
-    if (left.length > 0) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', left[0]);
+    // Kaukainen lautta, jonka uusi käsky lähtee nyt, hakee myös ne matkustajansa, jotka on nähty maissa: heillä on kuljetus.
+    const fetched = new Set(plan.redirects.flatMap((r) => (r.carrier.live ? [] : r.carrier.cargo)));
+    const without = left.find((g) => !fetched.has(g.id));
+    if (without) say(w, b, { k: plan.noShore ? 'ferryNoShore' : 'noFreeCarrier' }, 'bad', without);
   }
   // Lautat, joiden oma käsky ei ole purku tunnettuun rantaan: matka tuntematonta rantaa kohti, seuraaminen tai purkunappi.
   const loaded = given.ferry && !given.append && steps.length > 0 ? group.filter((g) => ferrying(w, b, g)) : [];

@@ -465,6 +465,20 @@ describe('lyövät joukot rannassa', () => {
     expect(moves(ship.x, ship.y, 200, null)).toEqual([]);
     expect(moves(ship.x, ship.y, 200, { x: ship.x + 3, y: ship.y }).length).toBe(1);
   });
+  it('korjattavana oleva laiva odottaa rannassa, kunnes se on ehjä, mutta väistää vihollista', () => {
+    const moves = (hp: number, mender: boolean, foe: boolean): number => {
+      const { s, m, nav } = port('hard', (v) => {
+        const u = v.own.find((o) => o.id === 300)!;
+        Object.assign(u, { hp, maxHp: 400 });
+        if (mender) v.own.push(unit(v, 150, 'worker', { x: u.x + 2.5, y: u.y, job: 'repair' }));
+        if (foe) v.enemies.push(enemy(900, 'swordsman', u.x + 3, u.y));
+      });
+      nav.nextSettle = nav.nextRescue = Infinity;
+      think(s, m, nav);
+      return to(s, 300).filter((o) => o.kind === 'move').length;
+    };
+    expect([moves(280, true, false), moves(280, false, false), moves(400, true, false), moves(280, true, true)]).toEqual([0, 1, 1, 1]);
+  });
 });
 
 describe('Manner ja oikeat ottelut', () => {

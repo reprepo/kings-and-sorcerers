@@ -1371,7 +1371,7 @@ Säännöt (`offShore`, `deep` ja `berth`, `src/ai/fleet.ts`):
 - Tarkistus tehdään joka taisteluajatuksella, ja lyövät joukot huomataan 8 ruudun päästä.
 - Laiva siirtyy lähimpään veteen, joka on vähintään 3,6 ruudun päässä maasta ja jäästä. Rannasta kahlaava ei yllä sinne.
 - Sääntö koskee myös itsestään ampuvaa laivaa. Matkalla olevaan, lastaavaan, saattavaan tai rantaa tyhjentävään laivaan se ei koske.
-- Tyhjä kuljetuslaiva siirtyy ulommas myös ilman vaaraa. Jos sen kesto on alle 60 %, se jää rantaan korjattavaksi, kunnes vihollinen tulee.
+- Tyhjä kuljetuslaiva siirtyy ulommas myös ilman vaaraa. Jos sen kesto on alle 60 %, se jää rantaan korjattavaksi, kunnes vihollinen tulee. *(Täsmennetty 24.12.2026: laiva jää rantaan, kunnes työläinen on korjannut sen valmiiksi. Ennen se lähti heti, kun kesto ylitti 60 %, ja korjaus jäi yhdeksässä ottelussa 62–91 prosenttiin. Korjauksen jälkeen kaikki yhdeksän laivaa korjattiin täyteen.)*
 - Uudet ja purkumatkalta palaavat laivat menevät suoraan odotuspaikkaan telakan edustalle (`anchorage`).
 
 Toisto oikealla simulaatiolla: laiva on rannassa telakkansa vieressä, ja kolme miekkamiestä lähtee sen kimppuun 5 tai 8 ruudun päästä. Mukana ovat kaikki kolme tasoa ja siemenet testi0–testi3. Taulukossa on uponneiden laivojen määrä.
