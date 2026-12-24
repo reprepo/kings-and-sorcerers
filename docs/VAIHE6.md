@@ -1574,6 +1574,12 @@ Testi `tests/ai-mine-corner.test.ts` toistaa tilanteen: kaikki kahdeksan kohtaa 
 
 Kaikki rajat täyttyvät, mutta vastakkaisottelut täsmälleen rajalla: 6/15 on 40,0 %, ja yksi ottelu jäi ratkeamatta. Viidessätoista ottelussa ero on kohinan rajoissa, joten mittaus ei osoita korjauksen parantavan eikä huonontavan voittoja. FFA:ssa main jätti ratkeamatta k9-f1:n ja korjaus k9-f7:n. Kymmenen ottelua ratkesi kummallakin: ne kestivät mainissa keskimäärin 40,9 ja korjauksella 44,5 minuuttia (+9 %). Viisi kesti yhtä kauan, kolme pidempään ja kaksi lyhyemmän ajan. Kestolle ei ollut rajaa, eikä näin pieni otos todista hidastumista.
 
+**32 vastakkaisottelua lisää** (k9-m8–m23 ja k9-s8–s23, sama raja kirjattu ennen ajoa): korjattu voitti 14, vanha 17 ja yksi jäi ratkeamatta, eli 45,2 % (raja 40 %). Kaikista 48 ottelusta korjattu voitti 20 ratkenneesta 46:sta (43,5 %). Rinnalla pelattiin sama ottelu niin, että kumpikin puoli oli vanha botti:
+
+- Korjaus muutti ottelun kulkua 5 ottelussa 32:sta (m9, m16, s17, s20 ja s21). Muut 27 olivat joka sekunnilla samat ilman korjausta, joten niiden voitot eivät kerro korjauksesta mitään.
+- Noissa viidessä voitti sama puoli myös ilman korjausta. Korjaus ei siis vaihtanut yhdenkään 32 ottelun voittajaa, ja alle 50 %:n osuus johtuu siemenistä ja puolista.
+- Kaivos, jonka vasen yläruutu oli näkemättä, oli korjatun botin tiedossa 10 ottelussa, mutta työläinen lähetettiin sellaiseen vain yhdessä. Kaivoksen vaihto turhien käskyjen jälkeen tapahtui yhdessä. Vika on siis kaksintaisteluissa harvinainen.
+
 **j9-f5 korjauksella** (09d0174 haaran 34 välivaiheen päällä) ratkesi 29,5 minuutissa. Se ei todista korjausta, koska ottelu kulki alusta asti eri tavalla eikä samaa tilannetta syntynyt.
 
 **Testin siemen:** `ai-ffa-end`in j9-f0 ei ratkea korjauksella 60 minuutissa. Pelaajan 2 kulta ja tunnetut kaivokset ovat lopussa minuutilla 35. Pelaajan 1 kulta loppuu minuuttien 40 ja 45 välillä, ja sen tuntemat kaivokset ovat tyhjiä minuutilla 50. Jumi ei siis ole sama vika. Uusi siemen on k9-f2. Siinä raunioilta etsitään korjauksella 186 sekuntia mutta mainissa ei lainkaan, eikä etsintä ylitä minuuttia kummallakin versiolla yhdelläkään näistä 12 siemenestä.
