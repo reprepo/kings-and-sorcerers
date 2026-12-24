@@ -144,4 +144,14 @@ describe('Shift-käsky toiselle saarelle', () => {
     a.run(5); a.command({ unitIds: [ids[0]!], points: [NEAR], ferry: true });
     a.until(() => near(us.slice(1), C), 500 * TPS); expect(near(us.slice(0, 1), NEAR)).toBe(true);
   });
+  // Katselmuksen löytö 24.12.: laiva lähti saarelta B vajaana, kun osa sen seuraavista matkustajista oli vielä toisen laivan kyydissä.
+  for (const picked of [true, false]) it(`joukko tarvitsee kaksi laivaa (${picked ? 'laivat valittuina' : 'vain joukot valittuina'}): kukaan ei jää välisaarelle`, () => {
+    const { a, us } = stage(2);
+    for (let i = 0; i < 9; i++) us.push(a.put(0, 'swordsman', 20.5 + (i % 3), 23.5 + Math.floor(i / 3)));
+    a.run(2);
+    const all = [...us, ...(picked ? a.w.units.filter((u) => u.kind === 'transportShip') : [])].map((u) => u.id);
+    for (const p of [FAR, B, C]) a.command({ unitIds: all, points: [p], append: true, ferry: true });
+    expect(said(a, 'noFreeCarrier')).toBe(0);
+    a.until(() => near(us, C, 9), 900 * TPS);
+  });
 });
