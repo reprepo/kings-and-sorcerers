@@ -354,8 +354,16 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.rakentaja .tilarivi > .tila { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kulma.rakentaja .jonorivi { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kulma.rakentaja .jonorivi > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kulma.rakentaja .jonorivi > .kaukana { flex: 1 0 auto; max-width: 100%; }
-.kulma.rakentaja .kaukana button { min-height: 0; padding-block: 0 2px; }
+/* Yhteys poikki: viestinviejän teksti rivittyy napin viereen ja nappi pysyy kokonaisena. Kun joukkojen luettelo vie oman rivinsä, tila on samalla rivillä
+   ja lyhenee ensin (koko teksti on vihjeessä). Luettelon leveys ei vie tilaa tilalta. */
+.kulma.rakentaja .jonorivi > .kaukana { flex: 1 1 auto; min-width: min-content; }
+.kulma.rakentaja .jonorivi:has(> .kaukana:not([hidden])) > :not(.kaukana) { flex: 99 1 0; width: 0; min-width: 44px; }
+.kulma.rakentaja .tiedot:has(> .lajit > .lajirivi:not([hidden])):has(.kaukana:not([hidden])) { display: grid; grid-template-columns: minmax(0, auto) minmax(min-content, 1fr); gap: 5px 10px; align-content: start; align-items: center; }
+.kulma.rakentaja .tiedot:has(> .lajit > .lajirivi:not([hidden])):has(.kaukana:not([hidden])) > .lajit { grid-column: 1 / -1; width: 0; min-width: 100%; }
+.kulma.rakentaja .tiedot:has(> .lajit > .lajirivi:not([hidden])):has(.kaukana:not([hidden])) > .tilarivi { min-width: 0; max-width: none; }
+.kulma.rakentaja .kaukana .matkalla { font-size: 12px; line-height: 14px; }
+.kulma.rakentaja .kaukana .matkalla.pitka { min-width: 11.2em; }
+.kulma.rakentaja .kaukana button { min-height: 0; padding-block: 0 2px; font-size: 13px; }
 /* Muiden välilehtien napit eivät vie korkeutta, joten selitys ja käskyt tulevat heti avoimen välilehden nappien alle */
 .kulma.rakentaja .ryhmapino > .ostot.piilossa { height: 0; overflow: hidden; }
 .kulma.rakentaja .otsikkorivi { height: 28px; }
@@ -426,7 +434,12 @@ button.mustenappi:disabled, button.mustenappi[aria-disabled='true'] { background
 .kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) > .tilarivi { flex: 0 1 auto; max-width: 45%; }
 .kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])) > .jonorivi { flex: 1 1 0; }
 .kulma.tiivein-2 .tiedot :is(.tila, .jonolista, .matkalla) { font-size: 13px; line-height: 18px; }
-.kulma.tiivein-2 .kaukana button { max-height: 19px; padding-block: 0; font-size: 12px; line-height: 1; }
+.kulma.tiivein-2 .tiedot:has(> .lajit > .lajirivi:not([hidden])):has(.kaukana:not([hidden])) { grid-template-rows: 20px 23px; gap: 0 10px; }
+.kulma.tiivein-2 .tiedot:not(:has(> .lajit > .lajirivi:not([hidden]))):has(.kaukana:not([hidden])) { gap: 0; }
+.kulma.tiivein-2 .tiedot:not(:has(> .lajit > .lajirivi:not([hidden]))):has(.kaukana:not([hidden])) > .tilarivi { height: 20px; }
+.kulma.tiivein-2 .tiedot .kaukana .matkalla { font-size: 11.5px; line-height: 11.5px; }
+.kulma.tiivein-2 .kaukana .matkalla.pitka { min-width: 12.2em; }
+.kulma.tiivein-2 .kaukana button { min-height: 20px; max-height: 22px; padding-block: 0; font-size: 12px; line-height: 1; }
 .kulma.tiivein-2 .valilehdet button { min-height: 25px; padding-block: 1px; }
 .kulma.tiivein-2 .tiedot :is(.lajirivi, .laji) { min-height: 20px; line-height: 17px; }
 .kulma.tiivein-2 .tiedot .laji { padding: 0 0 3px; border-width: 0; }

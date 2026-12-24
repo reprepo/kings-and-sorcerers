@@ -527,6 +527,7 @@ export class Panel {
       : s.awaiting === s.total
         ? tr('Order on the way', 'Käsky matkalla')
         : (fi ? `Käsky matkalla ${s.awaiting} joukolle` : `Order on the way to ${s.awaiting} units`));
+    this.awaiting.classList.toggle('pitka', (this.awaiting.textContent ?? '').length > 24); // rakentajan paneelissa teksti ei kavennu yhden sanan levyiseksi
     setAttr(this.awaiting, 'title', !atDawn && !s.awaiting && state.carrier === null ? tr('Train more messengers at the town hall.', 'Kouluta lisää viestinviejiä päärakennuksessa.') : '');
 
     const tut = state.tutorial ?? null;
