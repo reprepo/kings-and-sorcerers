@@ -15,7 +15,7 @@ const on = vi.hoisted(() => {
 });
 import { setLang } from '../src/i18n';
 import { planRoute } from '../src/sim/belief';
-import { bySea } from '../src/render/routes';
+import { RouteLayer, bySea } from '../src/render/routes';
 import { forgetCaches } from '../src/sim/dev';
 import { giveUpFerry } from '../src/sim/ferry';
 import { openImage, takeImage } from '../src/sim/image';
@@ -295,6 +295,31 @@ describe('esikatselun viiva, kun käsky kutsuu lautan', () => {
       g.a.until(() => g.us.every((u) => !u.aboard), 300 * 20);
       const k = g.a.me.king; k.x = k.post.x = 64.5; k.y = k.post.y = 35.5; g.a.run(25); // yhteys maihin päässeisiin
       expect(mine()?.sea?.length ?? 0).toBe(trips - 1);
+    }
+  });
+  it('jonon jokainen lauttamatka piirretään aaltona, ja sillä on laivan kuva, vaikka viivat liittyvät toisiinsa (testaajan havainto 24.12.)', () => {
+    for (const [at, ships] of [[[FAR, B, C, NEAR], 1], [[B, C, NEAR], 1], [[B], 1], [[B, C, NEAR], 2]] as const) {
+      const g = start(ships === 2 ? Array<'swordsman'>(12).fill('swordsman') : undefined, ships);
+      if (ships === 2) g.us.slice(6).forEach((u, i) => { u.x = u.post.x = 8.5; u.y = u.post.y = 12.5 + i; });
+      g.a.run(2); g.hold(...at); g.a.run(3);
+      const lines: { path: Vec[]; wave: boolean }[] = [], boats: Vec[] = [], none = (): void => {};
+      const layer = Object.assign(Object.create(RouteLayer.prototype) as object, {
+        draw: (path: Vec[], st: { wave?: number }) => { lines.push({ path, wave: !!st.wave }); }, commit: none,
+        ends: { begin: none, end: none, put: (name: string, x: number, y: number) => { if (name === 'ferry.preview') boats.push({ x, y }); } }, numbers: { begin: none, end: none, put: none },
+      }) as unknown as RouteLayer;
+      const view = g.a.view(0), crossings = at.filter((p) => p === B || p === C).length + (at.at(-1) === NEAR ? 1 : 0);
+      layer.frame(view, 1, { ...g.m.overlay, selected: new Set(g.us.map((u) => u.id)), queued: [], preview: null }, 20, 0);
+      // Avomerta ylittävä väli on aaltoa ja maalla kulkeva ei. Rannan ruuduissa laiva ja kulkija ovat vierekkäin, joten niitä ei tarkisteta.
+      const open = (p: Vec): boolean => [-2, 0, 2].every((dx) => [-2, 0, 2].every((dy) => wet({ x: p.x + dx, y: p.y + dy })));
+      const dry = (p: Vec): boolean => [-2, 0, 2].every((dx) => [-2, 0, 2].every((dy) => !wet({ x: p.x + dx, y: p.y + dy })));
+      let sea = 0;
+      for (const l of lines) l.path.slice(1).forEach((b, i) => {
+        const a = l.path[i]!, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        if (open(mid)) { sea++; expect(l.wave).toBe(true); } else if (dry(mid)) expect(l.wave).toBe(false);
+      });
+      expect(sea).toBeGreaterThanOrEqual(crossings);
+      expect(boats.length).toBeGreaterThanOrEqual(crossings);
+      boats.forEach((p, i) => { expect(open(p)).toBe(true); for (const q of boats.slice(i + 1)) expect(close(p, q, 1)).toBe(false); });
     }
   });
   it('lähetetyn käskyn viiva kulkee veden yli myös, kun joukot ovat yhteyden ulkopuolella, ja päättyy rantaan, kun lautta jää tulematta', () => {

@@ -1,5 +1,5 @@
 // Valitun rakennuksen paneeli: kunto, rakentaminen, koulutus, kehitys ja jono.
-import { researchName, getLang, localizedRecord, tr } from '../i18n';
+import { researchName, getLang, grouped, localizedRecord, tr } from '../i18n';
 import { BUILDINGS, CATAPULT_TREE_HITS, QUEUE_MAX, TRAINING, canAimTower, canRally, isBuildingUpgrade, isResearch, isUpgrade } from '../sim/data';
 import { isTrainable } from '../sim/units';
 import type { BuildingKind, BuildingView, Faction, GameView, ProductKind, TutorialPermissions, UnitKind } from '../sim/types';
@@ -205,7 +205,7 @@ export class BuildingPanel {
     this.id = b.id;
     setText(this.title, BUILDING_NAMES[b.kind] + (many ? ` ×${all.length}` : ''));
     const hp = all.reduce((n, x) => n + Math.min(x.maxHp, Math.ceil(x.hp)), 0), maxHp = all.reduce((n, x) => n + x.maxHp, 0);
-    setText(this.hp, `${hp} / ${maxHp}`);
+    setText(this.hp, `${grouped(hp)} / ${grouped(maxHp)}`);
     setAttr(this.hpBar, 'style', `width:${percent(hp, maxHp)}%`);
     this.el.classList.toggle('heikko', hp / maxHp <= 0.35);
 
